@@ -1,41 +1,184 @@
-# Raucous — Play Loud
+<div align="center">
 
-Mobile-first modular party-game web app (PWA) for friends and social clubs *(workspace scope `@gaggle/*`)*. Scan a QR code, jump into a shared room, play multiple games back-to-back, and track live leaderboards across the round, the night, and the club.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/raucous-banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/raucous-banner-light.svg" />
+  <img alt="Raucous — Play Loud" src="docs/assets/raucous-banner-light.svg" width="880" />
+</picture>
+
+<br />
+<br />
+
+[![CI & Docker Release](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml/badge.svg)](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml)
+[![GHCR Image](https://img.shields.io/badge/ghcr.io-raucous-111111?logo=docker&logoColor=white)](https://github.com/zazathomas/raucous/pkgs/container/raucous)
+[![Multi-Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-234DF2)](#docker-compose)
+[![Games](https://img.shields.io/badge/games-10%20%C2%B7%2049%20packs-FF4D29)](#games-in-the-box)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D22-1D7A2E?logo=node.js&logoColor=white)](#local-development)
+[![License: MIT](https://img.shields.io/badge/license-MIT-FFD400)](LICENSE)
+
+<br />
+
+**Self-hosted, mobile-first party games for friends, house parties, and social clubs.**
+<br />
+Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight into 10 games with zero app installs.
+
+<br />
+
+[Screenshots](#screenshots) · [Features](#highlights) · [Games](#games-in-the-box) · [Docker Compose](#docker-compose) · [Kubernetes (Helm)](#kubernetes-helm) · [Local Dev](#local-development) · [Architecture](#architecture)
+
+</div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="24%">
+      <img src="docs/assets/screenshot-phone-home.png" alt="Raucous mobile home screen" width="210" />
+      <br />
+      <sub><b>Mobile Home</b> · Riso Party Zine</sub>
+    </td>
+    <td align="center" width="24%">
+      <img src="docs/assets/screenshot-phone-lobby.png" alt="Raucous mobile room lobby" width="210" />
+      <br />
+      <sub><b>Phone Lobby</b> · Co-GMs, Teams &amp; Reactions</sub>
+    </td>
+    <td align="center" width="52%">
+      <img src="docs/assets/screenshot-tv-stage.png" alt="Raucous Big Screen TV stage" width="460" />
+      <br />
+      <sub><b>Big Screen TV Stage</b> · Live QR, Avatars &amp; Floating Reactions</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Highlights
 
-- **Instant QR Join + Mobile-First PWA**: Works out of the box in iPhone Safari and Android Chrome with standalone PWA install support, safe-area layout, pinch-to-zoom, auto-reconnecting WebSockets, Screen Wake Lock, and zero-asset Web Audio sound cues.
-- **10 Modular Games & 49 Built-in Packs**: Trivia, Charades, Imposter, Debate, Name · Place · Animal · Thing, Taboo, Most Likely To…, Banter Battle, Do or Drink, and On The Dial (Wavelength). Every game ships Naija-first packs alongside Global packs, and GMs can build custom packs and custom subcategories in the Pack Workshop.
-- **Dual Switchable Themes**: Flip live between **Sunlit Clubhouse** (tactile tabletop cardstock) and **Riso Party Zine** (neo-brutalist halftone print). The choice is saved per device and syncs across open tabs.
+- **Zero-Friction Phone Join + PWA**: Works straight in iPhone Safari and Android Chrome via QR code or custom 4–10 character room codes. Supports Home Screen install, Screen Wake Lock, auto-reconnecting WebSockets, and offline-cached audio.
 - **Phones + Optional Big Screen TV**:
-  - **TV Launcher (`/tv`)**: A bookmarkable, remote-friendly landing page for any TV, laptop, or tablet. It shows a pairing QR code so a phone can beam a room in one tap (`/tv/link/:tvCode`) or spin up a fresh room and send it straight to the TV.
-  - **Room Stage (`/room/:code/stage`)**: Open directly on a big screen for a dark-felt lobby QR code, live prompts, timers, and leaderboards.
-- **Flexible Room Codes & QR Modes**: Any 4–10 character custom room code is valid. The invite QR toggles between **App Auto-Fill** (opens Raucous with the code pre-filled) and **Direct Join** (opens the join screen for that code), with one-tap **Save QR** PNG export, copy link, and native share.
-- **Live Co-GM Promotion & Playing/Moderating Modes**: Any Game Master can promote or demote Co-GMs live in the lobby or mid-game. Each GM toggles independently between **Playing** (competes blind with secret answers/prompts stripped server-side) and **Moderating** (full host view with answers and manual overrides).
-- **Room-Wide Persistent Teams**: Turn on Room-Wide Teams once in the lobby and teams persist across the entire night, with shuffle and manual reassignment. Team-enabled games sync with the room roster by default and can switch to **Game-Specific Teams** per game.
-- **Live Crowd Reactions, Spin-the-Wheel & Victory Ceremony**: Phones can fire rate-limited live crowd reactions (`room:react`: fire, laugh, cap, clap, shock, crown) that pop on every screen and the Big Screen TV. In the lobby, a GM can trigger a synchronized **Spin-the-Wheel** (`room:spin_wheel`) across all phones and the stage to pick the next game. Finished games roll into a full-screen **Victory Ceremony** on the Stage, while **Session Win Streaks** track consecutive game-night wins.
-- **3-Tier Live Leaderboards**:
-  1. **This Game** — Live per-game standings with rank movement, deltas, streaks, and player/team views.
-  2. **Tonight's Session** — Cumulative room standings across multiple games (fair placement points or raw points), including **Session Team Standings** when Room-Wide Teams are active.
-  3. **Club All-Time** — Optional zero-SMTP Club Profiles (handle + 4-digit PIN) tracked permanently in SQLite.
-- **Pluggable Starter Modules + Pack Workshop**: Duplicate built-in packs, build custom packs on mobile (including bulk paste), manage custom subcategories, or import/export packs as JSON.
+  - Bookmark **`/tv`** on any living-room TV, laptop, or tablet to pair and beam rooms in one tap (`/tv/link/:tvCode`).
+  - Open **`/room/:code/stage`** for a 10-foot dark stage with live prompts, timers, leaderboards, floating avatar reactions, and a full-screen **Victory Ceremony** podium.
+- **Dual Switchable Themes**: Flip live between **Riso Party Zine** (default halftone print) and **Sunlit Clubhouse** (warm tabletop cardstock), synced across tabs.
+- **Live Crowd Energy**:
+  - **Real Audio Reactions**: 6 rate-limited reaction buttons (`FIRE!`, `DEAD!`, `CAP!`, `CLAP!`, `NO WAY!`, `MVP!`) with bundled soundbites and floating TV chips, plus a join chime on TV and Host phones.
+  - **Synchronized Spin-the-Wheel**: Let the lobby wheel pick the next game live across every screen.
+  - **16 Custom Operative Avatars**: Crisp inline SVG character portraits with eyewear filters and color swatches.
+- **Flexible Hosting & Teams**:
+  - Promote or demote **Co-GMs** mid-session, toggle independently between **Playing** (server strips secret answers/prompts) and **Moderating**, or rescue a room if all GMs disconnect.
+  - Enable **Room-Wide Persistent Teams** once in the lobby so squads carry across team games (*Trivia*, *Charades*, *Taboo*, *Debate*) with fair per-member session scoring.
+- **3-Tier Leaderboards & Pack Workshop**: Track **This Game**, **Tonight's Session** (with consecutive Win Streaks), and **Club All-Time** (handle + 4-digit PIN in SQLite). Duplicate built-in decks, build custom packs with bulk paste, or import/export JSON.
 
-## The 10 Built-in Games (49 Packs)
+---
 
-| Game | Package | Built-in Packs | What it does |
-| --- | --- | --- | --- |
-| **Trivia** | `packages/games/trivia` | 9 packs, 160 questions | 7 built-in subcategories plus custom club subcategories, including three Nigerian Trivia packs (*Naija & Beyond*, *Naira, Leaders & Heritage*, *Naija Pop, Afrobeats & Culture*). Multiple Choice, True-False, and Open Text formats, speed or flat scoring, streak bonuses, and GM overrides. |
-| **Charades** | `packages/games/charades` | 6 decks | Team and Solo modes with private actor-only prompts, live timers, skip limits, and turn-summary dispute toggles. |
-| **Imposter** | `packages/games/imposter` | 4 word decks | Everyone shares a secret word except the Imposter. Tap-to-peek privacy shield, optional category hint, speaking-order spotlight, single-vote balloting, and dramatic unmasking reveals. |
-| **Debate** | `packages/games/debate` | 4 topic packs | Researched party motions with Solo & Team modes, **Agree / Disagree** stance lock-in (plus GM Devil's Advocate flip), speaking spotlight + timer, secret **Valid / Not Buying It** judging, proportional scoring, and Unanimous Mic-Drop bonuses. |
-| **Name · Place · Animal · Thing** | `packages/games/npat` | 3 packs | The notebook letter race live on phones and TV: spin a letter, fill every column, score 10 for unique answers or 5 for duplicates, and call **Cap!** on bogus entries. |
-| **Taboo** | `packages/games/taboo` | 4 packs | Fast-paced team Taboo with live opposing-team Buzzer Police phones, forbidden-word lists, and round recaps. |
-| **Most Likely To…** | `packages/games/nawho` | 4 packs | Read the prompt, secretly point at someone at the table, match the majority for points, and give the winner 15 seconds to defend themselves. |
-| **Banter Battle** | `packages/games/banter` | 6 packs | Fill-in-the-blank caption clashes that auto-scale from All-In tables to 1v1 duels, ending in a double-points Grand Finale. |
-| **Do or Drink** | `packages/games/doordrink` | 4 packs | Solo Hot-Seat dares and Table-Wide Take-a-Shot-If cards with an optional **Zero-Alcohol Mode** that rewrites every shot prompt into clean pass penalties. |
-| **On The Dial** | `packages/games/wavelength` | 5 decks | One Psychic sees the hidden target on a spectrum and gives a single clue; everyone else slides their dial needle to hit Bullseye (+4), Close (+3), or Near (+2). Solo and Team modes, shared team needle, Left/Right steal bets, synergy bonuses, and a sweeping shutter reveal. |
+## Games in the Box
 
-## Quick Start
+**10 modular games · 49 built-in packs** (Naija-first editions alongside Global decks, plus custom subcategories):
+
+| Game | Packs | Players | Modes & Highlights |
+| --- | :---: | :---: | --- |
+| **Trivia** | 9 *(160 Qs)* | 1–30 | Solo & Shared-Lock Squads, MC / True-False / Open Text, speed & streak bonuses, GM overrides |
+| **Charades** | 6 | 2–30 | Solo & Teams, actor-only secret prompts, live timer, skip limits, turn-recap disputes |
+| **Imposter** | 4 | 3–20 | Social deduction, tap-to-peek privacy shield, optional category hint, speaking order & unmasking |
+| **Debate** | 4 | 2–30 | Solo & Teams, Agree/Disagree stance lock, Devil's Advocate flip, secret judging & Mic-Drop bonus |
+| **Name · Place · Animal · Thing** | 3 | 2–20 | Live letter spin, unique (10 pts) vs. duplicate (5 pts) scoring, table **Cap!** challenges |
+| **Taboo** | 4 | 4–30 | Team clues with live opposing-team Buzzer Police phones and forbidden-word lists |
+| **Most Likely To…** | 4 | 3–30 | Secret majority voting with a 15-second defense spotlight for the winner |
+| **Banter Battle** | 6 | 3–20 | Fill-in-the-blank caption clashes scaling from All-In tables to 1v1 duels & 2× Grand Finale |
+| **Do or Drink** | 4 | 2–24 | Hot-Seat dares & table-wide cards, plus a full **Zero-Alcohol Mode** toggle |
+| **On The Dial** | 5 | 2–24 | Spectrum clue-giving with shared team needles, Left/Right steal bets, and shutter reveal |
+
+---
+
+## Deployment
+
+Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are published automatically to GitHub Container Registry:
+
+- **Latest `main` build**: `ghcr.io/zazathomas/raucous:main`
+- **Pinned releases**: `ghcr.io/zazathomas/raucous:vX.Y.Z` *(plus `:latest` on stable GitHub Releases)*
+
+### Docker Compose
+
+The repository includes a production-ready [`docker-compose.yml`](docker-compose.yml) with persistent SQLite storage (`/data`), health checks, and non-root execution:
+
+```bash
+# Optional: pin a custom signing secret (otherwise auto-generated in /data/.gaggle-secret)
+export GAGGLE_SECRET="$(openssl rand -hex 32)"
+
+docker compose up -d
+```
+
+Open **`http://<your-lan-ip>:3001`** on phones or **`http://<your-lan-ip>:3001/tv`** on a Big Screen TV.
+
+> **Updating to the newest image:**
+> ```bash
+> docker compose pull && docker compose up -d
+> ```
+> To build from local source instead of pulling GHCR, swap `image:` for `build: .` in `docker-compose.yml`.
+
+### Docker CLI
+
+```bash
+docker run -d \
+  --name raucous \
+  --restart unless-stopped \
+  -p 3001:3001 \
+  -v raucous-data:/data \
+  -e GAGGLE_SECRET="$(openssl rand -hex 32)" \
+  ghcr.io/zazathomas/raucous:main
+```
+
+### Kubernetes (Helm)
+
+A dedicated, hardened Helm chart lives in [`charts/raucous/`](charts/raucous/) with:
+
+- **SQLite-safe lifecycle**: `replicaCount: 1` with `strategy.type: Recreate` and a `ReadWriteOnce` PVC (`helm.sh/resource-policy: keep`) so upgrades never lock the database or lose Club Profiles and custom packs.
+- **Hardened container defaults**: Non-root UID `1000`, `readOnlyRootFilesystem: true` (writable mounts restricted to `/data` PVC and `/tmp` `emptyDir`), `allowPrivilegeEscalation: false`, `RuntimeDefault` seccomp, and startup/liveness/readiness probes on `/api/health`.
+- **Flexible routing**: Supports classic **Ingress** (`networking.k8s.io/v1` with NGINX WebSocket timeout presets & cert-manager TLS) and **Kubernetes Gateway API `HTTPRoute`** (`gateway.networking.k8s.io/v1`).
+- **GitOps secret support**: Auto-generates and preserves `GAGGLE_SECRET` across upgrades, or consumes an external `auth.existingSecret`.
+
+```bash
+# Quick install (ClusterIP + 2Gi PVC)
+helm upgrade --install raucous ./charts/raucous \
+  --namespace raucous --create-namespace
+```
+
+```bash
+# Install with NGINX Ingress + TLS + WebSocket timeouts
+helm upgrade --install raucous ./charts/raucous \
+  --namespace raucous --create-namespace \
+  --set ingress.enabled=true \
+  --set ingress.className=nginx \
+  --set 'ingress.annotations.cert-manager\.io/cluster-issuer=letsencrypt-prod' \
+  --set 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-read-timeout=3600' \
+  --set 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-send-timeout=3600' \
+  --set ingress.hosts[0].host=raucous.example.com \
+  --set ingress.hosts[0].paths[0].path=/ \
+  --set ingress.hosts[0].paths[0].pathType=Prefix \
+  --set ingress.tls[0].secretName=raucous-tls \
+  --set ingress.tls[0].hosts[0]=raucous.example.com
+```
+
+See [`charts/raucous/README.md`](charts/raucous/README.md) and [`charts/raucous/values.yaml`](charts/raucous/values.yaml) for Gateway API `HTTPRoute`, `existingSecret`, `existingClaim`, and full configuration values.
+
+> **PWA & HTTPS Note**: iOS Safari ("Add to Home Screen") and Android Chrome require HTTPS (or `localhost`) for full Service Worker offline caching. Terminate TLS via Ingress, Gateway API, Caddy, Cloudflare Tunnel, or Tailscale Serve.
+
+---
+
+## Configuration
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3001` | HTTP & WebSocket listen port |
+| `HOST` | `0.0.0.0` | Network interface bind address |
+| `DB_PATH` | `./data/gaggle.db` | SQLite database file path (`:memory:` supported for tests) |
+| `STATIC_DIR` | `../../web/dist` | Path to compiled PWA static bundle served by Fastify |
+| `GAGGLE_SECRET` | *(auto-generated)* | Signing secret for Club Profile auth tokens (persisted beside `DB_PATH` if omitted) |
+
+---
+
+## Local Development
 
 Requires **Node.js 22+** and **pnpm 12+**.
 
@@ -44,83 +187,63 @@ pnpm install
 pnpm dev
 ```
 
-- Web PWA (Vite): `http://localhost:5173` (proxies `/api` and `/ws` to the server)
-- Server (Fastify + WebSockets + SQLite): `http://localhost:3001`
+- **Web PWA (Vite)**: `http://localhost:5173` *(proxies `/api` and `/ws` to `:3001`)*
+- **Server (Fastify + WS + SQLite)**: `http://localhost:3001`
 
-### Production Build & Run (Single Port)
-
-```bash
-pnpm build
-PORT=3001 DB_PATH=./data/gaggle.db pnpm --filter @gaggle/server start
-```
-
-When built, the Node server serves the compiled PWA, REST API, and WebSockets together on port `3001`. Open `http://<your-lan-ip>:3001` on your laptop or TV so friends on the same Wi-Fi can scan the QR code from their phones, or bookmark `/tv` on the big screen for the TV launcher.
-
-> **Note on PWA Installation**: Both iOS Safari ("Add to Home Screen") and Android Chrome require HTTPS (or `localhost`) for full service-worker offline caching. For public or club hosting, deploy behind any TLS reverse proxy (Caddy, Fly.io, Railway, Cloudflare Tunnel, or Tailscale Serve).
-
-### Docker
-
-```bash
-docker build -t gaggle .
-docker run -p 3001:3001 -v gaggle-data:/data -e GAGGLE_SECRET=change-me gaggle
-```
-
-The production image runs as the non-root `node` user with `/data` mounted for SQLite persistence, and build tooling is purged after native modules are compiled.
-
-## Routes
-
-| Route | Purpose |
-| --- | --- |
-| `/` | Home — pick a game, host a room, or open the TV launcher |
-| `/join/:code` | Join a room by code (QR target) |
-| `/room/:code` | Phone room — lobby, games, leaderboards, teams, Pack Workshop |
-| `/room/:code/stage` | Big Screen stage for a specific room |
-| `/tv` | Bookmarkable Big Screen TV Launcher and pairing screen |
-| `/tv/link/:tvCode` | Phone side of TV pairing — beam a live room or create one |
-
-## Scripts
+### Scripts
 
 | Command | Description |
 | --- | --- |
-| `pnpm dev` | Run Fastify server and Vite PWA in parallel |
-| `pnpm build` | Build production PWA (`apps/web/dist`) and server bundle (`apps/server/dist`) |
-| `pnpm typecheck` | Run strict `tsc --noEmit` across all 14 workspace packages |
-| `pnpm test` | Run all Vitest unit & WebSocket integration suites |
+| `pnpm dev` | Run Fastify server and Vite PWA concurrently |
+| `pnpm build` | Build production PWA (`apps/web/dist`) and server (`apps/server/dist`) |
+| `pnpm typecheck` | Strict `tsc --noEmit` across all 14 workspace packages |
+| `pnpm test` | Run all 697 Vitest unit and WebSocket full-game integration tests |
+| `pnpm test:e2e` | Run the 3-client Playwright Chromium E2E smoke suite against the built app |
+
+### Routes
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Home — join a room, host a table, manage Club Profile or Pack Workshop |
+| `/join/:code` | Direct QR join screen for a specific room |
+| `/room/:code` | Phone controller — lobby, games, teams, reactions, leaderboards |
+| `/room/:code/stage` | Big Screen TV stage for an active room |
+| `/tv` | Bookmarkable Big Screen TV launcher with pairing QR code |
+| `/tv/link/:tvCode` | Phone-side TV pairing — beam an existing room or spin up a new one |
+
+---
 
 ## Architecture
 
-14 workspace packages: `shared`, `game-sdk`, 10 game modules, `server`, and `web`.
+Monorepo with **14 workspace packages** (`@gaggle/*`), server-authoritative pure state machines, and lazy-loaded frontend game bundles:
 
 ```text
-gaggle/
+raucous/
+├── apps/
+│   ├── server/              # Fastify REST + WebSocket server, RoomManager, TV pairing, Drizzle/SQLite
+│   └── web/                 # React 19 + Tailwind v4 PWA, lazy game loader, TV Stage, Pack Workshop
 ├── packages/
-│   ├── shared/              # Domain types, Zod WS/REST schemas, avatar/team presets, scoring helpers
-│   ├── game-sdk/            # Pluggable ServerGameModule & ClientGameModule contracts + registries
-│   └── games/
-│       ├── trivia/          # Trivia (9 packs, 160 questions, subcategories)
-│       ├── charades/        # Charades (6 decks: team & solo)
-│       ├── imposter/        # Imposter (4 word decks)
-│       ├── debate/          # Debate (4 topic packs)
-│       ├── npat/            # Name · Place · Animal · Thing (3 packs)
-│       ├── taboo/           # Taboo (4 packs)
-│       ├── nawho/           # Most Likely To… (4 packs)
-│       ├── banter/          # Banter Battle (6 packs)
-│       ├── doordrink/       # Do or Drink (4 packs + Zero-Alcohol mode)
-│       └── wavelength/      # On The Dial (5 spectrum decks)
-└── apps/
-    ├── server/              # Fastify REST + WS server, TV pairing, Drizzle/SQLite, Club & Pack APIs
-    └── web/                 # Mobile-first React 19 + Tailwind v4 PWA, Lobby, TV Launcher/Stage, Pack Workshop
+│   ├── shared/              # Domain types, Zod WS/REST/pack schemas, avatars & scoring helpers
+│   ├── game-sdk/            # ServerGameModule & ClientGameModule contracts + SVG operative avatars
+│   └── games/               # 10 self-contained modules (shared / server / client + Vitest suites)
+├── charts/raucous/          # Production Kubernetes Helm chart (PVC, Ingress + Gateway HTTPRoute)
+├── scripts/e2e-smoke.mjs    # Playwright multi-client (Host + Guest + TV) E2E smoke suite
+├── docker-compose.yml       # Single-command self-hosted Docker Compose setup
+└── Dockerfile               # 3-stage BuildKit multi-arch (amd64 + arm64) production image
 ```
 
-Every game package exposes three clean entry points (`./shared`, `./server`, `./client`) and ships its own tests, packs, and theme styling.
+<details>
+<summary><b>Adding a new pluggable game module</b></summary>
 
-## Adding a New Game Module
+1. Create `packages/games/<game-id>/` exposing `./shared` (`GameManifest`, Zod `configSchema` & `actionSchema`, projected view types), `./server` (`defineServerGameModule` with pure transitions & secret-safe `projectState`), and `./client` (`SetupPanel`, `PlayerView`, optional `ModeratorView`, `StageView`).
+2. Add the pack item schema in `packages/shared/src/packs.ts`.
+3. Register the module on the server (`apps/server/src/registry.ts`, `apps/server/src/services/packService.ts`) and lazy loader on the web (`apps/web/src/lib/games.ts`, Pack Workshop metadata).
+4. Add the workspace dependency to `apps/server/package.json`, `apps/web/package.json`, and the `package.json` copy lists in `Dockerfile`, then run `pnpm install && pnpm typecheck && pnpm test`.
 
-1. **Create `packages/games/<game-id>/`** exposing:
-   - `src/shared/index.ts`: `GameManifest`, Zod `configSchema` & `actionSchema`, and projected `TView` type.
-   - `src/server/index.ts`: `defineServerGameModule({ ... })` implementing pure transitions (`createInitialState`, `handleAction`, `handleTimer`, `handleParticipantChange`), secret-safe `projectState(state, viewer)`, and `getLeaderboard(state)`.
-   - `src/client/index.ts`: `defineClientGameModule({ ... })` exporting `SetupPanel`, `PlayerView`, optional `ModeratorView`, and `StageView`.
-2. **Register it in two one-line spots**:
-   - Server: `apps/server/src/registry.ts` (`.register(myGameServerModule)` + any built-in packs) and `apps/server/src/services/packService.ts` (pack item validator)
-   - Client: `apps/web/src/lib/games.ts` (manifest + lazy module loader) and the Pack Workshop game metadata/editors
-3. Add the workspace dependency to `apps/server/package.json` and `apps/web/package.json`, add the package's `package.json` to the `Dockerfile` copy lists, run `pnpm install`, and the new game automatically appears in Home, Lobby, TV Launcher/Stage, Co-GM controls, and Tonight's Session & Club leaderboards.
+</details>
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE) © 2026 Zaza Thomas.

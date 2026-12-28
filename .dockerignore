@@ -4,6 +4,10 @@ node_modules
 .git
 .github
 scripts
+docs
+charts
+docker-compose.yml
+LICENSE
 README.md
 AGENTS.md
 data

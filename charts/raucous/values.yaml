@@ -1,0 +1,165 @@
+# Default values for Raucous.
+# Designed for clean single-replica deployment with SQLite PVC persistence
+# and WebSocket-friendly Ingress or Kubernetes Gateway API HTTPRoute.
+
+image:
+  repository: ghcr.io/zazathomas/raucous
+  pullPolicy: IfNotPresent
+  # Overrides the image tag (defaults to "main"; pin a semver release tag like "v1.0.0" in prod).
+  tag: "main"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Raucous keeps active WebSocket rooms in memory and persists rooms, packs, and
+# Club Profiles to SQLite on a ReadWriteOnce PVC. Keep replicaCount at 1 with
+# strategy.type=Recreate so upgrades cleanly hand off the SQLite lock.
+replicaCount: 1
+
+strategy:
+  type: Recreate
+
+serviceAccount:
+  create: true
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# Signing secret for Club Profile tokens (GAGGLE_SECRET).
+# Priority:
+#   1. auth.existingSecret -> read from an existing Kubernetes Secret (recommended for GitOps)
+#   2. auth.secret         -> create/manage a Secret with this explicit value
+#   3. both empty          -> auto-generate a 32-char secret on install and preserve it across upgrades
+auth:
+  existingSecret: ""
+  existingSecretKey: "GAGGLE_SECRET"
+  secret: ""
+
+# Application configuration
+config:
+  port: 3001
+  host: "0.0.0.0"
+  dbPath: "/data/gaggle.db"
+  staticDir: "/app/apps/web/dist"
+
+# Extra environment variables passed verbatim to the Raucous container
+# Example:
+#   - name: TZ
+#     value: Africa/Lagos
+extraEnv: []
+
+# Persistent storage for SQLite database (rooms, packs, Club Profiles)
+persistence:
+  enabled: true
+  # Set to an existing PersistentVolumeClaim name to skip creating a new PVC
+  existingClaim: ""
+  # Leave empty to use the cluster default StorageClass
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 2Gi
+  mountPath: /data
+  annotations: {}
+  # Keep PVC when uninstalling the chart (recommended to protect club leaderboards & custom packs)
+  keepOnDelete: true
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 3001
+  annotations: {}
+
+# Classic Kubernetes Ingress (NGINX, Traefik, AWS ALB, etc.)
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # -- NGINX Ingress (WebSockets + long-lived room connections) --
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    # nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    # -- cert-manager automatic TLS --
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  hosts:
+    - host: raucous.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: raucous-tls
+  #    hosts:
+  #      - raucous.example.com
+
+# Kubernetes Gateway API HTTPRoute (gateway.networking.k8s.io/v1)
+# Enable this if your cluster uses Envoy Gateway, Cilium Gateway, Traefik Gateway, NGINX Gateway Fabric, etc.
+httpRoute:
+  enabled: false
+  annotations: {}
+  parentRefs: []
+    # - name: external-gateway
+    #   namespace: gateway-system
+    #   sectionName: https
+  hostnames:
+    - raucous.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  failureThreshold: 30
+  periodSeconds: 2
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

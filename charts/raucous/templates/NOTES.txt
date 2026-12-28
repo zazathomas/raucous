@@ -1,0 +1,26 @@
+Raucous — Play Loud has been deployed!
+
+{{- if .Values.httpRoute.enabled }}
+  Gateway API HTTPRoute enabled for host(s):
+  {{- range .Values.httpRoute.hostnames }}
+    https://{{ . }}
+    https://{{ . }}/tv   (Big Screen TV Launcher)
+  {{- end }}
+{{- else if .Values.ingress.enabled }}
+  Ingress enabled for host(s):
+  {{- range $host := .Values.ingress.hosts }}
+    http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}
+    http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}/tv   (Big Screen TV Launcher)
+  {{- end }}
+{{- else }}
+  Forward the service locally to open Raucous:
+    kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "raucous.fullname" . }} 3001:{{ .Values.service.port }}
+    Open http://localhost:3001 (or http://localhost:3001/tv for Big Screen TV)
+{{- end }}
+
+Persistence:
+{{- if .Values.persistence.enabled }}
+  SQLite data is stored on PVC "{{ include "raucous.pvcName" . }}" mounted at {{ .Values.persistence.mountPath }}.
+{{- else }}
+  WARNING: persistence.enabled=false — SQLite data is stored on an ephemeral emptyDir volume.
+{{- end }}

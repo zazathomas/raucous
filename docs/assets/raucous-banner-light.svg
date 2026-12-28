@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="240" viewBox="0 0 960 240" fill="none" role="img" aria-label="Raucous — Play Loud">
+  <defs>
+    <pattern id="risoDotsLight" x="0" y="0" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2.5" cy="2.5" r="1.2" fill="#111111" fill-opacity="0.08" />
+    </pattern>
+  </defs>
+
+  <!-- Offset Riso card shadow -->
+  <rect x="18" y="18" width="928" height="208" rx="22" fill="#111111" />
+  <!-- Main Riso cream card -->
+  <rect x="10" y="10" width="928" height="208" rx="22" fill="#F6F1E3" stroke="#111111" stroke-width="3.5" />
+  <rect x="12" y="12" width="924" height="204" rx="20" fill="url(#risoDotsLight)" />
+
+  <!-- Decorative zine accent shapes on right -->
+  <circle cx="888" cy="54" r="16" fill="#FFD400" stroke="#111111" stroke-width="2.5" />
+  <rect x="854" y="150" width="24" height="24" rx="6" transform="rotate(-14 854 150)" fill="#8AE62E" stroke="#111111" stroke-width="2.5" />
+  <circle cx="904" cy="178" r="8" fill="#E33999" stroke="#111111" stroke-width="2.2" />
+  <path d="M842 46L854 34" stroke="#234DF2" stroke-width="4" stroke-linecap="round" />
+
+  <!-- Bullhorn Blast Mark (scaled 2.15x cleanly) -->
+  <g transform="translate(58, 44) scale(2.15)">
+    <rect x="7" y="8" width="52" height="52" rx="11" fill="#111111" />
+    <rect x="4" y="4" width="52" height="52" rx="11" fill="#FFD400" stroke="#111111" stroke-width="2.8" />
+    <path d="M18 37L21.5 47.5C22.1 49.2 24.1 49.8 25.6 48.9L28 47.5L24.5 35.5" fill="#234DF2" stroke="#111111" stroke-width="2.5" stroke-linejoin="round" />
+    <path d="M12.5 29.5C11 30.1 10.3 31.8 10.9 33.4L13.1 38.8C13.7 40.3 15.4 41.1 17 40.5L40.5 39.2L31.5 16.8L12.5 29.5Z" fill="#FF4D29" stroke="#111111" stroke-width="2.6" stroke-linejoin="round" />
+    <ellipse cx="36" cy="28" rx="4.2" ry="12.2" transform="rotate(-22 36 28)" fill="#F6F1E3" stroke="#111111" stroke-width="2.5" />
+    <path d="M44 17.5L51 12.5" stroke="#111111" stroke-width="3.2" stroke-linecap="round" />
+    <path d="M46.5 26L53.5 25" stroke="#234DF2" stroke-width="3.4" stroke-linecap="round" />
+    <circle cx="48.5" cy="35.5" r="3.4" fill="#E33999" stroke="#111111" stroke-width="2" />
+    <path d="M41.5 11.5L43 8.5" stroke="#FF4D29" stroke-width="2.6" stroke-linecap="round" />
+  </g>
+
+  <!-- Wordmark + Punchline -->
+  <text x="228" y="114" fill="#111111" font-family="'Syne', 'Arial Black', 'Helvetica Neue', system-ui, sans-serif" font-size="68" font-weight="900" letter-spacing="1.5">RAUCOUS</text>
+
+  <!-- Vermilion accent bar + PLAY LOUD -->
+  <rect x="232" y="132" width="38" height="6" rx="3" fill="#FF4D29" />
+  <text x="282" y="140" fill="#4A4640" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="800" letter-spacing="4.5">PLAY LOUD</text>
+
+  <!-- Feature zine pills -->
+  <g transform="translate(232, 160)" font-family="'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="800">
+    <rect x="0" y="0" width="104" height="28" rx="14" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+    <text x="52" y="18.5" text-anchor="middle" fill="#111111">10 GAMES</text>
+
+    <rect x="114" y="0" width="136" height="28" rx="14" fill="#FFE3D9" stroke="#111111" stroke-width="2" />
+    <text x="182" y="18.5" text-anchor="middle" fill="#111111">BIG SCREEN TV</text>
+
+    <rect x="260" y="0" width="144" height="28" rx="14" fill="#DDE6FF" stroke="#111111" stroke-width="2" />
+    <text x="332" y="18.5" text-anchor="middle" fill="#111111">INSTANT QR JOIN</text>
+
+    <rect x="414" y="0" width="124" height="28" rx="14" fill="#E5FAD0" stroke="#111111" stroke-width="2" />
+    <text x="476" y="18.5" text-anchor="middle" fill="#111111">SELF-HOSTED</text>
+  </g>
+</svg>

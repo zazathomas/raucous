@@ -1,0 +1,40 @@
+services:
+  raucous:
+    # Pull the multi-arch (linux/amd64, linux/arm64) image published by GitHub Actions.
+    # To build from local source instead, comment out `image` and uncomment `build: .`.
+    image: ghcr.io/zazathomas/raucous:main
+    # build: .
+    container_name: raucous
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${RAUCOUS_PORT:-3001}:3001"
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOST: "0.0.0.0"
+      DB_PATH: /data/gaggle.db
+      STATIC_DIR: /app/apps/web/dist
+      # Optional: set a fixed signing secret (if omitted, Raucous generates and
+      # persists one automatically inside /data/.gaggle-secret).
+      GAGGLE_SECRET: "${GAGGLE_SECRET:-}"
+    volumes:
+      - raucous-data:/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  raucous-data:
+    driver: local

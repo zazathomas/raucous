@@ -1,0 +1,19 @@
+apiVersion: v2
+name: raucous
+description: Raucous — Play Loud. Mobile-first modular party-game PWA with Big Screen TV Stage, SQLite persistence, and WebSockets.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/zazathomas/raucous
+icon: https://raw.githubusercontent.com/zazathomas/raucous/main/apps/web/public/icons/favicon.svg
+sources:
+  - https://github.com/zazathomas/raucous
+keywords:
+  - party-games
+  - pwa
+  - multiplayer
+  - websocket
+  - self-hosted
+maintainers:
+  - name: Zaza Thomas
+    email: thomas.kyle6@gmail.com
