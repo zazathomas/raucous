@@ -1,0 +1,1830 @@
+import type {
+  ContentPackFull,
+  ContentPackMeta,
+  DoOrDrinkCard,
+  DoOrDrinkSpice,
+} from "@gaggle/shared";
+import { DoOrDrinkCardSchema } from "@gaggle/shared";
+import type {
+  ContentPackProvider,
+  GameActor,
+  GameContext,
+  GameEffect,
+  GameParticipant,
+  StateViewer,
+} from "@gaggle/game-sdk";
+import { describe, expect, it } from "vitest";
+
+import * as rootExports from "../index.js";
+import type { DoOrDrinkAction, DoOrDrinkConfig, DoOrDrinkView } from "../shared/index.js";
+import {
+  DEFAULT_DOORDRINK_CONFIG,
+  DOORDRINK_BUILTIN_PACK_ID_GLOBAL,
+  DOORDRINK_BUILTIN_PACK_ID_NAIJA_CHAOS,
+  DOORDRINK_BUILTIN_PACK_ID_NAIJA_CHILL,
+  DOORDRINK_BUILTIN_PACK_ID_NAIJA_SPICY,
+  DOORDRINK_GAME_ID,
+  DOORDRINK_MANIFEST,
+  DOORDRINK_SOLO_DARE_POINTS,
+  DOORDRINK_SOLO_MULTI_SHOT_POINTS,
+  DOORDRINK_TABLE_SAFE_POINTS,
+  DOORDRINK_TURN_SECONDS_OPTIONS,
+  DOORDRINK_TURN_TIMER_ID,
+  DoOrDrinkActionSchema,
+  DoOrDrinkConfigSchema,
+  doOrDrinkCardPrompt,
+  doOrDrinkShotChampionLabel,
+  doOrDrinkSpiceForPackId,
+  doOrDrinkSpiceLabel,
+  doOrDrinkTakeLabel,
+  doOrDrinkTookLabel,
+  shotTextToPassText,
+} from "../shared/index.js";
+import {
+  DOORDRINK_BUILTIN_PACKS,
+  DOORDRINK_BUILTIN_PACK_IDS,
+  doordrinkServerModule,
+} from "../server/index.js";
+import {
+  createInitialState,
+  getLeaderboard,
+  handleAction,
+  handleParticipantChange,
+  handleTimer,
+  isFinished,
+  projectState,
+} from "../server/engine.js";
+import type { DoOrDrinkState } from "../server/engine.js";
+
+/* -------------------------------------------------------------------------- */
+/* Test fixtures & helpers                                                    */
+/* -------------------------------------------------------------------------- */
+
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function participant(id: string, overrides: Partial<GameParticipant> = {}): GameParticipant {
+  return {
+    id,
+    nickname: id.charAt(0).toUpperCase() + id.slice(1),
+    avatarColor: "terracotta",
+    avatarIcon: "op_shade",
+    isGm: false,
+    gmMode: "playing",
+    connected: true,
+    clubProfileId: null,
+    ...overrides,
+  };
+}
+
+const ADA = participant("ada", { nickname: "Ada", avatarColor: "terracotta", avatarIcon: "op_shade" });
+const BEN = participant("ben", { nickname: "Ben", avatarColor: "sage", avatarIcon: "op_spark" });
+const CY = participant("cy", { nickname: "Cy", avatarColor: "cobalt", avatarIcon: "op_nova" });
+const DEE = participant("dee", { nickname: "Dee", avatarColor: "ochre", avatarIcon: "op_rico" });
+const MOD_GM = participant("gm-mod", {
+  nickname: "Mod",
+  avatarColor: "plum",
+  avatarIcon: "op_scout",
+  isGm: true,
+  gmMode: "moderating",
+});
+const PLAY_GM = participant("gm-play", {
+  nickname: "PlayGM",
+  avatarColor: "pine",
+  avatarIcon: "op_drift",
+  isGm: true,
+  gmMode: "playing",
+});
+
+const CORE = [ADA, BEN, CY, MOD_GM] as const;
+
+function toMeta(pack: ContentPackFull): ContentPackMeta {
+  const { items: _items, ...meta } = pack;
+  return meta;
+}
+
+function makeCtx(
+  participants: readonly GameParticipant[],
+  options: { packs?: readonly ContentPackFull[]; random?: () => number } = {},
+): GameContext {
+  const allPacks = options.packs ?? DOORDRINK_BUILTIN_PACKS;
+  const packById = new Map(allPacks.map((p) => [p.id, p] as const));
+  const provider: ContentPackProvider = {
+    getPack: (packId) => packById.get(packId) ?? null,
+    listPacks: (gameId) => allPacks.filter((p) => p.gameId === gameId).map(toMeta),
+  };
+  return {
+    roomId: "room-test",
+    roomCode: "DDRK",
+    now: 1_700_000_000_000,
+    random: options.random ?? seededRandom(42),
+    participants,
+    packs: provider,
+  };
+}
+
+function parseConfig(partial: Partial<DoOrDrinkConfig> = {}): DoOrDrinkConfig {
+  return DoOrDrinkConfigSchema.parse({ ...DEFAULT_DOORDRINK_CONFIG, ...partial });
+}
+
+interface CardSeed {
+  type?: "solo" | "table";
+  prompt: string;
+  shots?: number;
+  spice?: DoOrDrinkSpice;
+  altNonAlcohol?: string;
+  category?: string;
+}
+
+function customPack(
+  id: string,
+  cards: readonly CardSeed[],
+  overrides: Partial<ContentPackFull<DoOrDrinkCard>> = {},
+): ContentPackFull<DoOrDrinkCard> {
+  const items: DoOrDrinkCard[] = cards.map((card, index) => ({
+    id: `${id}-${index + 1}`,
+    type: card.type ?? "solo",
+    prompt: card.prompt,
+    shots: card.shots ?? 1,
+    category: card.category ?? "Custom",
+    spice: card.spice ?? "chaos",
+    ...(card.altNonAlcohol !== undefined ? { altNonAlcohol: card.altNonAlcohol } : {}),
+  }));
+  return {
+    id,
+    gameId: DOORDRINK_GAME_ID,
+    title: `Pack ${id}`,
+    description: "Test pack",
+    category: "Custom",
+    isBuiltin: false,
+    itemCount: items.length,
+    authorProfileId: null,
+    authorName: null,
+    createdAt: 1,
+    updatedAt: 1,
+    items,
+    ...overrides,
+  };
+}
+
+function soloPack(id = "custom-solo", shots = 1): ContentPackFull<DoOrDrinkCard> {
+  return customPack(id, [{ type: "solo", prompt: `Solo test prompt ${shots}`, shots }]);
+}
+
+function tablePack(id = "custom-table", shots = 1): ContentPackFull<DoOrDrinkCard> {
+  return customPack(id, [{ type: "table", prompt: `Table test prompt ${shots}`, shots }]);
+}
+
+function start(
+  participants: readonly GameParticipant[],
+  configPartial: Partial<DoOrDrinkConfig> = {},
+  options: { packs?: readonly ContentPackFull[]; random?: () => number } = {},
+): { ctx: GameContext; state: DoOrDrinkState; config: DoOrDrinkConfig } {
+  const ctx = makeCtx(participants, options);
+  const config = parseConfig(configPartial);
+  const result = createInitialState(ctx, config);
+  return { ctx, state: result.state, config };
+}
+
+function actorOf(p: GameParticipant): GameActor {
+  return { participantId: p.id, isGm: p.isGm, gmMode: p.gmMode };
+}
+
+function viewerOf(p: GameParticipant): StateViewer {
+  return {
+    kind: "participant",
+    participantId: p.id,
+    isGm: p.isGm,
+    gmMode: p.gmMode,
+  };
+}
+
+const STAGE_VIEWER: StateViewer = { kind: "stage" };
+
+function act(ctx: GameContext, state: DoOrDrinkState, actor: GameActor, action: DoOrDrinkAction) {
+  return handleAction(ctx, state, actor, action);
+}
+
+function noError<TState>(result: { state: TState; error?: string }): TState {
+  if (result.error) {
+    throw new Error(`Unexpected action error: ${result.error}`);
+  }
+  return result.state;
+}
+
+function viewOf(state: DoOrDrinkState, viewer: StateViewer): DoOrDrinkView {
+  return projectState(state, viewer);
+}
+
+function effectsOfType<T extends GameEffect["type"]>(
+  effects: GameEffect[] | undefined,
+  type: T,
+): Extract<GameEffect, { type: T }>[] {
+  return (effects ?? []).filter((effect): effect is Extract<GameEffect, { type: T }> =>
+    effect.type === type,
+  );
+}
+
+function startActive(
+  participants: readonly GameParticipant[] = CORE,
+  configPartial: Partial<DoOrDrinkConfig> = {},
+  options: { packs?: readonly ContentPackFull[]; random?: () => number } = {},
+): { ctx: GameContext; state: DoOrDrinkState } {
+  const { ctx, state } = start(participants, configPartial, options);
+  const active = handleAction(ctx, state, actorOf(MOD_GM), { type: "gm_next" });
+  return { ctx, state: noError(active) };
+}
+
+function resolveSolo(
+  ctx: GameContext,
+  state: DoOrDrinkState,
+  actor: GameParticipant,
+  choice: "did_it" | "shot",
+): DoOrDrinkState {
+  return noError(
+    handleAction(ctx, state, actorOf(actor), { type: "resolve_solo", choice }),
+  );
+}
+
+function respondTable(
+  ctx: GameContext,
+  state: DoOrDrinkState,
+  actor: GameParticipant,
+  choice: "safe" | "shot",
+): DoOrDrinkState {
+  return noError(
+    handleAction(ctx, state, actorOf(actor), { type: "respond_table", choice }),
+  );
+}
+
+function gmNext(ctx: GameContext, state: DoOrDrinkState): DoOrDrinkState {
+  return noError(handleAction(ctx, state, actorOf(MOD_GM), { type: "gm_next" }));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Manifest, config & schemas                                                 */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink manifest, config & action schemas", () => {
+  it("exposes the exact manifest from the spec", () => {
+    expect(DOORDRINK_MANIFEST).toEqual({
+      id: "doordrink",
+      name: "Do or Drink",
+      tagline: "Do the dare, tell the truth, or take the shot!",
+      description:
+        "High-energy party deck mixing Solo Hot-Seat dares and Table-Wide Take-a-Shot-If cards. Includes Naija Edition by default plus Global Party and custom editions, with an optional Zero-Alcohol toggle.",
+      icon: "glass",
+      accentColor: "#C93B52",
+      minPlayers: 2,
+      maxPlayers: 24,
+      supportsTeams: false,
+      supportsBigScreen: true,
+      supportsLeaderboard: true,
+      supportsPlayingGm: true,
+      rules: [
+        "Draw a card: do the dare, tell the truth, or take the shot.",
+        "Solo cards spotlight one player; table cards include everyone.",
+        "Doing the dare earns points — the highest score takes the crown.",
+      ],
+    });
+    expect(rootExports.DOORDRINK_MANIFEST).toEqual(DOORDRINK_MANIFEST);
+    expect(DOORDRINK_GAME_ID).toBe("doordrink");
+  });
+
+  it("exposes the default config with spec defaults", () => {
+    expect(DEFAULT_DOORDRINK_CONFIG).toEqual({
+      packIds: ["builtin-doordrink-naija-chill", "builtin-doordrink-naija-chaos"],
+      roundCount: 10,
+      turnSeconds: 45,
+      nonAlcoholMode: false,
+      includeTableCards: true,
+    });
+    expect(DoOrDrinkConfigSchema.parse({})).toEqual(DEFAULT_DOORDRINK_CONFIG);
+    expect(DOORDRINK_TURN_SECONDS_OPTIONS).toEqual([0, 30, 45, 60]);
+  });
+
+  it("validates config bounds and timer options", () => {
+    expect(DoOrDrinkConfigSchema.safeParse({ roundCount: 5 }).success).toBe(false);
+    expect(DoOrDrinkConfigSchema.safeParse({ roundCount: 21 }).success).toBe(false);
+    expect(DoOrDrinkConfigSchema.safeParse({ roundCount: 6 }).success).toBe(true);
+    expect(DoOrDrinkConfigSchema.safeParse({ roundCount: 20 }).success).toBe(true);
+    expect(DoOrDrinkConfigSchema.safeParse({ turnSeconds: 0 }).success).toBe(true);
+    expect(DoOrDrinkConfigSchema.safeParse({ turnSeconds: 30 }).success).toBe(true);
+    expect(DoOrDrinkConfigSchema.safeParse({ turnSeconds: 45 }).success).toBe(true);
+    expect(DoOrDrinkConfigSchema.safeParse({ turnSeconds: 60 }).success).toBe(true);
+    expect(DoOrDrinkConfigSchema.safeParse({ turnSeconds: 20 }).success).toBe(false);
+    expect(DoOrDrinkConfigSchema.safeParse({ nonAlcoholMode: "yes" }).success).toBe(false);
+    expect(DoOrDrinkConfigSchema.safeParse({ includeTableCards: 1 }).success).toBe(false);
+  });
+
+  it("parses every defined action and rejects malformed ones", () => {
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "resolve_solo", choice: "did_it" }).success,
+    ).toBe(true);
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "resolve_solo", choice: "shot" }).success,
+    ).toBe(true);
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "respond_table", choice: "safe" }).success,
+    ).toBe(true);
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "respond_table", choice: "shot" }).success,
+    ).toBe(true);
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "react", reaction: "respect" }).success,
+    ).toBe(true);
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "react", reaction: "shots" }).success,
+    ).toBe(true);
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "react", reaction: "no_cap" }).success,
+    ).toBe(true);
+    expect(DoOrDrinkActionSchema.safeParse({ type: "gm_next" }).success).toBe(true);
+    expect(DoOrDrinkActionSchema.safeParse({ type: "gm_skip_card" }).success).toBe(true);
+    expect(DoOrDrinkActionSchema.safeParse({ type: "gm_pause_toggle" }).success).toBe(true);
+    expect(
+      DoOrDrinkActionSchema.safeParse({ type: "resolve_solo", choice: "chicken" }).success,
+    ).toBe(false);
+    expect(DoOrDrinkActionSchema.safeParse({ type: "react", reaction: "boo" }).success).toBe(false);
+    expect(DoOrDrinkActionSchema.safeParse({ type: "dance" }).success).toBe(false);
+  });
+
+  it("formats shot and pass wording helpers cleanly", () => {
+    expect(doOrDrinkSpiceLabel("chill")).toBe("Chill");
+    expect(doOrDrinkSpiceLabel("chaos")).toBe("Chaos");
+    expect(doOrDrinkSpiceLabel("spicy")).toBe("Spicy");
+    expect(doOrDrinkSpiceForPackId(DOORDRINK_BUILTIN_PACK_ID_NAIJA_CHILL)).toBe("chill");
+    expect(doOrDrinkSpiceForPackId(DOORDRINK_BUILTIN_PACK_ID_NAIJA_CHAOS)).toBe("chaos");
+    expect(doOrDrinkSpiceForPackId(DOORDRINK_BUILTIN_PACK_ID_NAIJA_SPICY)).toBe("spicy");
+    expect(doOrDrinkSpiceForPackId(DOORDRINK_BUILTIN_PACK_ID_GLOBAL)).toBeNull();
+    expect(doOrDrinkSpiceForPackId("custom-pack")).toBeNull();
+
+    expect(doOrDrinkTakeLabel(1, false)).toBe("Take 1 Shot");
+    expect(doOrDrinkTakeLabel(2, false)).toBe("Take 2 Shots");
+    expect(doOrDrinkTakeLabel(1, true)).toBe("Take 1 Pass Penalty");
+    expect(doOrDrinkTakeLabel(3, true)).toBe("Take 3 Pass Penalties");
+    expect(doOrDrinkTookLabel(false)).toBe("Took the Shot!");
+    expect(doOrDrinkTookLabel(true)).toBe("Took a Pass");
+    expect(doOrDrinkShotChampionLabel(false)).toBe("Shot Champion");
+    expect(doOrDrinkShotChampionLabel(true)).toBe("Most Passes Taken");
+
+    expect(shotTextToPassText("Take 2 shots if you dare")).toBe(
+      "Take 2 pass penalties if you dare",
+    );
+    expect(shotTextToPassText("Take 1 shot now")).toBe("Take 1 pass penalty now");
+    expect(shotTextToPassText("Shots all around")).toBe("Passes all around");
+  });
+
+  it("honors altNonAlcohol text when provided and switches wording cleanly", () => {
+    const card: DoOrDrinkCard = {
+      id: "c1",
+      type: "table",
+      prompt: "Take 2 shots if you snore",
+      shots: 2,
+      category: "Custom",
+      spice: "chaos",
+      altNonAlcohol: "Take 2 pass penalties if you snore loudly",
+    };
+    expect(doOrDrinkCardPrompt(card, false)).toBe("Take 2 shots if you snore");
+    expect(doOrDrinkCardPrompt(card, true)).toBe("Take 2 pass penalties if you snore loudly");
+    const withoutAlt: DoOrDrinkCard = { ...card, altNonAlcohol: undefined };
+    expect(doOrDrinkCardPrompt(withoutAlt, true)).toBe(
+      "Take 2 pass penalties if you snore",
+    );
+  });
+
+  it("wires the server module contract", () => {
+    expect(doordrinkServerModule.manifest).toEqual(DOORDRINK_MANIFEST);
+    expect(doordrinkServerModule.defaultConfig).toEqual(DEFAULT_DOORDRINK_CONFIG);
+    expect(doordrinkServerModule.actionSchema.safeParse({ type: "gm_next" }).success).toBe(true);
+    expect(doordrinkServerModule.isFinished).toBeTypeOf("function");
+    expect(doordrinkServerModule.projectState).toBeTypeOf("function");
+    expect(DOORDRINK_SOLO_DARE_POINTS).toBe(100);
+    expect(DOORDRINK_SOLO_MULTI_SHOT_POINTS).toBe(150);
+    expect(DOORDRINK_TABLE_SAFE_POINTS).toBe(50);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Built-in packs                                                             */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink built-in card packs", () => {
+  it("ships 4 built-in packs with 130 total cards and exact editions", () => {
+    expect(DOORDRINK_BUILTIN_PACKS).toHaveLength(4);
+    expect(DOORDRINK_BUILTIN_PACK_IDS).toEqual([
+      "builtin-doordrink-naija-chill",
+      "builtin-doordrink-naija-chaos",
+      "builtin-doordrink-naija-spicy",
+      "builtin-doordrink-global",
+    ]);
+
+    const expected: Array<{
+      id: string;
+      title: string;
+      category: string;
+      spice: DoOrDrinkSpice | "mixed";
+      count: number;
+      solo: number;
+      table: number;
+    }> = [
+      {
+        id: "builtin-doordrink-naija-chill",
+        title: "Naija Warm-Up",
+        category: "Naija Edition",
+        spice: "chill",
+        count: 30,
+        solo: 20,
+        table: 10,
+      },
+      {
+        id: "builtin-doordrink-naija-chaos",
+        title: "Lagos & Owambe Chaos",
+        category: "Naija Edition",
+        spice: "chaos",
+        count: 35,
+        solo: 23,
+        table: 12,
+      },
+      {
+        id: "builtin-doordrink-naija-spicy",
+        title: "After Dark Spicy",
+        category: "Naija Edition",
+        spice: "spicy",
+        count: 30,
+        solo: 20,
+        table: 10,
+      },
+      {
+        id: "builtin-doordrink-global",
+        title: "Global Party Mix",
+        category: "Global Party",
+        spice: "mixed",
+        count: 35,
+        solo: 23,
+        table: 12,
+      },
+    ];
+
+    let total = 0;
+    DOORDRINK_BUILTIN_PACKS.forEach((pack, index) => {
+      const meta = expected[index];
+      expect(meta).toBeDefined();
+      if (!meta) return;
+      expect(pack.id).toBe(meta.id);
+      expect(pack.gameId).toBe(DOORDRINK_GAME_ID);
+      expect(pack.title).toBe(meta.title);
+      expect(pack.category).toBe(meta.category);
+      expect(pack.isBuiltin).toBe(true);
+      expect(pack.items).toHaveLength(meta.count);
+      expect(pack.itemCount).toBe(meta.count);
+      expect(pack.authorName).toBe("Raucous Curated");
+      expect(pack.authorProfileId).toBeNull();
+      expect(pack.description.length).toBeGreaterThan(10);
+
+      const solo = pack.items.filter((item) => item.type === "solo").length;
+      const table = pack.items.filter((item) => item.type === "table").length;
+      expect(solo).toBe(meta.solo);
+      expect(table).toBe(meta.table);
+
+      const seenSpices = new Set<DoOrDrinkSpice>();
+      for (const raw of pack.items) {
+        const parsed = DoOrDrinkCardSchema.safeParse(raw);
+        expect(parsed.success).toBe(true);
+        if (!parsed.success) continue;
+        const card = parsed.data;
+        expect(card.category).toBe(meta.category);
+        expect(card.prompt.trim()).toBe(card.prompt);
+        expect(card.prompt.length).toBeGreaterThan(10);
+        expect(card.shots).toBeGreaterThanOrEqual(1);
+        expect(card.shots).toBeLessThanOrEqual(3);
+        expect(Number.isInteger(card.shots)).toBe(true);
+        expect(card.id.startsWith(`${pack.id}-`)).toBe(true);
+        if (meta.spice === "mixed") {
+          seenSpices.add(card.spice);
+        } else {
+          expect(card.spice).toBe(meta.spice);
+        }
+        if (card.type === "table") {
+          expect(card.prompt.toLowerCase()).toContain("shot");
+        }
+      }
+      if (meta.spice === "mixed") {
+        expect(seenSpices).toEqual(new Set<DoOrDrinkSpice>(["chill", "chaos", "spicy"]));
+      }
+      total += pack.items.length;
+    });
+    expect(total).toBe(130);
+  });
+
+  it("has globally unique ids and unique prompt text", () => {
+    const ids = new Set<string>();
+    const prompts = new Set<string>();
+    for (const pack of DOORDRINK_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        expect(ids.has(item.id)).toBe(false);
+        ids.add(item.id);
+        const normalized = item.prompt.trim().toLowerCase();
+        expect(prompts.has(normalized)).toBe(false);
+        prompts.add(normalized);
+      }
+    }
+    expect(ids.size).toBe(130);
+    expect(prompts.size).toBe(130);
+  });
+
+  it("never uses the word sip anywhere in built-in packs", () => {
+    for (const pack of DOORDRINK_BUILTIN_PACKS) {
+      const strings = [pack.title, pack.description, pack.category];
+      for (const item of pack.items) {
+        strings.push(item.prompt, item.category, item.altNonAlcohol ?? "");
+      }
+      for (const text of strings) {
+        expect(/sip/i.test(text)).toBe(false);
+      }
+    }
+  });
+
+  it("uses clean pass wording in Zero-Alcohol mode with no leftover shot wording", () => {
+    for (const pack of DOORDRINK_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        const localized = doOrDrinkCardPrompt(item, true);
+        expect(/\bshots?\b/i.test(localized)).toBe(false);
+        expect(/sip/i.test(localized)).toBe(false);
+      }
+    }
+  });
+
+  it("includes the signature Naija chaos cards from the spec", () => {
+    const chaos =
+      DOORDRINK_BUILTIN_PACKS.find((p) => p.id === DOORDRINK_BUILTIN_PACK_ID_NAIJA_CHAOS)
+        ?.items ?? [];
+    const prompts = chaos.map((item) => item.prompt);
+    expect(
+      prompts.some(
+        (p) => p.includes("₦50,000") && p.toLowerCase().includes("straight face"),
+      ),
+    ).toBe(true);
+    expect(prompts.some((p) => p.toLowerCase().includes("last three whatsapp voice notes"))).toBe(
+      true,
+    );
+    expect(prompts.some((p) => p.toLowerCase().includes("rank everyone at the table"))).toBe(true);
+    expect(prompts).toContain(
+      "Take 1 shot if you've taken 2+ takeaway packs from an Owambe",
+    );
+    expect(prompts).toContain(
+      "Take 2 shots if you've said 'I'm outside' while still in the shower",
+    );
+  });
+
+  it("keeps the Global Party Mix free of country-specific slang", () => {
+    const global =
+      DOORDRINK_BUILTIN_PACKS.find((p) => p.id === DOORDRINK_BUILTIN_PACK_ID_GLOBAL)?.items ??
+      [];
+    expect(global).toHaveLength(35);
+    for (const item of global) {
+      expect(/owambe|lagos|naija|nepa|jollof|aso-ebi|₦|naira/i.test(item.prompt)).toBe(false);
+    }
+  });
+
+  it("includes 1, 2 and 3 shot cards across the packs", () => {
+    const all = DOORDRINK_BUILTIN_PACKS.flatMap((pack) => pack.items);
+    expect(all.some((card) => card.shots === 1)).toBe(true);
+    expect(all.some((card) => card.shots === 2)).toBe(true);
+    expect(all.some((card) => card.shots === 3)).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Initial state & intro                                                      */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink initial state & intro phase", () => {
+  it("starts in intro with the preview card and default packs", () => {
+    const { state } = start(CORE);
+    expect(state.phase).toBe("intro");
+    expect(state.roundIndex).toBe(0);
+    expect(state.totalRounds).toBe(10);
+    expect(state.config.roundCount).toBe(10);
+    expect(state.currentCard).not.toBeNull();
+    expect(state.currentCard?.id.startsWith("builtin-doordrink-")).toBe(true);
+    expect(state.packTitles).toEqual(["Naija Warm-Up", "Lagos & Owambe Chaos"]);
+    expect(state.tableResponses).toEqual({});
+    expect(state.reactions).toEqual({});
+    expect(state.roundResult).toBeNull();
+    expect(state.daresCompleted).toEqual({});
+    expect(state.shotsTaken).toEqual({});
+    expect(isFinished(state)).toBe(false);
+  });
+
+  it("excludes moderating GMs but keeps playing GMs competing", () => {
+    const { state } = start([ADA, BEN, CY, PLAY_GM, MOD_GM]);
+    const view = viewOf(state, viewerOf(ADA));
+    const playerIds = view.players.map((p) => p.id);
+    expect(playerIds).toEqual(["ada", "ben", "cy", "gm-play"]);
+    expect(playerIds).not.toContain("gm-mod");
+    expect(state.turnOrder).not.toContain("gm-mod");
+    expect(state.turnOrder).toContain("gm-play");
+
+    const playGmView = projectState(state, viewerOf(PLAY_GM));
+    expect(playGmView.isCompeting).toBe(true);
+    expect(playGmView.canActAsGm).toBe(true);
+
+    const modView = projectState(state, viewerOf(MOD_GM));
+    expect(modView.isModerating).toBe(true);
+    expect(modView.canActAsGm).toBe(true);
+    expect(modView.isCompeting).toBe(false);
+
+    const stageView = projectState(state, STAGE_VIEWER);
+    expect(stageView.isCompeting).toBe(false);
+    expect(stageView.canActAsGm).toBe(false);
+  });
+
+  it("filters out table cards when includeTableCards is off", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { includeTableCards: false, packIds: [...DOORDRINK_BUILTIN_PACK_IDS], roundCount: 6 },
+    );
+    expect(state.currentCard?.type).toBe("solo");
+    let current = state;
+    for (let round = 0; round < 6; round += 1) {
+      expect(current.currentCard?.type).toBe("solo");
+      const spotlightId = current.spotlightPlayerId;
+      const player = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+      current = resolveSolo(ctx, current, player, "did_it");
+      if (round < 5) {
+        current = gmNext(ctx, current);
+      }
+    }
+    expect(current.history).toHaveLength(6);
+    expect(current.history.every((result) => result.type === "solo")).toBe(true);
+  });
+
+  it("normalizes weird config values safely", () => {
+    const ctx = makeCtx(CORE);
+    const normalized = createInitialState(ctx, {
+      ...DEFAULT_DOORDRINK_CONFIG,
+      roundCount: 99,
+      turnSeconds: 50 as DoOrDrinkConfig["turnSeconds"],
+      packIds: [],
+      nonAlcoholMode: true,
+      includeTableCards: false,
+    }).state.config;
+    expect(normalized.roundCount).toBe(20);
+    expect(normalized.turnSeconds).toBe(45);
+    expect(normalized.packIds).toEqual([...DEFAULT_DOORDRINK_CONFIG.packIds]);
+    expect(normalized.nonAlcoholMode).toBe(true);
+    expect(normalized.includeTableCards).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Solo Hot-Seat mechanics                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink Solo Hot-Seat mechanics", () => {
+  it("rotates solo spotlights evenly across competing players (shuffled round-robin)", () => {
+    const pack = customPack(
+      "custom-rotate",
+      Array.from({ length: 8 }, (_, i) => ({
+        type: "solo" as const,
+        prompt: `Rotation dare number ${i + 1}`,
+      })),
+    );
+    const { ctx, state } = startActive(
+      [ADA, BEN, CY, MOD_GM],
+      { roundCount: 6, packIds: ["custom-rotate"] },
+      { packs: [pack], random: seededRandom(7) },
+    );
+    const order = [...state.turnOrder];
+    expect(order).toHaveLength(3);
+    expect(new Set(order)).toEqual(new Set(["ada", "ben", "cy"]));
+
+    const spotlights: string[] = [];
+    let current = state;
+    const players = [ADA, BEN, CY];
+    for (let round = 0; round < 6; round += 1) {
+      const spotlightId = current.spotlightPlayerId;
+      expect(spotlightId).not.toBeNull();
+      if (spotlightId) spotlights.push(spotlightId);
+      const player = players.find((p) => p.id === spotlightId) ?? ADA;
+      current = resolveSolo(ctx, current, player, "did_it");
+      if (round < 5) current = gmNext(ctx, current);
+    }
+    // Each competing player gets the hot seat exactly twice over 6 rounds.
+    expect(spotlights).toHaveLength(6);
+    for (const id of order) {
+      expect(spotlights.filter((s) => s === id)).toHaveLength(2);
+    }
+    // Cycles in the shuffled turn order without skipping.
+    for (let i = 0; i < 6; i += 1) {
+      expect(spotlights[i]).toBe(order[i % 3]);
+    }
+  });
+
+  it("awards +100 for a 1-shot dare and increments daresCompleted", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"] },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const spotlightId = state.spotlightPlayerId;
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+    const result = handleAction(ctx, state, actorOf(spotlight), {
+      type: "resolve_solo",
+      choice: "did_it",
+    });
+    const next = noError(result);
+    expect(next.phase).toBe("card_result");
+    expect(next.participantScores[spotlight.id]).toBe(100);
+    expect(next.daresCompleted[spotlight.id]).toBe(1);
+    expect(next.shotsTaken[spotlight.id]).toBeUndefined();
+    expect(effectsOfType(result.effects, "cue_sound")[0]?.cue).toBe("correct");
+    expect(effectsOfType(result.effects, "clear_timer")[0]?.timerId).toBe(
+      DOORDRINK_TURN_TIMER_ID,
+    );
+    const view = viewOf(next, viewerOf(spotlight));
+    expect(view.result).not.toBeNull();
+    expect(view.result).toMatchObject({
+      type: "solo",
+      soloChoice: "did_it",
+      pointsAwarded: 100,
+      shotsTaken: 0,
+      daresCompleted: true,
+      iAmSpotlight: true,
+      myChoice: "did_it",
+      myPointsAwarded: 100,
+    });
+  });
+
+  it("awards +150 for 2-shot and 3-shot solo dares", () => {
+    for (const shots of [2, 3]) {
+      const { ctx, state } = startActive(
+        CORE,
+        { packIds: ["custom-solo"] },
+        { packs: [soloPack("custom-solo", shots)], random: seededRandom(shots) },
+      );
+      const spotlightId = state.spotlightPlayerId;
+      const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+      const next = resolveSolo(ctx, state, spotlight, "did_it");
+      expect(next.participantScores[spotlight.id]).toBe(150);
+      expect(next.daresCompleted[spotlight.id]).toBe(1);
+      expect(next.shotsTaken[spotlight.id]).toBeUndefined();
+      expect(viewOf(next, viewerOf(spotlight)).result?.pointsAwarded).toBe(150);
+    }
+  });
+
+  it("accounting for taking the shot is exact on 1, 2 and 3 shot cards", () => {
+    for (const shots of [1, 2, 3]) {
+      const { ctx, state } = startActive(
+        CORE,
+        { packIds: ["custom-solo"] },
+        { packs: [soloPack("custom-solo", shots)] },
+      );
+      const spotlightId = state.spotlightPlayerId;
+      const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+      const result = handleAction(ctx, state, actorOf(spotlight), {
+        type: "resolve_solo",
+        choice: "shot",
+      });
+      const next = noError(result);
+      expect(next.phase).toBe("card_result");
+      expect(next.participantScores[spotlight.id] ?? 0).toBe(0);
+      expect(next.daresCompleted[spotlight.id] ?? 0).toBe(0);
+      expect(next.shotsTaken[spotlight.id]).toBe(shots);
+      expect(effectsOfType(result.effects, "cue_sound")[0]?.cue).toBe("buzz");
+      const resultView = viewOf(next, viewerOf(spotlight)).result;
+      expect(resultView).toMatchObject({
+        type: "solo",
+        soloChoice: "shot",
+        pointsAwarded: 0,
+        shotsTaken: shots,
+        daresCompleted: false,
+        myChoice: "shot",
+        myPointsAwarded: 0,
+      });
+    }
+  });
+
+  it("rejects resolve_solo from non-spotlight players and accepts GM override", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"] },
+      { packs: [soloPack("custom-solo", 2)] },
+    );
+    const spotlightId = state.spotlightPlayerId;
+    const others = [ADA, BEN, CY].filter((p) => p.id !== spotlightId);
+    const outsider = others[0] ?? ADA;
+    const forbidden = handleAction(ctx, state, actorOf(outsider), {
+      type: "resolve_solo",
+      choice: "did_it",
+    });
+    expect(forbidden.error).toBeDefined();
+    expect(forbidden.state).toBe(state);
+
+    const override = handleAction(ctx, state, actorOf(MOD_GM), {
+      type: "resolve_solo",
+      choice: "did_it",
+    });
+    const next = noError(override);
+    expect(next.phase).toBe("card_result");
+    expect(next.roundResult?.soloByGmOverride).toBe(true);
+    expect(next.participantScores[spotlightId ?? ""]).toBe(150);
+    expect(next.daresCompleted[spotlightId ?? ""]).toBe(1);
+    const view = viewOf(next, viewerOf(spotlightId === ADA.id ? ADA : BEN));
+    expect(view.result?.soloByGmOverride).toBe(true);
+  });
+
+  it("playing GM in the spotlight resolves without GM-override flag", () => {
+    const players = [ADA, PLAY_GM, MOD_GM];
+    const pack = customPack("custom-solo", [
+      { type: "solo", prompt: "GM hot seat dare" },
+    ]);
+    // Build state then force the playing GM to be the spotlight via rotation seed search.
+    let found: { ctx: GameContext; state: DoOrDrinkState } | null = null;
+    for (let seed = 1; seed < 40; seed += 1) {
+      const candidate = startActive(
+        players,
+        { packIds: ["custom-solo"] },
+        { packs: [pack], random: seededRandom(seed) },
+      );
+      if (candidate.state.spotlightPlayerId === PLAY_GM.id) {
+        found = candidate;
+        break;
+      }
+    }
+    expect(found).not.toBeNull();
+    if (!found) return;
+    const next = resolveSolo(found.ctx, found.state, PLAY_GM, "did_it");
+    expect(next.roundResult?.soloByGmOverride).toBe(false);
+    expect(next.participantScores[PLAY_GM.id]).toBe(100);
+  });
+
+  it("errors when resolving a table card or wrong phase", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    const wrongCard = handleAction(ctx, state, actorOf(ADA), {
+      type: "resolve_solo",
+      choice: "did_it",
+    });
+    expect(wrongCard.error).toBeDefined();
+    const intro = start(CORE).state;
+    const wrongPhase = handleAction(ctx, intro, actorOf(ADA), {
+      type: "resolve_solo",
+      choice: "shot",
+    });
+    expect(wrongPhase.error).toBeDefined();
+  });
+
+  it("auto-resolves solo timeout as taking the shots (timedOut true)", () => {
+    const { state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"], turnSeconds: 30 },
+      { packs: [soloPack("custom-solo", 2)] },
+    );
+    const spotlightId = state.spotlightPlayerId ?? "";
+    const timerResult = handleTimer(state, DOORDRINK_TURN_TIMER_ID);
+    expect(timerResult.error).toBeUndefined();
+    const next = timerResult.state;
+    expect(next.phase).toBe("card_result");
+    expect(next.roundResult?.soloChoice).toBe("shot");
+    expect(next.roundResult?.timedOut).toBe(true);
+    expect(next.shotsTaken[spotlightId]).toBe(2);
+    expect(next.participantScores[spotlightId] ?? 0).toBe(0);
+    expect(effectsOfType(timerResult.effects, "cue_sound")[0]?.cue).toBe("buzz");
+  });
+
+  it("untimed mode schedules no timer and ignores timer ticks", () => {
+    const { ctx, state: intro } = start(
+      CORE,
+      { packIds: ["custom-solo"], turnSeconds: 0 },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const activeResult = handleAction(ctx, intro, actorOf(MOD_GM), { type: "gm_next" });
+    const active = noError(activeResult);
+    expect(effectsOfType(activeResult.effects, "schedule_timer")).toEqual([]);
+    const tick = handleTimer(active, DOORDRINK_TURN_TIMER_ID);
+    expect(tick.state).toBe(active);
+    const nextResult = handleAction(ctx, active, actorOf(MOD_GM), { type: "gm_next" });
+    expect(nextResult.error).toBeDefined();
+  });
+
+  it("pauses and resumes the card timer only for GMs on timed cards", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"], turnSeconds: 45 },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const pausedResult = handleAction(ctx, state, actorOf(MOD_GM), {
+      type: "gm_pause_toggle",
+    });
+    const paused = noError(pausedResult);
+    expect(paused.paused).toBe(true);
+    expect(effectsOfType(pausedResult.effects, "pause_timer")[0]?.timerId).toBe(
+      DOORDRINK_TURN_TIMER_ID,
+    );
+    const doneWhilePaused = handleTimer(paused, DOORDRINK_TURN_TIMER_ID);
+    expect(doneWhilePaused.state.phase).toBe("card_active");
+
+    const resumedResult = handleAction(ctx, paused, actorOf(MOD_GM), {
+      type: "gm_pause_toggle",
+    });
+    const resumed = noError(resumedResult);
+    expect(resumed.paused).toBe(false);
+    expect(effectsOfType(resumedResult.effects, "resume_timer")[0]?.timerId).toBe(
+      DOORDRINK_TURN_TIMER_ID,
+    );
+
+    const playerPause = handleAction(ctx, state, actorOf(ADA), { type: "gm_pause_toggle" });
+    expect(playerPause.error).toBeDefined();
+
+    const untimedRun = startActive(
+      CORE,
+      { packIds: ["custom-solo"], turnSeconds: 0 },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const noTimer = handleAction(untimedRun.ctx, untimedRun.state, actorOf(MOD_GM), {
+      type: "gm_pause_toggle",
+    });
+    expect(noTimer.error).toBeDefined();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Table-Wide mechanics & secret safety                                       */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink Table-Wide mechanics & secret safety", () => {
+  it("keeps table choices secret until card_result and auto-advances when everyone answers", () => {
+    const pack = customPack("custom-table", [{ type: "table", prompt: "Secret table test" }]);
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [pack] },
+    );
+    expect(state.currentCard?.type).toBe("table");
+
+    const afterAda = respondTable(ctx, state, ADA, "safe");
+    expect(afterAda.phase).toBe("card_active");
+    expect(afterAda.tableResponses).toEqual({ ada: "safe" });
+
+    const adaView = viewOf(afterAda, viewerOf(ADA));
+    const benView = viewOf(afterAda, viewerOf(BEN));
+    const modView = viewOf(afterAda, viewerOf(MOD_GM));
+    const stageView = viewOf(afterAda, STAGE_VIEWER);
+
+    expect(adaView.myTableChoice).toBe("safe");
+    expect(benView.myTableChoice).toBeNull();
+    expect(modView.myTableChoice).toBeNull();
+    expect(stageView.myTableChoice).toBeNull();
+
+    for (const view of [adaView, benView, modView, stageView]) {
+      expect(view.result).toBeNull();
+      expect(view.respondedIds).toEqual(["ada"]);
+      expect(view.respondedCount).toBe(1);
+      expect(view.eligibleResponderCount).toBe(3);
+      expect(Object.keys(view)).not.toContain("tableResponses");
+    }
+    // Custom prompt has no safe/shot words, so no secret choice leaks in JSON.
+    expect(JSON.stringify(benView)).not.toContain('"safe"');
+    expect(JSON.stringify(stageView)).not.toContain('"safe"');
+
+    const afterBen = respondTable(ctx, afterAda, BEN, "safe");
+    expect(afterBen.phase).toBe("card_active");
+    expect(viewOf(afterBen, viewerOf(CY)).respondedCount).toBe(2);
+
+    const finalResult = handleAction(ctx, afterBen, actorOf(CY), {
+      type: "respond_table",
+      choice: "safe",
+    });
+    const done = noError(finalResult);
+    expect(done.phase).toBe("card_result");
+    expect(done.participantScores).toEqual({ ada: 50, ben: 50, cy: 50 });
+    expect(done.shotsTaken).toEqual({});
+    expect(effectsOfType(finalResult.effects, "cue_sound")[0]?.cue).toBe("correct");
+
+    const result = viewOf(done, viewerOf(CY)).result;
+    expect(result).not.toBeNull();
+    expect(result).toMatchObject({
+      type: "table",
+      safeCount: 3,
+      shotCount: 0,
+      missedCount: 0,
+      pointsAwarded: 150,
+      shotsTaken: 0,
+      myChoice: "safe",
+      myPointsAwarded: 50,
+    });
+    expect(result?.tableEntries.map((e) => e.choice)).toEqual(["safe", "safe", "safe"]);
+    expect(result?.card.prompt).toBe("Secret table test");
+  });
+
+  it("scores safe +50 and shot 0 pts with exact multi-shot accounting", () => {
+    const pack = customPack("custom-table", [
+      { type: "table", prompt: "Take 2 shots if testing", shots: 2 },
+    ]);
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [pack] },
+    );
+    let current = respondTable(ctx, state, ADA, "safe");
+    current = respondTable(ctx, current, BEN, "shot");
+    current = respondTable(ctx, current, CY, "shot");
+    expect(current.phase).toBe("card_result");
+    expect(current.participantScores).toEqual({ ada: 50 });
+    expect(current.shotsTaken).toEqual({ ben: 2, cy: 2 });
+    const result = viewOf(current, viewerOf(BEN)).result;
+    expect(result).toMatchObject({
+      type: "table",
+      safeCount: 1,
+      shotCount: 2,
+      missedCount: 0,
+      pointsAwarded: 50,
+      shotsTaken: 4,
+      myChoice: "shot",
+      myPointsAwarded: 0,
+    });
+    const benEntry = result?.tableEntries.find((e) => e.playerId === "ben");
+    expect(benEntry).toMatchObject({ choice: "shot", shotsTaken: 2, pointsAwarded: 0 });
+    const adaEntry = result?.tableEntries.find((e) => e.playerId === "ada");
+    expect(adaEntry).toMatchObject({ choice: "safe", shotsTaken: 0, pointsAwarded: 50 });
+  });
+
+  it("uses a buzz cue when all table players took the shot", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    let current = respondTable(ctx, state, ADA, "shot");
+    current = respondTable(ctx, current, BEN, "shot");
+    const result = handleAction(ctx, current, actorOf(CY), {
+      type: "respond_table",
+      choice: "shot",
+    });
+    const done = noError(result);
+    expect(effectsOfType(result.effects, "cue_sound")[0]?.cue).toBe("buzz");
+    expect(done.participantScores).toEqual({});
+    expect(done.shotsTaken).toEqual({ ada: 1, ben: 1, cy: 1 });
+  });
+
+  it("lets a player switch their hidden table answer before the reveal", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    let current = respondTable(ctx, state, ADA, "shot");
+    expect(viewOf(current, viewerOf(ADA)).myTableChoice).toBe("shot");
+    current = respondTable(ctx, current, ADA, "safe");
+    expect(viewOf(current, viewerOf(ADA)).myTableChoice).toBe("safe");
+    expect(current.tableResponses).toEqual({ ada: "safe" });
+    current = respondTable(ctx, current, BEN, "safe");
+    current = respondTable(ctx, current, CY, "safe");
+    expect(current.participantScores.ada).toBe(50);
+    expect(current.shotsTaken).toEqual({});
+    const afterResult = handleAction(ctx, current, actorOf(ADA), {
+      type: "respond_table",
+      choice: "shot",
+    });
+    expect(afterResult.error).toBeDefined();
+  });
+
+  it("does not require disconnected players and marks them as missed", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 2)] },
+    );
+    const afterDisconnect = noError(
+      handleParticipantChange(ctx, state, { type: "disconnected", participantId: BEN.id }),
+    );
+    expect(viewOf(afterDisconnect, viewerOf(ADA)).eligibleResponderCount).toBe(2);
+    let current = respondTable(ctx, afterDisconnect, ADA, "safe");
+    expect(current.phase).toBe("card_active");
+    current = respondTable(ctx, current, CY, "safe");
+    expect(current.phase).toBe("card_result");
+    expect(current.participantScores).toEqual({ ada: 50, cy: 50 });
+    expect(current.shotsTaken).toEqual({});
+    const result = viewOf(current, viewerOf(ADA)).result;
+    expect(result).toMatchObject({ safeCount: 2, shotCount: 0, missedCount: 1 });
+    const benEntry = result?.tableEntries.find((e) => e.playerId === "ben");
+    expect(benEntry).toMatchObject({ choice: "none", pointsAwarded: 0, shotsTaken: 0 });
+  });
+
+  it("auto-closes a table card when a silent player disconnects", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    let current = respondTable(ctx, state, ADA, "safe");
+    current = respondTable(ctx, current, BEN, "shot");
+    expect(current.phase).toBe("card_active");
+    const closed = noError(
+      handleParticipantChange(ctx, current, {
+        type: "disconnected",
+        participantId: CY.id,
+      }),
+    );
+    expect(closed.phase).toBe("card_result");
+    expect(closed.participantScores).toEqual({ ada: 50 });
+    expect(closed.shotsTaken).toEqual({ ben: 1 });
+    expect(closed.roundResult?.missedCount).toBe(1);
+  });
+
+  it("GM can advance a table card early without waiting for stragglers", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 2)] },
+    );
+    let current = respondTable(ctx, state, ADA, "shot");
+    expect(current.phase).toBe("card_active");
+    const closed = gmNext(ctx, current);
+    expect(closed.phase).toBe("card_result");
+    expect(closed.roundResult?.timedOut).toBe(false);
+    expect(closed.roundResult?.missedCount).toBe(2);
+    expect(closed.shotsTaken).toEqual({ ada: 2 });
+    expect(closed.participantScores).toEqual({});
+    expect(closed.roundResult?.safeCount).toBe(0);
+    expect(closed.roundResult?.shotCount).toBe(1);
+  });
+
+  it("closes a table card on timer expiry and marks non-responders", () => {
+    const { state } = startActive(
+      CORE,
+      { packIds: ["custom-table"], turnSeconds: 30 },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    const result = handleTimer(state, DOORDRINK_TURN_TIMER_ID);
+    const done = result.state;
+    expect(done.phase).toBe("card_result");
+    expect(done.roundResult?.timedOut).toBe(true);
+    expect(done.roundResult?.missedCount).toBe(3);
+    expect(done.participantScores).toEqual({});
+    expect(effectsOfType(result.effects, "cue_sound")[0]?.cue).toBe("skip");
+  });
+
+  it("rejects table responses from non-competing players and during non-table cards", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    const fromMod = handleAction(ctx, state, actorOf(MOD_GM), {
+      type: "respond_table",
+      choice: "safe",
+    });
+    expect(fromMod.error).toBeDefined();
+    const fromPlayGm = startActive(
+      [ADA, PLAY_GM, MOD_GM],
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    // Playing GM is competing, so they can respond.
+    const ok = handleAction(fromPlayGm.ctx, fromPlayGm.state, actorOf(PLAY_GM), {
+      type: "respond_table",
+      choice: "safe",
+    });
+    expect(ok.error).toBeUndefined();
+    expect(ok.state.tableResponses[PLAY_GM.id]).toBe("safe");
+
+    const solo = startActive(
+      CORE,
+      { packIds: ["custom-solo"] },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const wrongType = handleAction(solo.ctx, solo.state, actorOf(ADA), {
+      type: "respond_table",
+      choice: "safe",
+    });
+    expect(wrongType.error).toBeDefined();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Zero-Alcohol mode                                                          */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink Zero-Alcohol mode", () => {
+  it("switches card prompts, labels and result wording without shot language", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      {
+        packIds: ["custom-table"],
+        nonAlcoholMode: true,
+      },
+      {
+        packs: [
+          customPack("custom-table", [
+            { type: "table", prompt: "Take 2 shots if you snore", shots: 2 },
+          ]),
+        ],
+      },
+    );
+    const view = viewOf(state, viewerOf(ADA));
+    expect(view.config.nonAlcoholMode).toBe(true);
+    expect(view.card?.prompt).toBe("Take 2 pass penalties if you snore");
+    const playerView = viewOf(state, viewerOf(ADA));
+    expect(playerView.canRespondTable).toBe(true);
+    // Labels come from shared helpers.
+    expect(doOrDrinkTakeLabel(view.card?.shots ?? 1, true)).toBe("Take 2 Pass Penalties");
+    expect(doOrDrinkTookLabel(true)).toBe("Took a Pass");
+
+    let current = respondTable(ctx, state, ADA, "safe");
+    current = respondTable(ctx, current, BEN, "shot");
+    current = respondTable(ctx, current, CY, "safe");
+    const result = viewOf(current, viewerOf(BEN)).result;
+    expect(result?.card.prompt).toBe("Take 2 pass penalties if you snore");
+    expect(result?.shotsTaken).toBe(2);
+    expect(result?.myChoice).toBe("shot");
+    expect(result?.myPointsAwarded).toBe(0);
+    // Shared wording helper stays pass-based.
+    expect(doOrDrinkTakeLabel(2, current.config.nonAlcoholMode)).toBe("Take 2 Pass Penalties");
+  });
+
+  it("counts pass penalties in shotsTaken during Zero-Alcohol solo cards", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"], nonAlcoholMode: true },
+      { packs: [soloPack("custom-solo", 2)] },
+    );
+    const spotlightId = state.spotlightPlayerId;
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+    const next = resolveSolo(ctx, state, spotlight, "shot");
+    expect(next.shotsTaken[spotlight.id]).toBe(2);
+    expect(next.participantScores[spotlight.id] ?? 0).toBe(0);
+    const result = viewOf(next, viewerOf(spotlight)).result;
+    expect(result?.soloChoice).toBe("shot");
+    expect(result?.shotsTaken).toBe(2);
+  });
+
+  it("uses Most Passes Taken award wording on the final podium", () => {
+    const { ctx, state: intro } = start(
+      [ADA, BEN, MOD_GM],
+      {
+        packIds: ["custom-table"],
+        roundCount: 6,
+        nonAlcoholMode: true,
+        turnSeconds: 0,
+      },
+      { packs: [tablePack("custom-table", 2)] },
+    );
+    let current = gmNext(ctx, intro);
+    for (let round = 0; round < 6; round += 1) {
+      current = respondTable(ctx, current, ADA, "safe");
+      current = respondTable(ctx, current, BEN, "shot");
+      expect(current.phase).toBe("card_result");
+      current = gmNext(ctx, current);
+    }
+    expect(current.phase).toBe("final_podium");
+    const podium = viewOf(current, viewerOf(ADA)).podium;
+    expect(podium).not.toBeNull();
+    expect(podium?.shotChampion).toMatchObject({
+      playerIds: ["ben"],
+      names: ["Ben"],
+      count: 12,
+    });
+    const championHighlight = podium?.highlights.find(
+      (h) => h.label === "Most Passes Taken",
+    );
+    expect(championHighlight?.value).toBe("Ben (12 passes)");
+    expect(podium?.highlights.some((h) => h.label === "Shot Champion")).toBe(false);
+    expect(podium?.highlights.some((h) => h.value.includes("passes"))).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Live crowd reactions                                                       */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink live crowd reactions", () => {
+  it("lets non-spotlight players react during a solo card and shows them live", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"] },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const spotlightId = state.spotlightPlayerId;
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+    const other = [ADA, BEN, CY].find((p) => p.id !== spotlightId) ?? BEN;
+
+    const selfReact = handleAction(ctx, state, actorOf(spotlight), {
+      type: "react",
+      reaction: "respect",
+    });
+    expect(selfReact.error).toBeDefined();
+
+    const reacted = noError(
+      handleAction(ctx, state, actorOf(other), {
+        type: "react",
+        reaction: "respect",
+      }),
+    );
+    const otherView = viewOf(reacted, viewerOf(other));
+    expect(otherView.myReaction).toBe("respect");
+    expect(otherView.canReact).toBe(true);
+    expect(otherView.reactions).toEqual([
+      {
+        playerId: other.id,
+        nickname: other.nickname,
+        avatarColor: other.avatarColor,
+        avatarIcon: other.avatarIcon,
+        reaction: "respect",
+      },
+    ]);
+    expect(viewOf(reacted, viewerOf(spotlight)).canReact).toBe(false);
+    expect(viewOf(reacted, STAGE_VIEWER).reactions).toHaveLength(1);
+    expect(viewOf(reacted, viewerOf(MOD_GM)).canReact).toBe(false);
+  });
+
+  it("supports all three reactions, switching your reaction, and multiple reactors", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"] },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const spotlightId = state.spotlightPlayerId;
+    const others = [ADA, BEN, CY].filter((p) => p.id !== spotlightId);
+    const first = others[0] ?? ADA;
+    const second = others[1] ?? BEN;
+
+    let current = noError(
+      handleAction(ctx, state, actorOf(first), { type: "react", reaction: "respect" }),
+    );
+    current = noError(
+      handleAction(ctx, current, actorOf(first), { type: "react", reaction: "shots" }),
+    );
+    current = noError(
+      handleAction(ctx, current, actorOf(second), { type: "react", reaction: "no_cap" }),
+    );
+    const view = viewOf(current, viewerOf(first));
+    expect(view.reactions.map((r) => r.reaction)).toEqual(["shots", "no_cap"]);
+    expect(view.myReaction).toBe("shots");
+  });
+
+  it("allows reactions during card_result and resets them on the next card", () => {
+    const pack = customPack("custom-solo", [
+      { type: "solo", prompt: "Reaction reset dare one" },
+      { type: "solo", prompt: "Reaction reset dare two" },
+      { type: "solo", prompt: "Reaction reset dare three" },
+    ]);
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"], roundCount: 6 },
+      { packs: [pack] },
+    );
+    const spotlightId = state.spotlightPlayerId;
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+    const other = [ADA, BEN, CY].find((p) => p.id !== spotlightId) ?? BEN;
+    let current = resolveSolo(ctx, state, spotlight, "did_it");
+    expect(current.phase).toBe("card_result");
+    current = noError(
+      handleAction(ctx, current, actorOf(other), { type: "react", reaction: "no_cap" }),
+    );
+    expect(viewOf(current, viewerOf(other)).reactions).toHaveLength(1);
+
+    current = gmNext(ctx, current);
+    expect(current.phase).toBe("card_active");
+    expect(viewOf(current, viewerOf(other)).reactions).toEqual([]);
+  });
+
+  it("lets table players react and blocks reactions outside active cards", () => {
+    const { ctx, state: intro } = start(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    const introReact = handleAction(ctx, intro, actorOf(ADA), {
+      type: "react",
+      reaction: "respect",
+    });
+    expect(introReact.error).toBeDefined();
+    const active = gmNext(ctx, intro);
+    const reacted = noError(
+      handleAction(ctx, active, actorOf(ADA), { type: "react", reaction: "shots" }),
+    );
+    expect(reacted.reactions.ada).toBe("shots");
+    expect(viewOf(reacted, viewerOf(BEN)).reactions[0]).toMatchObject({
+      playerId: "ada",
+      reaction: "shots",
+    });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* GM controls, skip, participant events                                      */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink GM controls & participant events", () => {
+  it("GM skip card works in intro and card_active and resets transient state", () => {
+    const pack = customPack("custom-multi", [
+      { type: "solo", prompt: "Skip dare one" },
+      { type: "solo", prompt: "Skip dare two" },
+      { type: "solo", prompt: "Skip dare three" },
+    ]);
+    const { ctx, state: intro } = start(
+      CORE,
+      { packIds: ["custom-multi"] },
+      { packs: [pack] },
+    );
+    const skippedIntro = handleAction(ctx, intro, actorOf(MOD_GM), {
+      type: "gm_skip_card",
+    });
+    const introNext = noError(skippedIntro);
+    expect(introNext.phase).toBe("intro");
+    expect(effectsOfType(skippedIntro.effects, "cue_sound")[0]?.cue).toBe("skip");
+
+    const active = gmNext(ctx, introNext);
+    const spotlightId = active.spotlightPlayerId;
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+    const other = [ADA, BEN, CY].find((p) => p.id !== spotlightId) ?? BEN;
+    let dirty = noError(
+      handleAction(ctx, active, actorOf(other), { type: "react", reaction: "respect" }),
+    );
+    dirty = { ...dirty, tableResponses: { ada: "safe" }, paused: true };
+    const skipResult = handleAction(ctx, dirty, actorOf(MOD_GM), {
+      type: "gm_skip_card",
+    });
+    const skipped = noError(skipResult);
+    expect(skipped.phase).toBe("card_active");
+    expect(skipped.reactions).toEqual({});
+    expect(skipped.tableResponses).toEqual({});
+    expect(skipped.paused).toBe(false);
+    expect(skipped.roundResult).toBeNull();
+    expect(skipped.soloResolution).toBeNull();
+    expect(effectsOfType(skipResult.effects, "clear_timer")[0]?.timerId).toBe(
+      DOORDRINK_TURN_TIMER_ID,
+    );
+    expect(effectsOfType(skipResult.effects, "schedule_timer")).toHaveLength(1);
+  });
+
+  it("blocks skip_card from non-GMs and after the result", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"] },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const fromPlayer = handleAction(ctx, state, actorOf(ADA), { type: "gm_skip_card" });
+    expect(fromPlayer.error).toBeDefined();
+    const spotlightId = state.spotlightPlayerId;
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+    const resultState = resolveSolo(ctx, state, spotlight, "did_it");
+    const afterResult = handleAction(ctx, resultState, actorOf(MOD_GM), {
+      type: "gm_skip_card",
+    });
+    expect(afterResult.error).toBeDefined();
+  });
+
+  it("rejects gm_next from non-GMs and on final_podium", () => {
+    const { ctx, state } = start(CORE);
+    const fromPlayer = handleAction(ctx, state, actorOf(ADA), { type: "gm_next" });
+    expect(fromPlayer.error).toBeDefined();
+    const finished = { ...state, phase: "final_podium" as const };
+    const onFinish = handleAction(ctx, finished, actorOf(MOD_GM), { type: "gm_next" });
+    expect(onFinish.error).toBeDefined();
+  });
+
+  it("ignores a stale expectedPhase on gm_next so a double-tap cannot skip a phase", () => {
+    const { ctx, state } = start(CORE);
+    expect(state.phase).toBe("intro");
+
+    const stale = handleAction(ctx, state, actorOf(MOD_GM), {
+      type: "gm_next",
+      expectedPhase: "card_active",
+    });
+    expect(stale.error).toBeUndefined();
+    expect(stale.state).toBe(state);
+    expect(stale.effects).toBeUndefined();
+    expect(stale.state.phase).toBe("intro");
+
+    const fresh = handleAction(ctx, state, actorOf(MOD_GM), {
+      type: "gm_next",
+      expectedPhase: "intro",
+    });
+    expect(fresh.error).toBeUndefined();
+    expect(fresh.state.phase).toBe("card_active");
+
+    // Replaying the intro action after the phase already moved on is a safe no-op.
+    const replay = handleAction(ctx, fresh.state, actorOf(MOD_GM), {
+      type: "gm_next",
+      expectedPhase: "intro",
+    });
+    expect(replay.error).toBeUndefined();
+    expect(replay.state).toBe(fresh.state);
+    expect(replay.state.phase).toBe("card_active");
+  });
+
+  it("rotates spotlight when the spotlight player leaves mid-solo", () => {
+    const pack = customPack(
+      "custom-solo",
+      Array.from({ length: 6 }, (_, i) => ({ type: "solo" as const, prompt: `Leave dare ${i + 1}` })),
+    );
+    const { ctx, state } = startActive(
+      [ADA, BEN, CY, MOD_GM],
+      { packIds: ["custom-solo"], roundCount: 6 },
+      { packs: [pack] },
+    );
+    const oldSpotlightId = state.spotlightPlayerId;
+    const oldSpotlight = [ADA, BEN, CY].find((p) => p.id === oldSpotlightId);
+    expect(oldSpotlight).toBeDefined();
+    if (!oldSpotlight) return;
+    const next = noError(
+      handleParticipantChange(ctx, state, {
+        type: "left",
+        participantId: oldSpotlight.id,
+      }),
+    );
+    expect(next.turnOrder).not.toContain(oldSpotlight.id);
+    expect(next.spotlightPlayerId).not.toBe(oldSpotlight.id);
+    expect(next.spotlightPlayerId).not.toBeNull();
+    expect([ADA, BEN, CY].map((p) => p.id)).toContain(next.spotlightPlayerId);
+  });
+
+  it("drops a departed table player's response and auto-closes when everyone left has answered", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    let current = respondTable(ctx, state, ADA, "safe");
+    current = respondTable(ctx, current, BEN, "safe");
+    expect(current.phase).toBe("card_active");
+    const afterLeave = noError(
+      handleParticipantChange(ctx, current, { type: "left", participantId: CY.id }),
+    );
+    // CY was the only non-responder and left: the two connected responses close the card.
+    expect(afterLeave.phase).toBe("card_result");
+    expect(afterLeave.participantScores).toEqual({ ada: 50, ben: 50 });
+    expect(afterLeave.roundResult?.tableEntries.map((e) => e.playerId)).toEqual([
+      "ada",
+      "ben",
+    ]);
+  });
+
+  it("handles joined players mid-game and gm_changed transitions", () => {
+    const pack = customPack("custom-table", [{ type: "table", prompt: "Join table test" }]);
+    const { ctx, state } = startActive(
+      [ADA, BEN, MOD_GM],
+      { packIds: ["custom-table"] },
+      { packs: [pack] },
+    );
+    const joined = noError(
+      handleParticipantChange(ctx, state, { type: "joined", participant: CY }),
+    );
+    expect(joined.roster.map((r) => r.id)).toContain(CY.id);
+    expect(joined.turnOrder).toContain(CY.id);
+    let responded = respondTable(ctx, joined, ADA, "safe");
+    responded = respondTable(ctx, responded, BEN, "safe");
+    responded = respondTable(ctx, responded, CY, "safe");
+    expect(responded.phase).toBe("card_result");
+    expect(responded.participantScores).toEqual({ ada: 50, ben: 50, cy: 50 });
+
+    const nextState = startActive(
+      [ADA, BEN, CY, MOD_GM],
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    let partial = respondTable(nextState.ctx, nextState.state, ADA, "safe");
+    partial = respondTable(nextState.ctx, partial, BEN, "shot");
+    const gmChanged = noError(
+      handleParticipantChange(nextState.ctx, partial, {
+        type: "gm_changed",
+        participantId: CY.id,
+        isGm: true,
+        gmMode: "moderating",
+      }),
+    );
+    expect(gmChanged.phase).toBe("card_result");
+    expect(gmChanged.participantScores).toEqual({ ada: 50 });
+    expect(gmChanged.shotsTaken).toEqual({ ben: 1 });
+    expect(gmChanged.roundResult?.missedCount).toBe(0);
+    expect(gmChanged.roundResult?.tableEntries.map((e) => e.playerId)).toEqual([
+      "ada",
+      "ben",
+    ]);
+  });
+
+  it("updates reconnection state without leaking or losing progress", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"] },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    const disconnected = noError(
+      handleParticipantChange(ctx, state, { type: "disconnected", participantId: CY.id }),
+    );
+    expect(viewOf(disconnected, viewerOf(ADA)).players.find((p) => p.id === "cy")?.connected).toBe(
+      false,
+    );
+    const reconnected = noError(
+      handleParticipantChange(ctx, disconnected, {
+        type: "reconnected",
+        participantId: CY.id,
+      }),
+    );
+    expect(viewOf(reconnected, viewerOf(ADA)).players.find((p) => p.id === "cy")?.connected).toBe(
+      true,
+    );
+    const after = respondTable(ctx, reconnected, CY, "safe");
+    expect(after.tableResponses.cy).toBe("safe");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Full game flow, leaderboard & podium highlights                            */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink full game flow, leaderboard & podium", () => {
+  it("plays a 6-round game to final_podium with correct awards and commit_result", () => {
+    const solo = customPack("custom-solo", [
+      { type: "solo", prompt: "Final flow dare", shots: 1 },
+    ]);
+    const table = customPack("custom-table", [
+      { type: "table", prompt: "Take 2 shots if final flow", shots: 2 },
+    ]);
+    const players = [ADA, BEN, MOD_GM];
+    const { ctx, state: intro } = start(
+      players,
+      {
+        packIds: ["custom-solo", "custom-table"],
+        roundCount: 6,
+        turnSeconds: 0,
+      },
+      { packs: [solo, table] },
+    );
+    expect(intro.phase).toBe("intro");
+    let current = gmNext(ctx, intro);
+    expect(current.phase).toBe("card_active");
+
+    const soloSpotlights: string[] = [];
+    for (let round = 0; round < 6; round += 1) {
+      if (current.currentCard?.type === "solo") {
+        const spotlightId = current.spotlightPlayerId;
+        expect(spotlightId).not.toBeNull();
+        if (spotlightId) soloSpotlights.push(spotlightId);
+        const spotlight = players.find((p) => p.id === spotlightId) ?? ADA;
+        current = resolveSolo(ctx, current, spotlight, "did_it");
+      } else {
+        current = respondTable(ctx, current, ADA, "safe");
+        current = respondTable(ctx, current, BEN, "shot");
+        expect(current.phase).toBe("card_result");
+      }
+      if (round < 5) {
+        current = gmNext(ctx, current);
+      }
+    }
+    expect(current.phase).toBe("card_result");
+    expect(current.history).toHaveLength(6);
+    expect(soloSpotlights).toHaveLength(3);
+
+    const finishResult = handleAction(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    const finished = noError(finishResult);
+    expect(finished.phase).toBe("final_podium");
+    expect(isFinished(finished)).toBe(true);
+    expect(finished.committed).toBe(true);
+    expect(effectsOfType(finishResult.effects, "commit_result")).toHaveLength(1);
+    expect(effectsOfType(finishResult.effects, "cue_sound")[0]?.cue).toBe("fanfare");
+    expect(effectsOfType(finishResult.effects, "clear_all_timers")).toHaveLength(1);
+
+    const firstSpotlightId = soloSpotlights[0] ?? "";
+    const firstSpotlight = players.find((p) => p.id === firstSpotlightId);
+    expect(firstSpotlight).toBeDefined();
+    const bravestAward = finished.podium?.bravest;
+    expect(bravestAward).toMatchObject({
+      playerIds: [firstSpotlightId],
+      names: [firstSpotlight?.nickname],
+      count: 2,
+    });
+    expect(finished.podium?.shotChampion).toMatchObject({
+      playerIds: ["ben"],
+      names: ["Ben"],
+      count: 6,
+    });
+
+    const podiumView = viewOf(finished, viewerOf(ADA)).podium;
+    expect(podiumView).not.toBeNull();
+    expect(podiumView?.highlights.find((h) => h.label === "Bravest at the Table")?.value).toBe(
+      `${firstSpotlight?.nickname} (2 dares)`,
+    );
+    expect(podiumView?.highlights.find((h) => h.label === "Shot Champion")?.value).toBe(
+      "Ben (6 shots)",
+    );
+    expect(podiumView?.highlights.find((h) => h.label === "Total Shots Taken")?.value ?? podiumView?.highlights.find((h) => h.label === "Shots Taken")?.value).toBe("6");
+    expect(podiumView?.roundsPlayed).toBe(6);
+    expect(podiumView?.totalShotsTaken).toBe(6);
+    expect(podiumView?.winnerLabel).toBe(firstSpotlight?.nickname);
+    expect(finished.podium?.winnerLabel).toBe(firstSpotlight?.nickname);
+
+    const finishedView = viewOf(finished, viewerOf(ADA));
+    expect(finishedView.card).toBeNull();
+    expect(finishedView.result).toBeNull();
+    expect(finishedView.podium).not.toBeNull();
+    expect(finishedView.players.find((p) => p.id === "ben")?.shotsTaken).toBe(6);
+
+    // Leaderboard feeds session + club all-time.
+    const board = getLeaderboard(finished);
+    expect(board.title).toBe("Do or Drink Standings");
+    expect(board.unit).toBe("pts");
+    expect(board.mode).toBe("individual");
+    expect(board.entries[0]?.label).toBe(firstSpotlight?.nickname);
+    const benBoard = board.entries.find((e) => e.id === "ben");
+    expect(benBoard?.meta).toEqual({ daresCompleted: 1, shotsTaken: 6 });
+
+    // GM cannot advance past the podium.
+    const afterFinish = handleAction(ctx, finished, actorOf(MOD_GM), { type: "gm_next" });
+    expect(afterFinish.error).toBeDefined();
+  });
+
+  it("handles all-zero scores gracefully on the podium", () => {
+    const { ctx, state: intro } = start(
+      [ADA, BEN, MOD_GM],
+      { packIds: ["custom-solo"], roundCount: 6, turnSeconds: 0 },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    let current = gmNext(ctx, intro);
+    for (let round = 0; round < 6; round += 1) {
+      const spotlightId = current.spotlightPlayerId;
+      const spotlight = [ADA, BEN].find((p) => p.id === spotlightId) ?? ADA;
+      current = resolveSolo(ctx, current, spotlight, "shot");
+      current = gmNext(ctx, current);
+    }
+    expect(current.phase).toBe("final_podium");
+    const podium = viewOf(current, viewerOf(ADA)).podium;
+    expect(podium?.winnerLabel).toBe("Pure Vibes");
+    expect(podium?.summary).toContain("Nobody scored");
+    expect(podium?.bravest).toBeNull();
+    expect(podium?.shotChampion).not.toBeNull();
+    expect(podium?.highlights.find((h) => h.label === "Bravest at the Table")?.value).toBe(
+      "Nobody completed a dare",
+    );
+    expect(podium?.highlights.find((h) => h.label === "Shot Champion")?.value).toBe(
+      "Ada & Ben (3 shots)",
+    );
+    const stagePodium = viewOf(current, STAGE_VIEWER).podium;
+    expect(stagePodium?.shotChampion?.names).toEqual(["Ada", "Ben"]);
+  });
+
+  it("tracks active leaderboard scores, deltas and previous ranks as the game progresses", () => {
+    const { ctx, state: intro } = start(
+      CORE,
+      { packIds: ["custom-solo"], roundCount: 6 },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    const active = gmNext(ctx, intro);
+    const boardBefore = getLeaderboard(active);
+    expect(boardBefore.entries.every((entry) => entry.score === 0)).toBe(true);
+
+    const spotlightId = active.spotlightPlayerId;
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === spotlightId) ?? ADA;
+    const done = resolveSolo(ctx, active, spotlight, "did_it");
+    const boardAfter = getLeaderboard(done);
+    const leader = boardAfter.entries.find((e) => e.id === spotlight.id);
+    expect(leader).toMatchObject({
+      score: 100,
+      delta: 100,
+      rank: 1,
+      badge: "Leading",
+      meta: { daresCompleted: 1, shotsTaken: 0 },
+    });
+    expect(boardAfter.subtitle).toBe("Pack custom-solo");
+  });
+
+  it("podium highlight includes tie names for Bravest and Shot Champion", () => {
+    const { ctx, state: intro } = start(
+      [ADA, BEN, MOD_GM],
+      { packIds: ["custom-table"], roundCount: 6, turnSeconds: 0 },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    let current = gmNext(ctx, intro);
+    for (let round = 0; round < 6; round += 1) {
+      current = respondTable(ctx, current, ADA, "shot");
+      current = respondTable(ctx, current, BEN, "shot");
+      current = gmNext(ctx, current);
+    }
+    expect(current.phase).toBe("final_podium");
+    const podium = viewOf(current, viewerOf(ADA)).podium;
+    expect(podium?.shotChampion).toMatchObject({
+      playerIds: ["ada", "ben"],
+      names: ["Ada", "Ben"],
+      count: 6,
+    });
+    expect(podium?.highlights.find((h) => h.label === "Shot Champion")?.value).toBe(
+      "Ada & Ben (6 shots)",
+    );
+    expect(podium?.bravest).toBeNull();
+  });
+});

@@ -1,0 +1,31 @@
+{
+  "name": "@gaggle/game-banter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./shared": "./src/shared/index.ts",
+    "./server": "./src/server/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@gaggle/game-sdk": "workspace:*",
+    "@gaggle/shared": "workspace:*",
+    "lucide-react": "^0.503.0",
+    "zod": "^3.24.4"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2"
+  }
+}

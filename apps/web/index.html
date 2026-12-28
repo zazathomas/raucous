@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="riso">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Raucous — Play Loud</title>
+    <meta
+      name="description"
+      content="Play loud together — mobile-first party games for friends and social clubs. Scan a QR code and play instantly."
+    />
+    <meta name="theme-color" content="#F6F1E3" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Raucous" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=Fraunces:opsz,wght@9..144,600..900&family=JetBrains+Mono:wght@600;700;800&family=Space+Grotesk:wght@500;600;700&family=Syne:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = window.localStorage.getItem("gaggle:v1:theme");
+          var theme = saved === "clubhouse" ? "clubhouse" : "riso";
+          document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute("content", theme === "riso" ? "#F6F1E3" : "#FBF7EE");
+          }
+        } catch (e) {
+          document.documentElement.dataset.theme = "riso";
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-cream text-ink antialiased selection:bg-terracotta-soft selection:text-ink">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

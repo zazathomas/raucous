@@ -1,0 +1,221 @@
+import { z } from "zod";
+
+/* -------------------------------------------------------------------------- */
+/* Shared pack vocabulary                                                     */
+/* -------------------------------------------------------------------------- */
+
+export const DifficultySchema = z.enum(["easy", "medium", "hard"]);
+export type Difficulty = z.infer<typeof DifficultySchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Trivia                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export const TriviaQuestionTypeSchema = z.enum(["multiple_choice", "true_false", "open_text"]);
+export type TriviaQuestionType = z.infer<typeof TriviaQuestionTypeSchema>;
+
+export const TriviaQuestionSchema = z.object({
+  id: z.string(),
+  type: TriviaQuestionTypeSchema,
+  prompt: z.string().min(1),
+  options: z.array(z.string()).optional(),
+  correctIndex: z.number().int().optional(),
+  correctBool: z.boolean().optional(),
+  acceptedAnswers: z.array(z.string()).optional(),
+  explanation: z.string().optional(),
+  category: z.string().optional(),
+  difficulty: DifficultySchema.default("medium"),
+  pointsMultiplier: z.number().positive().optional(),
+});
+export type TriviaQuestion = z.infer<typeof TriviaQuestionSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Charades                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export const CharadesPromptSchema = z.object({
+  id: z.string(),
+  text: z.string().min(1),
+  category: z.string().min(1),
+  difficulty: DifficultySchema.default("medium"),
+  hint: z.string().optional(),
+});
+export type CharadesPrompt = z.infer<typeof CharadesPromptSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Imposter                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export const ImposterWordSchema = z.object({
+  id: z.string(),
+  word: z.string().min(1),
+  category: z.string().min(1),
+  difficulty: DifficultySchema.default("medium"),
+  hint: z.string().optional(),
+});
+export type ImposterWord = z.infer<typeof ImposterWordSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Debate                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export const DebateTopicSchema = z.object({
+  id: z.string(),
+  motion: z.string().min(1),
+  category: z.string().min(1),
+  difficulty: DifficultySchema.default("medium"),
+  context: z.string().optional(),
+});
+export type DebateTopic = z.infer<typeof DebateTopicSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Name · Place · Animal · Thing (NPAT)                                       */
+/* -------------------------------------------------------------------------- */
+
+export const NpatCategorySchema = z.object({
+  id: z.string(),
+  label: z.string().min(1),
+  placeholder: z.string().optional(),
+  hint: z.string().optional(),
+});
+export type NpatCategory = z.infer<typeof NpatCategorySchema>;
+
+/* -------------------------------------------------------------------------- */
+/* No Talk Am! (Naija Taboo)                                                  */
+/* -------------------------------------------------------------------------- */
+
+export const TabooCardSchema = z.object({
+  id: z.string(),
+  word: z.string().min(1),
+  forbidden: z.array(z.string().min(1)).min(3).max(6),
+  category: z.string().min(1),
+  difficulty: DifficultySchema.default("medium"),
+});
+export type TabooCard = z.infer<typeof TabooCardSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Na Who? (Most Likely To…)                                                  */
+/* -------------------------------------------------------------------------- */
+
+export const NaWhoSpiceSchema = z.enum(["chill", "chaos", "spicy"]);
+export type NaWhoSpice = z.infer<typeof NaWhoSpiceSchema>;
+
+export const NaWhoPromptSchema = z.object({
+  id: z.string(),
+  prompt: z.string().min(1),
+  category: z.string().min(1),
+  spice: NaWhoSpiceSchema.default("chaos"),
+});
+export type NaWhoPrompt = z.infer<typeof NaWhoPromptSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Banter Battle (Caption Clash)                                              */
+/* -------------------------------------------------------------------------- */
+
+export const BanterRoundTypeSchema = z.enum(["standard", "final"]);
+export type BanterRoundType = z.infer<typeof BanterRoundTypeSchema>;
+
+export const BanterPromptSchema = z.object({
+  id: z.string(),
+  prompt: z.string().min(1),
+  category: z.string().min(1),
+  roundType: BanterRoundTypeSchema.default("standard"),
+});
+export type BanterPrompt = z.infer<typeof BanterPromptSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Do or Drink                                                                */
+/* -------------------------------------------------------------------------- */
+
+export const DoOrDrinkCardTypeSchema = z.enum(["solo", "table"]);
+export type DoOrDrinkCardType = z.infer<typeof DoOrDrinkCardTypeSchema>;
+
+export const DoOrDrinkSpiceSchema = z.enum(["chill", "chaos", "spicy"]);
+export type DoOrDrinkSpice = z.infer<typeof DoOrDrinkSpiceSchema>;
+
+export const DoOrDrinkCardSchema = z.object({
+  id: z.string(),
+  type: DoOrDrinkCardTypeSchema.default("solo"),
+  prompt: z.string().min(1),
+  shots: z.number().int().min(1).max(3).default(1),
+  category: z.string().min(1),
+  spice: DoOrDrinkSpiceSchema.default("chaos"),
+  altNonAlcohol: z.string().optional(),
+});
+export type DoOrDrinkCard = z.infer<typeof DoOrDrinkCardSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* On The Dial (Wavelength / Psychic Spectrum)                                */
+/* -------------------------------------------------------------------------- */
+
+export const WavelengthSpectrumSchema = z.object({
+  id: z.string(),
+  leftLabel: z.string().min(1),
+  rightLabel: z.string().min(1),
+  category: z.string().min(1),
+  difficulty: DifficultySchema.default("medium"),
+  hint: z.string().optional(),
+});
+export type WavelengthSpectrum = z.infer<typeof WavelengthSpectrumSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Content packs                                                              */
+/* -------------------------------------------------------------------------- */
+
+export const ContentPackMetaSchema = z.object({
+  id: z.string(),
+  gameId: z.string(),
+  title: z.string(),
+  description: z.string(),
+  category: z.string(),
+  isBuiltin: z.boolean(),
+  itemCount: z.number().int().min(0),
+  authorProfileId: z.string().nullable(),
+  authorName: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type ContentPackMeta = z.infer<typeof ContentPackMetaSchema>;
+
+export const ContentPackFullSchema = ContentPackMetaSchema.extend({
+  items: z.array(z.unknown()),
+});
+export type ContentPackFullUntyped = z.infer<typeof ContentPackFullSchema>;
+
+/** A pack meta plus its items, narrowed to the game's item type. */
+export interface ContentPackFull<TItem = unknown> extends ContentPackMeta {
+  items: TItem[];
+}
+
+/** Build a pack schema whose items are validated against a game's item schema. */
+export function contentPackFullSchema<TItem extends z.ZodTypeAny>(itemSchema: TItem) {
+  return ContentPackMetaSchema.extend({ items: z.array(itemSchema) });
+}
+
+export const CreatePackRequestSchema = z.object({
+  gameId: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string(),
+  category: z.string(),
+  items: z.array(z.unknown()).min(1),
+  clubProfileToken: z.string().optional(),
+});
+export type CreatePackRequest = z.infer<typeof CreatePackRequestSchema>;
+
+export const UpdatePackRequestSchema = z.object({
+  title: z.string().min(1).optional(),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  items: z.array(z.unknown()).min(1).optional(),
+});
+export type UpdatePackRequest = z.infer<typeof UpdatePackRequestSchema>;
+
+export const ImportPackRequestSchema = z.object({
+  gameId: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  items: z.array(z.unknown()).min(1),
+  clubProfileToken: z.string().optional(),
+});
+export type ImportPackRequest = z.infer<typeof ImportPackRequestSchema>;

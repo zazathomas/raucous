@@ -1,0 +1,224 @@
+name: CI & Docker Release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  REGISTRY: ghcr.io
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Fast Gate: Typecheck + 697 Vitest Unit/WS Integration Tests + Build
+  # ---------------------------------------------------------------------------
+  test-and-build:
+    name: Typecheck, Unit/WS Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck all workspaces
+        run: pnpm typecheck
+
+      - name: Run unit & WebSocket integration suites
+        run: pnpm test
+
+      - name: Build production PWA & server
+        run: pnpm build
+
+      - name: Upload build artifacts for E2E
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-dist
+          retention-days: 1
+          path: |
+            apps/web/dist
+            apps/server/dist
+
+  # ---------------------------------------------------------------------------
+  # 2a. Browser E2E Smoke (runs in parallel with Docker Smoke)
+  # ---------------------------------------------------------------------------
+  e2e-browser:
+    name: Playwright Browser E2E
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download built PWA & server
+        uses: actions/download-artifact@v4
+        with:
+          name: build-dist
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium & system deps
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm exec playwright install --with-deps chromium
+          else
+            pnpm exec playwright install-deps chromium
+          fi
+
+      - name: Run Playwright mobile + TV E2E smoke suite
+        run: pnpm test:e2e
+
+  # ---------------------------------------------------------------------------
+  # 2b. Docker Build & Live Container Smoke (parallel with E2E + warms GHA cache)
+  # ---------------------------------------------------------------------------
+  docker-smoke:
+    name: Docker Build & Smoke Test
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build linux/amd64 image for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: raucous:ci-smoke
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
+
+      - name: Boot container & verify health, PWA, icons, audio & non-root user
+        run: |
+          set -euo pipefail
+          CID=$(docker run -d -p 127.0.0.1:3001:3001 -e DB_PATH=/data/gaggle.db raucous:ci-smoke)
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+
+          # Wait for /api/health
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/api/health 2>/dev/null | grep -q '"ok":true'; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          # Verify health payload, HTML title, favicon, reaction audio, and non-root UID
+          curl -fsS http://127.0.0.1:3001/api/health | grep -q '"games":10'
+          curl -fsS http://127.0.0.1:3001/ | grep -q '<title>Raucous — Play Loud</title>'
+          curl -fsS -o /dev/null http://127.0.0.1:3001/icons/favicon.svg
+          curl -fsS -o /dev/null http://127.0.0.1:3001/sounds/reaction-clap.mp3
+          test "$(docker exec "$CID" id -u)" != "0"
+          echo "Docker container smoke test passed."
+
+  # ---------------------------------------------------------------------------
+  # 3. Multi-Arch Publish to GHCR (main -> :main + :sha; Release -> :<tag> + :latest)
+  # ---------------------------------------------------------------------------
+  docker-publish:
+    name: Publish Multi-Arch Image (GHCR)
+    needs: [e2e-browser, docker-smoke]
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU (for linux/arm64)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute Docker image metadata & tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          tags: |
+            type=raw,value=main,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            type=raw,value=${{ github.event.release.tag_name }},enable=${{ github.event_name == 'release' }}
+            type=semver,pattern={{version}},value=${{ github.event.release.tag_name }},enable=${{ github.event_name == 'release' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.release.tag_name }},enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+
+      - name: Build & push multi-arch image (linux/amd64, linux/arm64)
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=gha,scope=multiarch
+            type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=multiarch
+
+      - name: Write release summary
+        run: |
+          {
+            echo "### Published Docker Image"
+            echo ""
+            echo "**Digest:** \`${{ steps.push.outputs.digest }}\`"
+            echo ""
+            echo "**Tags:**"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

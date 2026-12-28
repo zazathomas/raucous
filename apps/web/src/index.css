@@ -1,0 +1,747 @@
+@import "tailwindcss";
+@source "../../../packages/games";
+
+@theme {
+  --color-cream: #FBF7EE;
+  --color-card: #FFFFFF;
+  --color-card-alt: #F3ECDF;
+  --color-ink: #1E1814;
+  --color-stone: #6D6258;
+  --color-line: #E3D9C8;
+  --color-line-strong: #D0C2AE;
+  --color-terracotta: #C94124;
+  --color-terracotta-soft: #FCE9E3;
+  --color-sage: #287458;
+  --color-sage-soft: #E3F2EC;
+  --color-ochre: #885700;
+  --color-ochre-soft: #FFF4D6;
+  --color-cobalt: #2F5DA8;
+  --color-cobalt-soft: #E4EDF9;
+  --color-plum: #8A3B6B;
+  --color-plum-soft: #F4E4EE;
+  --color-felt: #1C1714;
+  --color-felt-card: #26201C;
+  --color-felt-line: #3D332B;
+  --font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", "Georgia", serif;
+  --font-sans: "DM Sans", "Plus Jakarta Sans", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* ========================================================================== */
+/* THEME 01: SUNLIT CLUBHOUSE (Default — Tactile Tabletop & Playful Craft)    */
+/* ========================================================================== */
+:root,
+html[data-theme="clubhouse"] {
+  color-scheme: light;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Shared game-module CSS custom properties */
+  --g-cream: #FBF7EE;
+  --g-card: #FFFFFF;
+  --g-card-alt: #F3ECDF;
+  --g-ink: #1E1814;
+  --g-muted: #6D6258;
+  --g-border: #E3D9C8;
+  --g-border-strong: #D0C2AE;
+  --g-terracotta: #C94124;
+  --g-terracotta-soft: #FCE9E3;
+  --g-terracotta-border: #F0BFB1;
+  --g-rust: #B5442A;
+  --g-danger-soft: #F8E5E0;
+  --g-sage: #287458;
+  --g-sage-btn: #287458;
+  --g-sage-btn-text: #FFFFFF;
+  --g-sage-soft: #E3F2EC;
+  --g-sage-border: #BFE0D3;
+  --g-ochre: #885700;
+  --g-on-ochre: #ffffff;
+  --g-ochre-soft: #FFF4D6;
+  --g-ochre-border: #EBD39A;
+  --g-cobalt: #2F5DA8;
+  --g-cobalt-soft: #E4EDF9;
+  --g-cobalt-border: #BFD2EE;
+  --g-cobalt-dark: #1F4280;
+  --g-plum: #8A3B6B;
+  --g-plum-soft: #F4E4EE;
+  --g-plum-deep: #6B2B51;
+  --g-felt: #1C1714;
+  --g-felt-card: #26201C;
+  --g-felt-card-alt: #302822;
+  --g-felt-border: #3D332B;
+  --g-felt-border-strong: rgba(247, 241, 232, 0.24);
+  --g-felt-text: #F7F1E8;
+  --g-felt-muted: #B8AEA3;
+  --g-stage-terracotta: #C94124;
+  --g-stage-sage: #57AE8E;
+  --g-stage-ochre: #E7B44E;
+  --g-stage-cobalt: #7B9FE0;
+  --g-stage-plum: #C27BA4;
+  --g-logo-tile: #E7B44E;
+  --g-logo-cone: #C94124;
+  --g-logo-handle: #2F5DA8;
+  --g-logo-spark: #8A3B6B;
+  --g-logo-ink: #1E1814;
+  --g-logo-paper: #FBF7EE;
+  --g-font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", "Georgia", serif;
+  --g-font-sans: "DM Sans", "Plus Jakarta Sans", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --g-border-w: 1px;
+  --g-radius-card: 20px;
+  --g-radius-btn: 14px;
+  --g-card-shadow: 0 2px 0 rgba(30, 24, 20, 0.06), 0 8px 20px rgba(30, 24, 20, 0.05);
+  --g-btn-shadow: 0 3px 0 rgba(30, 24, 20, 0.16);
+  --g-btn-shadow-active: 0 1px 0 rgba(30, 24, 20, 0.14);
+  --g-stage-card-shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
+}
+
+/* ========================================================================== */
+/* THEME 02: RISO PARTY ZINE (Neo-Brutalist Halftone Print & Fluorescent Pop) */
+/* ========================================================================== */
+html[data-theme="riso"] {
+  color-scheme: light;
+
+  /* Override Tailwind v4 @theme tokens live */
+  --color-cream: #F6F1E3;
+  --color-card: #FFFFFF;
+  --color-card-alt: #EFE8D6;
+  --color-ink: #111111;
+  --color-stone: #4A4640;
+  --color-line: #111111;
+  --color-line-strong: #111111;
+  --color-terracotta: #D4380D;
+  --color-terracotta-soft: #FFE3D9;
+  --color-sage: #1D7A2E;
+  --color-sage-soft: #E5FAD0;
+  --color-ochre: #FFD400;
+  --color-ochre-soft: #FFF4B8;
+  --color-cobalt: #234DF2;
+  --color-cobalt-soft: #DDE6FF;
+  --color-plum: #E33999;
+  --color-plum-soft: #FCE0F1;
+  --color-felt: #121212;
+  --color-felt-card: #1B1B1B;
+  --color-felt-line: #F6F1E3;
+  --font-display: "Syne", "Space Grotesk", "Arial Black", system-ui, sans-serif;
+  --font-sans: "Space Grotesk", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Shared game-module CSS custom properties */
+  --g-cream: #F6F1E3;
+  --g-card: #FFFFFF;
+  --g-card-alt: #EFE8D6;
+  --g-ink: #111111;
+  --g-muted: #4A4640;
+  --g-border: #111111;
+  --g-border-strong: #111111;
+  --g-terracotta: #D4380D;
+  --g-terracotta-soft: #FFE3D9;
+  --g-terracotta-border: #111111;
+  --g-rust: #C83A10;
+  --g-danger-soft: #FFE0DB;
+  --g-sage: #1D7A2E;
+  --g-sage-btn: #8AE62E;
+  --g-sage-btn-text: #111111;
+  --g-sage-soft: #E5FAD0;
+  --g-sage-border: #111111;
+  --g-ochre: #FFD400;
+  --g-on-ochre: #111111;
+  --g-ochre-soft: #FFF4B8;
+  --g-ochre-border: #111111;
+  --g-cobalt: #234DF2;
+  --g-cobalt-soft: #DDE6FF;
+  --g-cobalt-border: #111111;
+  --g-cobalt-dark: #111111;
+  --g-plum: #E33999;
+  --g-plum-soft: #FCE0F1;
+  --g-plum-deep: #111111;
+  --g-felt: #121212;
+  --g-felt-card: #1B1B1B;
+  --g-felt-card-alt: #252525;
+  --g-felt-border: #F6F1E3;
+  --g-felt-border-strong: #FF5C2B;
+  --g-felt-text: #F6F1E3;
+  --g-felt-muted: #C8C2B6;
+  --g-stage-terracotta: #D4380D;
+  --g-stage-sage: #8AE62E;
+  --g-stage-ochre: #FFD400;
+  --g-stage-cobalt: #5C85FF;
+  --g-stage-plum: #FF66BE;
+  --g-logo-tile: #FFD400;
+  --g-logo-cone: #FF4D29;
+  --g-logo-handle: #234DF2;
+  --g-logo-spark: #E33999;
+  --g-logo-ink: #111111;
+  --g-logo-paper: #F6F1E3;
+  --g-font-display: "Syne", "Space Grotesk", "Arial Black", system-ui, sans-serif;
+  --g-font-sans: "Space Grotesk", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --g-border-w: 2px;
+  --g-radius-card: 12px;
+  --g-radius-btn: 10px;
+  --g-card-shadow: 4px 4px 0 #111111;
+  --g-btn-shadow: 3px 3px 0 #111111;
+  --g-btn-shadow-active: 1px 1px 0 #111111;
+  --g-stage-card-shadow: 5px 5px 0 #FF5C2B;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  font-family: var(--font-sans);
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+html[data-theme="riso"] .font-display {
+  letter-spacing: -0.025em;
+}
+
+/* Riso's wide Syne face needs a taller line box so score numerals never clip. */
+html[data-theme="riso"] .font-display.tabular-nums {
+  line-height: 1.15;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ========================================================================== */
+html[data-theme="riso"] .text-ochre {
+  color: #8A5C00;
+}
+
+/* Riso terracotta-soft surfaces (Pills, alerts): AA foreground on #FFE3D9 */
+html[data-theme="riso"] .bg-terracotta-soft,
+html[data-theme="riso"] .bg-terracotta-soft\/40,
+html[data-theme="riso"] .bg-terracotta-soft\/50,
+html[data-theme="riso"] .bg-terracotta-soft\/60,
+html[data-theme="riso"] .bg-terracotta-soft\/70,
+html[data-theme="riso"] .bg-terracotta-soft\/80 {
+  color: #9E2606;
+}
+
+/* Riso terracotta text (You / Your Team tags, links) on light surfaces */
+html[data-theme="riso"] .text-terracotta {
+  color: #9E2606;
+}
+
+html[data-theme="riso"] .bg-stage-felt .text-terracotta {
+  color: #D4380D;
+}
+
+/* Gold rank medallion: white on darkened ochre in Clubhouse, ink on yellow in Riso */
+.g-gold-badge {
+  background-color: var(--g-ochre);
+  color: var(--g-on-ochre);
+}
+
+html[data-theme="riso"] .g-gold-badge {
+  background-color: var(--g-ochre);
+  color: var(--g-on-ochre);
+}
+
+/* Long room codes (6–10 chars) stay inside the top-bar pill in Riso */
+html[data-theme="riso"] .g-room-code-text {
+  letter-spacing: 0.04em;
+}
+
+html[data-theme="riso"] .g-room-code-text.g-room-code-long,
+html[data-theme="riso"] .g-room-code-long {
+  font-family: var(--g-font-body, var(--g-font-sans));
+  font-weight: 800;
+  font-size: 0.72rem;
+  letter-spacing: 0.01em;
+}
+
+html[data-theme="riso"] .bg-stage-felt .text-ochre {
+  color: #FFD400;
+}
+
+/* Tactile Surface & Control Craft Classes                                    */
+/* ========================================================================== */
+
+/* Clubhouse linen cardstock card */
+.g-card {
+  border-radius: 20px;
+  border: 1px solid var(--color-line);
+  background-color: var(--color-card);
+  box-shadow: var(--g-card-shadow);
+  transition: box-shadow 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+html[data-theme="riso"] .g-card {
+  border-radius: 12px;
+  border: 2px solid #111111;
+  box-shadow: 4px 4px 0 #111111;
+}
+
+/* Tactile push button */
+.btn-tactile {
+  transition: transform 90ms ease, box-shadow 90ms ease, background-color 140ms ease;
+  box-shadow: var(--g-btn-shadow);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--g-btn-shadow-active);
+}
+
+html[data-theme="riso"] .btn-tactile {
+  border: 2px solid #111111 !important;
+  box-shadow: 3px 3px 0 #111111;
+}
+
+html[data-theme="riso"] .btn-tactile:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #111111;
+}
+
+html[data-theme="riso"] .g-btn-primary {
+  background-color: #D4380D;
+  color: #FFFFFF;
+}
+
+html[data-theme="riso"] .g-btn-sage {
+  background-color: #8AE62E;
+  color: #111111;
+}
+
+html[data-theme="riso"] .g-btn-sage:hover:not(:disabled) {
+  background-color: #7AD61F;
+}
+
+/* Pill / Badge — Clubhouse smooth pill vs. Riso tilted print sticker */
+.g-pill {
+  transition: transform 120ms ease;
+}
+
+html[data-theme="riso"] .g-pill {
+  border: 1.5px solid #111111 !important;
+  color: #111111 !important;
+  font-weight: 800;
+  transform: rotate(-1.2deg);
+}
+
+html[data-theme="riso"] .g-pill.g-pill-dark {
+  color: #F6F1E3 !important;
+}
+
+/* Modal sheet frame */
+.g-sheet {
+  border: 1px solid var(--color-line);
+  box-shadow: 0 -8px 44px rgba(31, 26, 23, 0.28);
+}
+
+html[data-theme="riso"] .g-sheet {
+  border: 2.5px solid #111111;
+  box-shadow: 6px 6px 0 #111111;
+}
+
+/* Club / Section Ticket-Stub Divider (Sunlit Clubhouse signature) */
+.g-ticket-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.g-ticket-divider::before,
+.g-ticket-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 2px dashed var(--color-line-strong);
+}
+
+html[data-theme="riso"] .g-ticket-divider::before,
+html[data-theme="riso"] .g-ticket-divider::after {
+  border-top: 2px solid #111111;
+}
+
+/* Brand Mark Badge */
+.g-brand-mark {
+  box-shadow: 0 3px 0 rgba(30, 24, 20, 0.18);
+}
+
+html[data-theme="riso"] .g-brand-mark {
+  border-radius: 10px !important;
+  border: 2px solid #111111;
+  box-shadow: 3px 3px 0 #111111;
+  transform: rotate(-3deg);
+}
+
+/* Canvas Backdrops */
+.bg-tabletop {
+  background-color: #FBF7EE;
+  background-image:
+    radial-gradient(rgba(30, 24, 20, 0.045) 1px, transparent 0),
+    linear-gradient(180deg, #FDF9F1 0%, #F7EFE0 100%);
+  background-size: 18px 18px, 100% 100%;
+}
+
+html[data-theme="riso"] .bg-tabletop {
+  background-color: #F6F1E3;
+  background-image: radial-gradient(rgba(17, 17, 17, 0.13) 1px, transparent 0);
+  background-size: 12px 12px;
+}
+
+/* Big Screen TV Stage Backdrop & Cards */
+.bg-stage-felt {
+  background-color: #1C1714;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(223, 84, 53, 0.18), transparent 55%),
+    radial-gradient(rgba(251, 247, 238, 0.04) 1px, transparent 0);
+  background-size: 100% 100%, 22px 22px;
+}
+
+html[data-theme="riso"] .bg-stage-felt {
+  background-color: #121212;
+  background-image:
+    radial-gradient(rgba(246, 241, 227, 0.11) 1px, transparent 0),
+    radial-gradient(circle at 85% 5%, rgba(255, 92, 43, 0.14), transparent 45%);
+  background-size: 14px 14px, 100% 100%;
+}
+
+.g-stage-card {
+  border-radius: 24px;
+  border: 1px solid var(--color-felt-line);
+  background-color: var(--color-felt-card);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+}
+
+html[data-theme="riso"] .g-stage-card {
+  border-radius: 14px;
+  border: 2.5px solid #F6F1E3;
+  background-color: #1B1B1B;
+  box-shadow: 5px 5px 0 #FF5C2B;
+}
+
+/* ========================================================================== */
+/* Riso Party Zine Overrides for All 10 Modular Games                         */
+/* ========================================================================== */
+
+html[data-theme="riso"] .charades-card,
+html[data-theme="riso"] .imposter-card,
+html[data-theme="riso"] .debate-card,
+html[data-theme="riso"] .trivia-card,
+html[data-theme="riso"] .npat-card,
+html[data-theme="riso"] .taboo-card,
+html[data-theme="riso"] .nawho-card,
+html[data-theme="riso"] .banter-card,
+html[data-theme="riso"] .doordrink-card {
+  border-radius: 12px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .charades-btn,
+html[data-theme="riso"] .imposter-btn,
+html[data-theme="riso"] .debate-btn,
+html[data-theme="riso"] .trivia-touch-btn,
+html[data-theme="riso"] .npat-btn,
+html[data-theme="riso"] .taboo-btn,
+html[data-theme="riso"] .nawho-btn,
+html[data-theme="riso"] .banter-btn,
+html[data-theme="riso"] .doordrink-btn {
+  border-radius: 10px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .charades-btn:active:not(:disabled),
+html[data-theme="riso"] .imposter-btn:active:not(:disabled),
+html[data-theme="riso"] .debate-btn:active:not(:disabled),
+html[data-theme="riso"] .trivia-touch-btn:active:not(:disabled),
+html[data-theme="riso"] .npat-btn:active:not(:disabled),
+html[data-theme="riso"] .taboo-btn:active:not(:disabled),
+html[data-theme="riso"] .nawho-btn:active:not(:disabled),
+html[data-theme="riso"] .banter-btn:active:not(:disabled),
+html[data-theme="riso"] .doordrink-btn:active:not(:disabled) {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 1px 1px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .charades-btn-primary,
+html[data-theme="riso"] .imposter-btn-sage,
+html[data-theme="riso"] .debate-btn-sage,
+html[data-theme="riso"] .npat-btn-sage,
+html[data-theme="riso"] .npat-btn-primary,
+html[data-theme="riso"] .taboo-btn-sage,
+html[data-theme="riso"] .nawho-btn-sage,
+html[data-theme="riso"] .banter-btn-sage,
+html[data-theme="riso"] .doordrink-btn-sage {
+  background: #8AE62E !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .charades-chip,
+html[data-theme="riso"] .imposter-chip,
+html[data-theme="riso"] .debate-chip,
+html[data-theme="riso"] .trivia-pill,
+html[data-theme="riso"] .npat-chip,
+html[data-theme="riso"] .taboo-chip,
+html[data-theme="riso"] .nawho-chip,
+html[data-theme="riso"] .banter-chip,
+html[data-theme="riso"] .doordrink-chip {
+  border: 1.5px solid #111111 !important;
+  transform: rotate(-1deg);
+  font-weight: 800 !important;
+}
+
+html[data-theme="riso"] .charades-input,
+html[data-theme="riso"] .imposter-input,
+html[data-theme="riso"] .debate-input,
+html[data-theme="riso"] .npat-input,
+html[data-theme="riso"] .taboo-input,
+html[data-theme="riso"] .nawho-input,
+html[data-theme="riso"] .banter-input,
+html[data-theme="riso"] .doordrink-input {
+  border: 2px solid #111111 !important;
+  border-radius: 10px !important;
+}
+
+html[data-theme="riso"] .charades-felt,
+html[data-theme="riso"] .imposter-felt,
+html[data-theme="riso"] .debate-felt,
+html[data-theme="riso"] .trivia-stage,
+html[data-theme="riso"] .npat-felt,
+html[data-theme="riso"] .taboo-felt,
+html[data-theme="riso"] .nawho-felt,
+html[data-theme="riso"] .banter-felt,
+html[data-theme="riso"] .doordrink-felt {
+  background-color: #121212 !important;
+  background-image:
+    radial-gradient(rgba(246, 241, 227, 0.11) 1px, transparent 0),
+    radial-gradient(circle at 82% 8%, rgba(255, 92, 43, 0.16), transparent 45%) !important;
+  background-size: 14px 14px, 100% 100% !important;
+}
+
+html[data-theme="riso"] .charades-felt-card,
+html[data-theme="riso"] .imposter-felt-card,
+html[data-theme="riso"] .debate-felt-card,
+html[data-theme="riso"] .trivia-stage-card,
+html[data-theme="riso"] .npat-felt-card,
+html[data-theme="riso"] .taboo-felt-card,
+html[data-theme="riso"] .nawho-felt-card,
+html[data-theme="riso"] .banter-felt-card,
+html[data-theme="riso"] .doordrink-felt-card {
+  border-radius: 14px !important;
+  border: 2.5px solid #F6F1E3 !important;
+  background: #1B1B1B !important;
+  box-shadow: 5px 5px 0 #FF5C2B !important;
+}
+
+html[data-theme="riso"] .charades-btn-dark,
+html[data-theme="riso"] .imposter-btn-dark,
+html[data-theme="riso"] .debate-btn-dark,
+html[data-theme="riso"] .npat-btn-dark,
+html[data-theme="riso"] .taboo-btn-dark,
+html[data-theme="riso"] .nawho-btn-dark,
+html[data-theme="riso"] .banter-btn-dark,
+html[data-theme="riso"] .doordrink-btn-dark {
+  border: 2px solid #F6F1E3 !important;
+  box-shadow: 3px 3px 0 #FF5C2B !important;
+}
+
+/* On The Dial (Wavelength) — vintage tuner in halftone zine ink */
+html[data-theme="riso"] .wl-card {
+  border-radius: 12px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wl-btn {
+  border-radius: 10px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wl-btn:active:not(:disabled) {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 1px 1px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wl-btn-primary {
+  background: #D4380D !important;
+  color: #FFFFFF !important;
+}
+
+html[data-theme="riso"] .wl-btn-sage {
+  background: #8AE62E !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .wl-btn-ochre {
+  background: #FFD400 !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .wl-btn-cobalt {
+  background: #234DF2 !important;
+  color: #F6F1E3 !important;
+}
+
+html[data-theme="riso"] .wl-chip {
+  border: 1.5px solid #111111 !important;
+  transform: rotate(-1deg);
+  font-weight: 800 !important;
+}
+
+html[data-theme="riso"] .wl-input {
+  border: 2px solid #111111 !important;
+  border-radius: 10px !important;
+}
+
+html[data-theme="riso"] .wl-felt {
+  background-color: #121212 !important;
+  background-image:
+    radial-gradient(rgba(246, 241, 227, 0.11) 1px, transparent 0),
+    radial-gradient(circle at 82% 8%, rgba(255, 92, 43, 0.16), transparent 45%) !important;
+  background-size: 14px 14px, 100% 100% !important;
+}
+
+html[data-theme="riso"] .wl-felt-card {
+  border-radius: 14px !important;
+  border: 2.5px solid #F6F1E3 !important;
+  background: #1B1B1B !important;
+  box-shadow: 5px 5px 0 #FF5C2B !important;
+}
+
+html[data-theme="riso"] .wl-btn-dark {
+  border: 2px solid #F6F1E3 !important;
+  box-shadow: 3px 3px 0 #FF5C2B !important;
+}
+
+html[data-theme="riso"] .wl-range::-webkit-slider-runnable-track {
+  border: 2px solid #111111 !important;
+  background: #EFE8D6 !important;
+}
+
+html[data-theme="riso"] .wl-range::-webkit-slider-thumb {
+  border: 2px solid #111111 !important;
+  background: #FF5C2B !important;
+  box-shadow: 2px 2px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wl-range::-moz-range-track {
+  border: 2px solid #111111 !important;
+  background: #EFE8D6 !important;
+}
+
+html[data-theme="riso"] .wl-range::-moz-range-thumb {
+  border: 2px solid #111111 !important;
+  background: #FF5C2B !important;
+  box-shadow: 2px 2px 0 #111111 !important;
+}
+
+/* ========================================================================== */
+/* Safe areas & Motion                                                        */
+/* ========================================================================== */
+
+.safe-pt {
+  padding-top: max(0.75rem, var(--safe-top));
+}
+
+.safe-pb {
+  padding-bottom: max(1rem, var(--safe-bottom));
+}
+
+@keyframes gaggle-pop {
+  0% {
+    transform: translateY(6px) scale(0.98);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-pop {
+  animation: gaggle-pop 140ms cubic-bezier(0.2, 0.85, 0.3, 1) both;
+}
+
+@keyframes gaggle-avatar-pop {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  42% {
+    transform: scale(1.14) rotate(-5deg);
+  }
+  75% {
+    transform: scale(0.95) rotate(3deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.g-avatar-pop {
+  animation: gaggle-avatar-pop 320ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+/* ========================================================================== */
+/* Accessibility & utilities                                                  */
+/* ========================================================================== */
+
+/* Keyboard focus ring (WCAG 2.4.7) */
+:focus-visible {
+  outline: 2px solid var(--g-terracotta);
+  outline-offset: 2px;
+}
+
+/* Subtle right-edge fade for horizontally scrolling pill rows (e.g. Pack
+   Workshop subcategories). Apply to the scroll container itself. */
+.g-scroll-fade-x {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - 28px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - 28px),
+    transparent 100%
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+
+/* Respect users who prefer reduced motion (WCAG 2.3.3): disable animations,
+   transitions and looping pulse effects without breaking layout or visibility. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-pop,
+  .g-avatar-pop,
+  .animate-pulse,
+  .animate-spin,
+  .animate-bounce,
+  .animate-ping {
+    animation: none !important;
+  }
+
+  .animate-pulse {
+    opacity: 1 !important;
+  }
+
+  .btn-tactile:active:not(:disabled) {
+    transform: none !important;
+  }
+}
