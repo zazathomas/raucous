@@ -88,6 +88,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: build-dist
+          path: apps
 
       - name: Cache Playwright Chromium browser
         id: playwright-cache
