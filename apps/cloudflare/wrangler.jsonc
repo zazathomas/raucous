@@ -1,0 +1,52 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "raucous",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-04-07",
+  "observability": {
+    "enabled": true
+  },
+
+  // Serves the compiled Vite PWA directly from Cloudflare's edge (free & unlimited!).
+  // Only /api/* and /ws/* invoke the Worker script; everything else is served statically
+  // with SPA fallback to index.html for client routes (/room/:code, /join/:code, /tv, etc.).
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws/*"]
+  },
+
+  // SQLite-backed Durable Objects (available on the Cloudflare Workers Free Plan!)
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOMS",
+        "class_name": "RoomDO"
+      },
+      {
+        "name": "TV_PAIRING",
+        "class_name": "TvPairingDO"
+      }
+    ]
+  },
+
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RoomDO", "TvPairingDO"]
+    }
+  ],
+
+  // D1 database for global Club Profiles, All-Time Leaderboards, and Custom Packs.
+  // Before first remote deploy, run `npx wrangler d1 create raucous-db` and replace
+  // `database_id` below with the UUID Wrangler prints.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "raucous-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight i
 
 <br />
 
-[Screenshots](#screenshots) · [Features](#highlights) · [Games](#games-in-the-box) · [Docker Compose](#docker-compose) · [Kubernetes (Helm)](#kubernetes-helm) · [Local Dev](#local-development) · [Architecture](#architecture)
+[Screenshots](#screenshots) · [Features](#highlights) · [Games](#games-in-the-box) · [Cloudflare Workers](#cloudflare-workers-free-plan) · [Docker Compose](#docker-compose) · [Kubernetes (Helm)](#kubernetes-helm) · [Local Dev](#local-development) · [Architecture](#architecture)
 
 </div>
 
@@ -97,6 +97,23 @@ Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are publis
 
 - **Latest `main` build**: `ghcr.io/zazathomas/raucous:main`
 - **Pinned releases**: `ghcr.io/zazathomas/raucous:vX.Y.Z` *(plus `:latest` on stable GitHub Releases)*
+
+### Cloudflare Workers (Free Plan)
+
+Run Raucous globally for **$0/month** via [`apps/cloudflare/`](apps/cloudflare/) using **Workers Static Assets** (unlimited free PWA/audio requests), **SQLite-backed Durable Objects** (`RoomDO` + `TvPairingDO` with Hibernatable WebSockets and Alarms), and **Cloudflare D1** — without touching the Docker/Kubernetes setup:
+
+```bash
+# 1. Login & create D1 database (paste the returned database_id into apps/cloudflare/wrangler.jsonc)
+pnpm --filter @gaggle/cloudflare exec wrangler login
+pnpm --filter @gaggle/cloudflare exec wrangler d1 create raucous-db
+
+# 2. Apply schema, set signing secret & deploy
+pnpm --filter @gaggle/cloudflare db:migrate:remote
+openssl rand -hex 32 | pnpm --filter @gaggle/cloudflare exec wrangler secret put GAGGLE_SECRET
+pnpm deploy:cf
+```
+
+See [`apps/cloudflare/README.md`](apps/cloudflare/README.md) for local `wrangler dev`, `pnpm test:cf`, custom domains, and Free Plan quota notes.
 
 ### Docker Compose
 
@@ -198,7 +215,10 @@ pnpm dev
 | `pnpm build` | Build production PWA (`apps/web/dist`) and server (`apps/server/dist`) |
 | `pnpm typecheck` | Strict `tsc --noEmit` across all 14 workspace packages |
 | `pnpm test` | Run all 697 Vitest unit and WebSocket full-game integration tests |
-| `pnpm test:e2e` | Run the 3-client Playwright Chromium E2E smoke suite against the built app |
+| `pnpm test:e2e` | Run the 3-client Playwright Chromium E2E smoke suite against the built Node app |
+| `pnpm dev:cf` | Build PWA and run Raucous locally on Cloudflare Workers (`wrangler dev` + D1 + SQLite DOs) |
+| `pnpm test:cf` | Run the full 3-client E2E test suite against local Cloudflare Workers (`wrangler dev`) |
+| `pnpm deploy:cf` | Build PWA and deploy Raucous to Cloudflare Workers |
 
 ### Routes
 
@@ -221,7 +241,8 @@ Monorepo with **14 workspace packages** (`@gaggle/*`), server-authoritative pure
 raucous/
 ├── apps/
 │   ├── server/              # Fastify REST + WebSocket server, RoomManager, TV pairing, Drizzle/SQLite
-│   └── web/                 # React 19 + Tailwind v4 PWA, lazy game loader, TV Stage, Pack Workshop
+│   ├── web/                 # React 19 + Tailwind v4 PWA, lazy game loader, TV Stage, Pack Workshop
+│   └── cloudflare/          # Optional Cloudflare Workers + SQLite Durable Objects + D1 deployment target
 ├── packages/
 │   ├── shared/              # Domain types, Zod WS/REST/pack schemas, avatars & scoring helpers
 │   ├── game-sdk/            # ServerGameModule & ClientGameModule contracts + SVG operative avatars

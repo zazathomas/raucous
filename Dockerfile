@@ -25,6 +25,7 @@ COPY packages/games/doordrink/package.json ./packages/games/doordrink/
 COPY packages/games/wavelength/package.json ./packages/games/wavelength/
 COPY apps/server/package.json ./apps/server/
 COPY apps/web/package.json ./apps/web/
+COPY apps/cloudflare/package.json ./apps/cloudflare/
 
 RUN --mount=type=cache,id=pnpm-builder,target=/pnpm/store \
   pnpm config set store-dir /pnpm/store \
@@ -66,6 +67,7 @@ COPY packages/games/doordrink/package.json ./packages/games/doordrink/
 COPY packages/games/wavelength/package.json ./packages/games/wavelength/
 COPY apps/server/package.json ./apps/server/
 COPY apps/web/package.json ./apps/web/
+COPY apps/cloudflare/package.json ./apps/cloudflare/
 
 RUN --mount=type=cache,id=pnpm-runner-${TARGETARCH},target=/pnpm/store \
   pnpm config set store-dir /pnpm/store \

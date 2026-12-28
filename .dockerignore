@@ -16,6 +16,9 @@ data
 *.db-wal
 .env
 .env.*
+.dev.vars
+.wrangler
+**/.wrangler
 coverage
 playwright-report
 test-results

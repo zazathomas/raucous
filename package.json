@@ -15,7 +15,10 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/e2e-smoke.mjs"
+    "test:e2e": "node scripts/e2e-smoke.mjs",
+    "dev:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare dev",
+    "deploy:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare deploy",
+    "test:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare test:cf"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
