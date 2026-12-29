@@ -99,6 +99,22 @@ export default {
       surfaces.push({ name: "Active guest phone", text: await guestPhone.page.evaluate(() => document.body.innerText) });
       surfaces.push({ name: "Active moderating GM phone", text: await modPhone.page.evaluate(() => document.body.innerText) });
       surfaces.push({ name: "Active TV stage", text: await tvPage.page.evaluate(() => document.body.innerText) });
+      const collectStrings = (node, out = []) => {
+        if (node === null || node === undefined) return out;
+        if (typeof node === "string") { out.push(node); return out; }
+        if (Array.isArray(node)) { for (const v of node) collectStrings(v, out); return out; }
+        if (typeof node === "object") {
+          for (const [k, v] of Object.entries(node)) {
+            if (["id", "packId", "gameId", "icon", "avatarIcon"].includes(k)) continue;
+            collectStrings(v, out);
+          }
+        }
+        return out;
+      };
+      // Capture active-phase timer/view metadata BEFORE resolving the card: the active-card
+      // timer and its label are cleared on transition to card_result.
+      surfaces.push({ name: "Active WS timer metadata", text: (host.timers || []).map((t) => t.label || "").join(" · ") });
+      surfaces.push({ name: "Active WS view strings", text: collectStrings(host.view || {}).join(" · ") });
       const spotlightId = host.view?.spotlightPlayerId;
       const clientById = new Map([
         [seats[0].participantId, host],
@@ -116,21 +132,8 @@ export default {
         surfaces.push({ name: "Result guest phone", text: await guestPhone.page.evaluate(() => document.body.innerText) });
         surfaces.push({ name: "Result moderating GM phone", text: await modPhone.page.evaluate(() => document.body.innerText) });
         surfaces.push({ name: "Result TV stage", text: await tvPage.page.evaluate(() => document.body.innerText) });
+        surfaces.push({ name: "Result WS view strings", text: collectStrings(host.view || {}).join(" · ") });
       }
-      surfaces.push({ name: "WS timer metadata", text: (host.timers || []).map((t) => t.label || "").join(" · ") });
-      const collectStrings = (node, out = []) => {
-        if (node === null || node === undefined) return out;
-        if (typeof node === "string") { out.push(node); return out; }
-        if (Array.isArray(node)) { for (const v of node) collectStrings(v, out); return out; }
-        if (typeof node === "object") {
-          for (const [k, v] of Object.entries(node)) {
-            if (["id", "packId", "gameId", "icon", "avatarIcon"].includes(k)) continue;
-            collectStrings(v, out);
-          }
-        }
-        return out;
-      };
-      surfaces.push({ name: "WS view strings", text: collectStrings(host.view || {}).join(" · ") });
       assertModeCopyLexiconClean(surfaces, {
         regex: ALCOHOL_RE,
         strip,
