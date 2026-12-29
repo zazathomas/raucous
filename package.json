@@ -17,7 +17,7 @@
     "test:watch": "vitest",
     "test:e2e": "node scripts/e2e-smoke.mjs",
     "dev:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare dev",
-    "deploy:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare deploy",
+    "deploy:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare run deploy",
     "test:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare test:cf"
   },
   "devDependencies": {
