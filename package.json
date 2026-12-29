@@ -15,12 +15,13 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/e2e-smoke.mjs",
+    "test:e2e": "node scripts/e2e-smoke.mjs && node qa-scans/self-host.mjs",
     "qa:scan": "node qa-scans/run-all.mjs",
     "qa:scan:list": "node qa-scans/run-all.mjs --list",
     "dev:cf": "pnpm --filter @raucous/web build && pnpm --filter @raucous/cloudflare dev",
     "deploy:cf": "pnpm --filter @raucous/web build && pnpm --filter @raucous/cloudflare run deploy",
-    "test:cf": "pnpm --filter @raucous/web build && pnpm --filter @raucous/cloudflare test:cf"
+    "test:cf": "pnpm --filter @raucous/web build && pnpm --filter @raucous/cloudflare test:cf",
+    "test:qa": "node qa-scans/self-host.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

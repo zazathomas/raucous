@@ -111,7 +111,7 @@ jobs:
             pnpm exec playwright install-deps chromium
           fi
 
-      - name: Run Playwright mobile + TV E2E smoke suite
+      - name: Run Playwright mobile + TV E2E smoke + deterministic QA scan suites
         run: pnpm test:e2e
 
   # ---------------------------------------------------------------------------

@@ -215,7 +215,8 @@ pnpm dev
 | `pnpm build` | Build production PWA (`apps/web/dist`) and server (`apps/server/dist`) |
 | `pnpm typecheck` | Strict `tsc --noEmit` across all 14 workspace packages |
 | `pnpm test` | Run all 697 Vitest unit and WebSocket full-game integration tests |
-| `pnpm test:e2e` | Run the 3-client Playwright Chromium E2E smoke suite against the built Node app |
+| `pnpm test:e2e` | Run the 3-client Playwright Chromium E2E smoke suite + self-hosted deterministic QA scan suite against the built Node app |
+| `pnpm test:qa` | Run only the self-hosted deterministic Playwright + raw-WS QA scan suite (all registered games + shell) |
 | `pnpm dev:cf` | Build PWA and run Raucous locally on Cloudflare Workers (`wrangler dev` + D1 + SQLite DOs) |
 | `pnpm test:cf` | Run the full 3-client E2E test suite against local Cloudflare Workers (`wrangler dev`) |
 | `pnpm deploy:cf` | Build PWA and deploy Raucous to Cloudflare Workers |

@@ -1,6 +1,6 @@
 # Raucous Deterministic QA Scans (`qa-scans/`)
 
-Standalone, LLM-free, **registry-driven** Playwright + raw-WebSocket QA scan suite targeting the bug classes distilled from QA Passes 1–24 (`docs/qa-findings-passes-1-24.md`).
+Standalone, LLM-free, **registry-driven** Playwright + raw-WebSocket QA scan suite targeting the bug classes distilled from QA Passes 1–24.
 
 Games are discovered live from the target server's `GET /api/games` — the runner never hardcodes a game count or game list. Every discovered game gets automatic Tier-1 baseline coverage; deep Tier-2 coverage is supplied by adapters in `qa-scans/games/<gameId>.mjs`, and any missing adapter/deep coverage is reported as a blocking P2 `COV` finding plus a row in the report's **Game Coverage Matrix**.
 
@@ -9,7 +9,10 @@ Games are discovered live from the target server's `GET /api/games` — the runn
 Make sure a Raucous server is running (default `http://127.0.0.1:3001`), then run:
 
 ```bash
-# Run all suites (writes qa-scans/reports/latest.json & latest.md)
+# Run against a self-hosted fresh server + temp DB (no manual server needed; used by CI / test:e2e)
+pnpm test:qa
+
+# Run against an already-running server on BASE_URL (writes qa-scans/reports/latest.{json,md} on the fly)
 pnpm qa:scan
 # or directly:
 node qa-scans/run-all.mjs
@@ -32,6 +35,8 @@ BASE_URL=http://127.0.0.1:3001 QA_SUITE_TIMEOUT_MS=240000 node qa-scans/run-all.
 - `--suite <name[,name...]>` — Filter suites to run.
 - `--list` — Print available suites and exit `0`.
 - `--no-report` — Skip writing `qa-scans/reports/latest.{json,md}`.
+- Reports are generated on the fly under `qa-scans/reports/` (gitignored) — never commit QA scan reports or historical findings reports into the repo.
+- `pnpm test:qa` / `node qa-scans/self-host.mjs` boots the built server with a temporary SQLite DB (`DB_PATH` in the OS temp dir), runs the scan against it, and cleans up the server + DB. `pnpm test:e2e` runs the Playwright smoke suite followed by this deterministic QA scan, and CI runs `pnpm test:e2e` on every push/PR.
 
 ### Exit Codes
 - `0` — Zero P1 and zero P2 findings (`P3` informational findings are still reported).
