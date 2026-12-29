@@ -1,4 +1,4 @@
-import type { GameStageProps } from "@gaggle/game-sdk";
+import type { GameStageProps } from "@raucous/game-sdk";
 import {
   Ban,
   Clock,

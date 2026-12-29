@@ -5,12 +5,12 @@ import type {
   Difficulty,
   LeaderboardEntry,
   LeaderboardSnapshot,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import {
   getAvatarColor,
   getAvatarIcon,
-} from "@gaggle/shared";
-import { OperativeAvatarSvg } from "@gaggle/game-sdk/client";
+} from "@raucous/shared";
+import { OperativeAvatarSvg } from "@raucous/game-sdk/client";
 import { useEffect, useRef, useState } from "react";
 
 import type { CSSProperties, ReactNode } from "react";

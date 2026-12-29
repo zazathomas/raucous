@@ -1,5 +1,5 @@
-import type { ActiveTimerPublic, ParticipantPublic } from "@gaggle/shared";
-import type { GameStageProps } from "@gaggle/game-sdk";
+import type { ActiveTimerPublic, ParticipantPublic } from "@raucous/shared";
+import type { GameStageProps } from "@raucous/game-sdk";
 import {
   ArrowRight,
   Crown,

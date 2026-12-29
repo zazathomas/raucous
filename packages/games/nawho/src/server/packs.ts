@@ -1,4 +1,4 @@
-import type { ContentPackFull, NaWhoPrompt, NaWhoSpice } from "@gaggle/shared";
+import type { ContentPackFull, NaWhoPrompt, NaWhoSpice } from "@raucous/shared";
 
 /** Fixed timestamp so built-in pack metadata stays deterministic across runs. */
 const BUILTIN_PACK_CREATED_AT = Date.UTC(2025, 0, 1);

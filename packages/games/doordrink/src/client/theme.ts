@@ -1,6 +1,6 @@
 /**
  * Do or Drink visual language: late-night party table with a crimson accent.
- * Every surface uses Gaggle CSS custom properties with warm Clubhouse fallbacks
+ * Every surface uses Raucous CSS custom properties with warm Clubhouse fallbacks
  * so both Sunlit Clubhouse and Riso Party Zine themes apply automatically.
  */
 

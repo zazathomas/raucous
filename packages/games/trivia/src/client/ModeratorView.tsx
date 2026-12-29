@@ -1,5 +1,5 @@
-import type { GameViewProps } from "@gaggle/game-sdk";
-import { isCompetingParticipant } from "@gaggle/game-sdk";
+import type { GameViewProps } from "@raucous/game-sdk";
+import { isCompetingParticipant } from "@raucous/game-sdk";
 import {
   Check,
   ChevronRight,

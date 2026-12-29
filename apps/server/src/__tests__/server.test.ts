@@ -7,13 +7,13 @@ import {
   type GameEffect,
   ServerGameRegistry,
   type TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   type ContentPackFull,
   type CreateRoomResponse,
   type JoinRoomResponse,
   TEAM_PRESETS,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import type { FastifyInstance } from "fastify";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -284,7 +284,7 @@ const builtinTriviaPack: ContentPackFull = {
   isBuiltin: true,
   itemCount: 2,
   authorProfileId: null,
-  authorName: "Gaggle",
+  authorName: "Raucous",
   createdAt: BUILTIN_TIMESTAMP,
   updatedAt: BUILTIN_TIMESTAMP,
   items: [
@@ -693,8 +693,8 @@ describe("rooms REST", () => {
   });
 
   it("restores room state and participant tokens from SQLite after a restart", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "gaggle-test-"));
-    const dbPath = path.join(dir, "gaggle.db");
+    const dir = mkdtempSync(path.join(tmpdir(), "raucous-test-"));
+    const dbPath = path.join(dir, "raucous.db");
     try {
       const first = await createTestApp({ dbPath });
       let roomCode = "";
@@ -1960,8 +1960,8 @@ describe("Room-wide persistent teams", () => {
   }, 15_000);
 
   it("persists room team configuration and assignments in SQLite across a restart", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "gaggle-teams-test-"));
-    const dbPath = path.join(dir, "gaggle.db");
+    const dir = mkdtempSync(path.join(tmpdir(), "raucous-teams-test-"));
+    const dbPath = path.join(dir, "raucous.db");
     try {
       let roomCode = "";
       let adaToken = "";
@@ -2887,8 +2887,8 @@ describe("spin the wheel game picker", () => {
 
 describe("session win streaks and previous rank", () => {
   it("tracks consecutive wins, resets on losses, persists across restarts, and exposes previousRank", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "gaggle-streak-"));
-    const dbPath = path.join(dir, "gaggle.db");
+    const dir = mkdtempSync(path.join(tmpdir(), "raucous-streak-"));
+    const dbPath = path.join(dir, "raucous.db");
     try {
       const first = await createTestApp({ dbPath });
       let adaSocket: TestSocket | undefined;

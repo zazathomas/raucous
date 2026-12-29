@@ -1,4 +1,4 @@
-import type { ReactionKind, SoundCue } from "@gaggle/shared";
+import type { ReactionKind, SoundCue } from "@raucous/shared";
 
 import { getSoundMuted } from "./storage";
 

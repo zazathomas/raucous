@@ -1,4 +1,4 @@
-import type { ContentPackFull, Difficulty, ImposterWord } from "@gaggle/shared";
+import type { ContentPackFull, Difficulty, ImposterWord } from "@raucous/shared";
 
 import { IMPOSTER_BUILTIN_PACK_IDS, IMPOSTER_GAME_ID } from "../shared/index.js";
 

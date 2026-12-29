@@ -8,7 +8,7 @@ import {
   type LeaderboardEntry,
   type LeaderboardSnapshot,
   type TriviaQuestion,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import {
   defineServerGameModule,
   getCompetingParticipants,
@@ -24,7 +24,7 @@ import {
   type ParticipantEvent,
   type StateViewer,
   type TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 
 import {
   DEFAULT_TRIVIA_CONFIG,

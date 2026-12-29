@@ -7,8 +7,8 @@ import type {
   GmMode,
   LeaderboardEntry,
   LeaderboardSnapshot,
-} from "@gaggle/shared";
-import { BanterPromptSchema, DEFAULT_AVATAR_ICON_ID } from "@gaggle/shared";
+} from "@raucous/shared";
+import { BanterPromptSchema, DEFAULT_AVATAR_ICON_ID } from "@raucous/shared";
 import type { z } from "zod";
 import type {
   GameActor,
@@ -21,7 +21,7 @@ import type {
   ServerGameModule,
   StateViewer,
   TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   defineServerGameModule,
   getCompetingParticipants,
@@ -30,7 +30,7 @@ import {
   isModeratingGm,
   rankScoreEntries,
   shuffleArray,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 
 import {
   BANTER_BLANK_ANSWER_PLACEHOLDER,

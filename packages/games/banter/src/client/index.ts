@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { BanterAction, BanterConfig, BanterView } from "../shared/index.js";
 import { BANTER_MANIFEST, DEFAULT_BANTER_CONFIG } from "../shared/index.js";

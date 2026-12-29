@@ -27,7 +27,15 @@
     <script>
       (function () {
         try {
-          var saved = window.localStorage.getItem("gaggle:v1:theme");
+          var saved = window.localStorage.getItem("raucous:v1:theme");
+          if (saved === null) {
+            var legacy = window.localStorage.getItem("gaggle:v1:theme");
+            if (legacy !== null) {
+              saved = legacy;
+              window.localStorage.setItem("raucous:v1:theme", legacy);
+              window.localStorage.removeItem("gaggle:v1:theme");
+            }
+          }
           var theme = saved === "clubhouse" ? "clubhouse" : "riso";
           document.documentElement.dataset.theme = theme;
           var meta = document.querySelector('meta[name="theme-color"]');

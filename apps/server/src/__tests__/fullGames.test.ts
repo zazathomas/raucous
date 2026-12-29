@@ -1,13 +1,13 @@
-import type { BanterView } from "@gaggle/game-banter/shared";
-import type { CharadesView } from "@gaggle/game-charades/shared";
-import type { DebateView } from "@gaggle/game-debate/shared";
-import type { DoOrDrinkView } from "@gaggle/game-doordrink/shared";
-import type { ImposterView } from "@gaggle/game-imposter/shared";
-import type { NaWhoView } from "@gaggle/game-nawho/shared";
-import type { NpatView } from "@gaggle/game-npat/shared";
-import type { TabooView } from "@gaggle/game-taboo/shared";
-import type { TriviaView } from "@gaggle/game-trivia/shared";
-import type { WavelengthView } from "@gaggle/game-wavelength/shared";
+import type { BanterView } from "@raucous/game-banter/shared";
+import type { CharadesView } from "@raucous/game-charades/shared";
+import type { DebateView } from "@raucous/game-debate/shared";
+import type { DoOrDrinkView } from "@raucous/game-doordrink/shared";
+import type { ImposterView } from "@raucous/game-imposter/shared";
+import type { NaWhoView } from "@raucous/game-nawho/shared";
+import type { NpatView } from "@raucous/game-npat/shared";
+import type { TabooView } from "@raucous/game-taboo/shared";
+import type { TriviaView } from "@raucous/game-trivia/shared";
+import type { WavelengthView } from "@raucous/game-wavelength/shared";
 import type {
   ClientMessage,
   ClubAuthResponse,
@@ -18,8 +18,8 @@ import type {
   GameManifest,
   JoinRoomResponse,
   ServerMessage,
-} from "@gaggle/shared";
-import { computePlacementPoints } from "@gaggle/shared";
+} from "@raucous/shared";
+import { computePlacementPoints } from "@raucous/shared";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp, type CreateAppResult } from "../app.js";

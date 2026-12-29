@@ -3,7 +3,7 @@ import type {
   AvatarIconId,
   BanterRoundType,
   GameManifest,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import { z } from "zod";
 
 export type { BanterRoundType };

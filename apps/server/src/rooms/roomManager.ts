@@ -13,7 +13,7 @@ import {
   shuffleArray,
   type StateViewer,
   type TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   type ActiveGamePublic,
   type ActiveTimerPublic,
@@ -47,7 +47,7 @@ import {
   type SoundCue,
   TEAM_PRESETS,
   type ViewerSelf,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import { asc, count, eq } from "drizzle-orm";
 
 import type { Database } from "../db/client.js";
@@ -56,7 +56,7 @@ import { HttpError } from "../errors.js";
 import { ClubService, type StoredStanding } from "../services/clubService.js";
 import { generateDeviceToken, generateId, hashDeviceToken } from "../services/crypto.js";
 import type { PackService } from "../services/packService.js";
-import type { ServerGameRegistry } from "@gaggle/game-sdk";
+import type { ServerGameRegistry } from "@raucous/game-sdk";
 
 /* -------------------------------------------------------------------------- */
 /* Socket abstraction                                                         */

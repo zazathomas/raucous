@@ -1,11 +1,11 @@
-# AGENTS.md — Gaggle Engineering Blueprint
+# AGENTS.md — Raucous Engineering Blueprint
 
-Gaggle is a mobile-first, modular party-game PWA for friends and social clubs: instant QR/code joining on phones, optional Big Screen TV Stage (`/tv` pairing & `/room/:code/stage`), live Co-GM promotion, dual visual themes, room-wide persistent teams, and pluggable game modules.
+Raucous is a mobile-first, modular party-game PWA for friends and social clubs: instant QR/code joining on phones, optional Big Screen TV Stage (`/tv` pairing & `/room/:code/stage`), live Co-GM promotion, dual visual themes, room-wide persistent teams, and pluggable game modules.
 
 ## 1. Repository Layout
 
 ```text
-gaggle/
+raucous/
 ├── packages/
 │   ├── shared/              # Domain types, Zod REST/WS/pack schemas, avatar/team presets, scoring helpers
 │   ├── game-sdk/            # ServerGameModule & ClientGameModule contracts + registries
@@ -40,7 +40,7 @@ pnpm test       # Vitest unit + WebSocket integration suites
 pnpm build      # Production PWA (apps/web/dist) + server bundle (apps/server/dist)
 ```
 
-Production server env vars: `PORT` (default `3001`), `HOST` (`0.0.0.0`), `DB_PATH` (`./data/gaggle.db`, supports `:memory:`), `STATIC_DIR` (`../../web/dist`), `GAGGLE_SECRET`.
+Production server env vars: `PORT` (default `3001`), `HOST` (`0.0.0.0`), `DB_PATH` (`./data/raucous.db`, supports `:memory:`), `STATIC_DIR` (`../../web/dist`), `RAUCOUS_SECRET`.
 
 ## 3. Architecture & Core Patterns
 
@@ -53,7 +53,7 @@ Production server env vars: `PORT` (default `3001`), `HOST` (`0.0.0.0`), `DB_PAT
   - Big Screen (`viewer.kind === "stage"`) must never expose private player cards or secret votes prior to reveal.
 
 ### Frontend Code-Splitting & Isolation
-- `apps/web/src/lib/games.ts` imports lightweight `*_MANIFEST` constants from `@gaggle/game-*/shared` and dynamically lazy-loads each game's React UI from `@gaggle/game-*/client` via `useClientGameModule(gameId)`. Never statically import `@gaggle/game-*/client` in `App.tsx`, `HomePage.tsx`, or `RoomPage.tsx`.
+- `apps/web/src/lib/games.ts` imports lightweight `*_MANIFEST` constants from `@raucous/game-*/shared` and dynamically lazy-loads each game's React UI from `@raucous/game-*/client` via `useClientGameModule(gameId)`. Never statically import `@raucous/game-*/client` in `App.tsx`, `HomePage.tsx`, or `RoomPage.tsx`.
 - Lazy-load secondary routes (`JoinPage`, `RoomPage`, `StagePage`, `TvPage`, `TvLinkPage`) and `PackWorkshopModal`.
 - Wrap routes, active game views (`PlayerView` / `ModeratorView`), and `StageView` in `apps/web/src/components/ErrorBoundary.tsx`.
 
@@ -115,7 +115,7 @@ Production server env vars: `PORT` (default `3001`), `HOST` (`0.0.0.0`), `DB_PAT
 
 ## 6. Server, Database & Security Guardrails
 
-- Validate every REST body and WebSocket frame with Zod schemas from `@gaggle/shared`.
+- Validate every REST body and WebSocket frame with Zod schemas from `@raucous/shared`.
 - Never use synchronous crypto on request paths—use async `hashPinAsync` / `verifyPinAsync` (`apps/server/src/services/crypto.ts`).
 - Keep auth tokens in headers (`Authorization: Bearer` / `x-club-token`), not URL query strings on REST endpoints.
 - Preserve rate limiting on auth/room creation, WS `maxPayload` (`64 KB`), per-socket WS message throttling, and `RoomManager`'s idle-room memory sweep.
@@ -126,5 +126,5 @@ Production server env vars: `PORT` (default `3001`), `HOST` (`0.0.0.0`), `DB_PAT
 Before finishing any non-trivial change:
 1. `pnpm typecheck` — zero errors across all workspace packages.
 2. `pnpm test` — all unit and WebSocket integration suites green.
-3. `pnpm build` — both `@gaggle/web` (check split chunks stay lean) and `@gaggle/server` build cleanly.
+3. `pnpm build` — both `@raucous/web` (check split chunks stay lean) and `@raucous/server` build cleanly.
 4. For UI/UX changes, verify live rendered screens in a headless browser at `390×844` (mobile) and `1280×800` (Big Screen TV) in both **Clubhouse** and **Riso** themes with zero console errors and zero horizontal overflow.

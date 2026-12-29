@@ -21,8 +21,8 @@ import {
   isValidRoomCode,
   normalizeRoomCode,
   ROOM_CODE_MAX_LENGTH,
-} from "@gaggle/shared";
-import type { RoomPreviewResponse } from "@gaggle/shared";
+} from "@raucous/shared";
+import type { RoomPreviewResponse } from "@raucous/shared";
 
 import { ThemeToggle } from "../components/ThemeToggle";
 import { RaucousLogo } from "../components/ui";

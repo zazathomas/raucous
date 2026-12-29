@@ -228,7 +228,7 @@ async function main() {
 
     // Reactions sync to TV Stage
     await host.getByRole("button", { name: "CLAP!" }).click();
-    await tv.waitForSelector(".gaggle-reaction-chip", { timeout: 5_000 });
+    await tv.waitForSelector(".raucous-reaction-chip", { timeout: 5_000 });
 
     // Start Trivia Q1 & lock answers from both Playing GM and Guest
     await host.getByRole("button", { name: /Start Trivia/i }).click();

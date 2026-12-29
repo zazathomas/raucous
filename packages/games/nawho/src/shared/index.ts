@@ -5,8 +5,8 @@ import type {
   GmMode,
   NaWhoPrompt,
   NaWhoSpice,
-} from "@gaggle/shared";
-import { NaWhoSpiceSchema } from "@gaggle/shared";
+} from "@raucous/shared";
+import { NaWhoSpiceSchema } from "@raucous/shared";
 import { z } from "zod";
 
 /* -------------------------------------------------------------------------- */

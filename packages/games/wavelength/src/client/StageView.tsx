@@ -1,5 +1,5 @@
-import { getAvatarColor } from "@gaggle/shared";
-import type { GameStageProps } from "@gaggle/game-sdk";
+import { getAvatarColor } from "@raucous/shared";
+import type { GameStageProps } from "@raucous/game-sdk";
 import {
   ArrowLeft,
   ArrowRight,

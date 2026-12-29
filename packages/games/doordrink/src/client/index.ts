@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { DoOrDrinkAction, DoOrDrinkConfig, DoOrDrinkView } from "../shared/index.js";
 import { DEFAULT_DOORDRINK_CONFIG, DOORDRINK_MANIFEST } from "../shared/index.js";

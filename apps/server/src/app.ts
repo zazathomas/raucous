@@ -4,7 +4,7 @@ import path from "node:path";
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
-import type { ServerGameRegistry } from "@gaggle/game-sdk";
+import type { ServerGameRegistry } from "@raucous/game-sdk";
 import {
   type ContentPackFull,
   CreateClubProfileRequestSchema,
@@ -16,7 +16,7 @@ import {
   LoginClubProfileRequestSchema,
   normalizeRoomCode,
   UpdatePackRequestSchema,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z, type ZodTypeAny } from "zod";
 
@@ -60,7 +60,7 @@ export interface CreateAppResult {
   clubService: ClubService;
 }
 
-const DEFAULT_SECRET = "gaggle-dev-secret-change-me";
+const DEFAULT_SECRET = "raucous-dev-secret-change-me";
 
 function parseBody<T>(schema: ZodTypeAny, body: unknown): T {
   const parsed = schema.safeParse(body);
@@ -140,7 +140,7 @@ class RateLimiter {
 /* -------------------------------------------------------------------------- */
 
 export async function createApp(options: CreateAppOptions): Promise<CreateAppResult> {
-  const secret = options.secret ?? process.env.GAGGLE_SECRET ?? DEFAULT_SECRET;
+  const secret = options.secret ?? process.env.RAUCOUS_SECRET ?? process.env.GAGGLE_SECRET ?? DEFAULT_SECRET;
   const dbHandle = createDatabase(options.dbPath ?? ":memory:");
   const { db } = dbHandle;
 

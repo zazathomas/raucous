@@ -1,6 +1,6 @@
-import type { ViewerSelf } from "@gaggle/shared";
-import { getAvatarColor } from "@gaggle/shared";
-import type { GameViewProps } from "@gaggle/game-sdk";
+import type { ViewerSelf } from "@raucous/shared";
+import { getAvatarColor } from "@raucous/shared";
+import type { GameViewProps } from "@raucous/game-sdk";
 import {
   ArrowRight,
   Ban,

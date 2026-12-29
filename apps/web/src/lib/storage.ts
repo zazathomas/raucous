@@ -4,8 +4,8 @@ import {
   ClubProfilePublicSchema,
   isValidRoomCode,
   normalizeRoomCode,
-} from "@gaggle/shared";
-import type { AvatarColorId, AvatarIconId, ClubProfilePublic } from "@gaggle/shared";
+} from "@raucous/shared";
+import type { AvatarColorId, AvatarIconId, ClubProfilePublic } from "@raucous/shared";
 
 export interface StoredRoomSession {
   roomCode: string;
@@ -28,9 +28,10 @@ export interface StoredClubAuth {
   token: string;
 }
 
-export type GaggleThemeId = "clubhouse" | "riso";
+export type RaucousThemeId = "clubhouse" | "riso";
 
-const PREFIX = "gaggle:v1:";
+const PREFIX = "raucous:v1:";
+const LEGACY_PREFIX = "gaggle:v1:";
 const ROOM_PREFIX = PREFIX + "room:";
 const IDENTITY_KEY = PREFIX + "identity";
 const CLUB_AUTH_KEY = PREFIX + "club-auth";
@@ -53,11 +54,36 @@ function getStorage(): Storage | null {
     const probe = PREFIX + "probe";
     storage.setItem(probe, "1");
     storage.removeItem(probe);
+    migrateLegacyKeys(storage);
     cachedStorage = storage;
     return storage;
   } catch {
     cachedStorage = null;
     return null;
+  }
+}
+
+/**
+ * One-way migration from the legacy `gaggle:v1:*` keys to `raucous:v1:*` so
+ * existing players keep their theme, saved seats, and Club Profile login.
+ */
+function migrateLegacyKeys(storage: Storage): void {
+  try {
+    const legacyKeys: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(LEGACY_PREFIX)) legacyKeys.push(key);
+    }
+    for (const legacyKey of legacyKeys) {
+      const nextKey = PREFIX + legacyKey.slice(LEGACY_PREFIX.length);
+      const legacyValue = storage.getItem(legacyKey);
+      if (legacyValue !== null && storage.getItem(nextKey) === null) {
+        storage.setItem(nextKey, legacyValue);
+      }
+      storage.removeItem(legacyKey);
+    }
+  } catch {
+    /* Migration is best-effort; never block storage access. */
   }
 }
 
@@ -271,21 +297,21 @@ export function setSoundMuted(muted: boolean): void {
 /* Visual theme preference                                                    */
 /* -------------------------------------------------------------------------- */
 
-export function parseGaggleTheme(raw: string | null | undefined): GaggleThemeId {
+export function parseRaucousTheme(raw: string | null | undefined): RaucousThemeId {
   return raw === "clubhouse" ? "clubhouse" : "riso";
 }
 
-export function getSavedTheme(): GaggleThemeId {
+export function getSavedTheme(): RaucousThemeId {
   const storage = getStorage();
   if (!storage) return "riso";
   try {
-    return parseGaggleTheme(storage.getItem(THEME_STORAGE_KEY));
+    return parseRaucousTheme(storage.getItem(THEME_STORAGE_KEY));
   } catch {
     return "riso";
   }
 }
 
-export function saveTheme(theme: GaggleThemeId): void {
+export function saveTheme(theme: RaucousThemeId): void {
   const storage = getStorage();
   if (!storage) return;
   try {

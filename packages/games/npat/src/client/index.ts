@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { NpatAction, NpatConfig, NpatView } from "../shared/index.js";
 import { DEFAULT_NPAT_CONFIG, NPAT_MANIFEST } from "../shared/index.js";

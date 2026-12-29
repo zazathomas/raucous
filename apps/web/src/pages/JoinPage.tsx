@@ -7,12 +7,12 @@ import {
   normalizeRoomCode,
   pickRandomAvatar,
   ROOM_CODE_MAX_LENGTH,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import type {
   AvatarColorId,
   AvatarIconId,
   RoomPreviewResponse,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { ClubProfileModal } from "../components/ClubProfileModal";
 import { ThemeToggle } from "../components/ThemeToggle";

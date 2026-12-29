@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { CharadesAction, CharadesConfig, CharadesView } from "../shared/index.js";
 import { CHARADES_MANIFEST, DEFAULT_CHARADES_CONFIG } from "../shared/index.js";

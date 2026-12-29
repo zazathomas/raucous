@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { ImposterAction, ImposterConfig, ImposterView } from "../shared/index.js";
 import { DEFAULT_IMPOSTER_CONFIG, IMPOSTER_MANIFEST } from "../shared/index.js";

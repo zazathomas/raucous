@@ -10,7 +10,7 @@ import type {
   SessionLeaderboardEntry,
   SessionTeamLeaderboardEntry,
   ViewerSelf,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { clearRoomSession } from "../lib/storage";

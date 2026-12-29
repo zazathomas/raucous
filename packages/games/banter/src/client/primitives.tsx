@@ -4,13 +4,13 @@ import type {
   AvatarIconId,
   LeaderboardEntry,
   LeaderboardSnapshot,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import {
   getAvatarColor,
   getAvatarIcon,
-} from "@gaggle/shared";
-import { OperativeAvatarSvg } from "@gaggle/game-sdk/client";
-import type { GameViewProps } from "@gaggle/game-sdk";
+} from "@raucous/shared";
+import { OperativeAvatarSvg } from "@raucous/game-sdk/client";
+import type { GameViewProps } from "@raucous/game-sdk";
 import {
   ArrowDown,
   ArrowUp,

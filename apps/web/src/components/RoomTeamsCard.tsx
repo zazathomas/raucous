@@ -1,5 +1,5 @@
-import { getAvatarColor, TEAM_PRESETS } from "@gaggle/shared";
-import type { ParticipantPublic, RoomTeamsState } from "@gaggle/shared";
+import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
+import type { ParticipantPublic, RoomTeamsState } from "@raucous/shared";
 import { Check, Shield, Shuffle, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";

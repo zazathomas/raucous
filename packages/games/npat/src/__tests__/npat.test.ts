@@ -2,15 +2,15 @@ import type {
   ContentPackFull,
   ContentPackMeta,
   NpatCategory,
-} from "@gaggle/shared";
-import { NpatCategorySchema, normalizeAnswer } from "@gaggle/shared";
+} from "@raucous/shared";
+import { NpatCategorySchema, normalizeAnswer } from "@raucous/shared";
 import type {
   ContentPackProvider,
   GameActor,
   GameContext,
   GameParticipant,
   StateViewer,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import { describe, expect, it } from "vitest";
 
 import * as rootExports from "../index.js";

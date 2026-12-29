@@ -7,7 +7,7 @@ import type {
   NpatCategory,
   TabooCard,
   WavelengthSpectrum,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import {
   isRecord,
@@ -388,5 +388,5 @@ export function slugifyFileName(title: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return slug.length > 0 ? slug : "gaggle-pack";
+  return slug.length > 0 ? slug : "raucous-pack";
 }

@@ -1,12 +1,12 @@
-import type { ContentPackFull, ContentPackMeta, DebateTopic } from "@gaggle/shared";
-import { DebateTopicSchema, TEAM_PRESETS } from "@gaggle/shared";
+import type { ContentPackFull, ContentPackMeta, DebateTopic } from "@raucous/shared";
+import { DebateTopicSchema, TEAM_PRESETS } from "@raucous/shared";
 import type {
   ContentPackProvider,
   GameActor,
   GameContext,
   GameParticipant,
   StateViewer,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import { describe, expect, it } from "vitest";
 
 import * as rootExports from "../index.js";

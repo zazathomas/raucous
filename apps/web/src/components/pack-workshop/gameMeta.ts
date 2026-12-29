@@ -3,7 +3,7 @@ import type {
   ContentPackMeta,
   DoOrDrinkCardType,
   NaWhoSpice,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { BUILTIN_TRIVIA_SUBCATEGORIES, DEFAULT_TRIVIA_SUBCATEGORY } from "./samples";
 import type { WorkshopGameId } from "./types";

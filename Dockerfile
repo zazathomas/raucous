@@ -71,11 +71,11 @@ COPY apps/cloudflare/package.json ./apps/cloudflare/
 
 RUN --mount=type=cache,id=pnpm-runner-${TARGETARCH},target=/pnpm/store \
   pnpm config set store-dir /pnpm/store \
-  && (pnpm --filter @gaggle/server... install --prod --frozen-lockfile || ( \
+  && (pnpm --filter @raucous/server... install --prod --frozen-lockfile || ( \
     apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/* \
-    && pnpm --filter @gaggle/server... install --prod --frozen-lockfile \
+    && pnpm --filter @raucous/server... install --prod --frozen-lockfile \
   ))
 
 # Stage 3: Minimal production runtime (no build tools, no corepack, no pnpm, instant permissions)
@@ -85,7 +85,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3001
 ENV HOST=0.0.0.0
-ENV DB_PATH=/data/gaggle.db
+ENV DB_PATH=/data/raucous.db
 ENV STATIC_DIR=/app/apps/web/dist
 
 COPY --from=prod-deps /app/package.json ./package.json

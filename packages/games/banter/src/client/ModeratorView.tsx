@@ -1,5 +1,5 @@
-import type { ActiveTimerPublic, ParticipantPublic } from "@gaggle/shared";
-import type { GameViewProps } from "@gaggle/game-sdk";
+import type { ActiveTimerPublic, ParticipantPublic } from "@raucous/shared";
+import type { GameViewProps } from "@raucous/game-sdk";
 import {
   ArrowRight,
   CheckCircle2,

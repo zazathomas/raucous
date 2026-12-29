@@ -1,5 +1,5 @@
 {
-  "name": "gaggle",
+  "name": "raucous",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,17 +8,17 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @gaggle/server --filter @gaggle/web dev",
-    "dev:server": "pnpm --filter @gaggle/server dev",
-    "dev:web": "pnpm --filter @gaggle/web dev",
-    "build": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/server build",
+    "dev": "pnpm --parallel --filter @raucous/server --filter @raucous/web dev",
+    "dev:server": "pnpm --filter @raucous/server dev",
+    "dev:web": "pnpm --filter @raucous/web dev",
+    "build": "pnpm --filter @raucous/web build && pnpm --filter @raucous/server build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node scripts/e2e-smoke.mjs",
-    "dev:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare dev",
-    "deploy:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare run deploy",
-    "test:cf": "pnpm --filter @gaggle/web build && pnpm --filter @gaggle/cloudflare test:cf"
+    "dev:cf": "pnpm --filter @raucous/web build && pnpm --filter @raucous/cloudflare dev",
+    "deploy:cf": "pnpm --filter @raucous/web build && pnpm --filter @raucous/cloudflare run deploy",
+    "test:cf": "pnpm --filter @raucous/web build && pnpm --filter @raucous/cloudflare test:cf"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

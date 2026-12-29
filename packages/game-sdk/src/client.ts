@@ -6,7 +6,7 @@ import type {
   ParticipantPublic,
   RoomTeamsState,
   ViewerSelf,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import type { ComponentType } from "react";
 
 export interface GameSetupProps<TConfig> {

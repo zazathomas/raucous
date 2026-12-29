@@ -15,7 +15,7 @@ import type {
   LoginClubProfileRequest,
   RoomPreviewResponse,
   UpdatePackRequest,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 export class ApiError extends Error {
   status: number;

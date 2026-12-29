@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { WavelengthAction, WavelengthConfig, WavelengthView } from "../shared/index.js";
 import { DEFAULT_WAVELENGTH_CONFIG, WAVELENGTH_MANIFEST } from "../shared/index.js";

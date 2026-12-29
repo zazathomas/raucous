@@ -1,4 +1,4 @@
-import type { ContentPackFull, Difficulty, TabooCard } from "@gaggle/shared";
+import type { ContentPackFull, Difficulty, TabooCard } from "@raucous/shared";
 
 import { TABOO_BUILTIN_PACK_IDS, TABOO_GAME_ID } from "../shared/index.js";
 

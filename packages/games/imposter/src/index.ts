@@ -1,9 +1,9 @@
 /**
- * @gaggle/game-imposter — Imposter game package.
+ * @raucous/game-imposter — Imposter game package.
  *
  * Entry points:
- *   - `@gaggle/game-imposter/shared` — types, schemas, view contracts
- *   - `@gaggle/game-imposter/server` — server game module + curated decks
- *   - `@gaggle/game-imposter/client` — client game module (React components)
+ *   - `@raucous/game-imposter/shared` — types, schemas, view contracts
+ *   - `@raucous/game-imposter/server` — server game module + curated decks
+ *   - `@raucous/game-imposter/client` — client game module (React components)
  */
 export * from "./shared/index.js";

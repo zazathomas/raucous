@@ -141,7 +141,7 @@ jobs:
       - name: Boot container & verify health, PWA, icons, audio & non-root user
         run: |
           set -euo pipefail
-          CID=$(docker run -d -p 127.0.0.1:3001:3001 -e DB_PATH=/data/gaggle.db raucous:ci-smoke)
+          CID=$(docker run -d -p 127.0.0.1:3001:3001 -e DB_PATH=/data/raucous.db raucous:ci-smoke)
           trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
 
           # Wait for /api/health
@@ -205,7 +205,7 @@ jobs:
           fi
 
       - name: Run Cloudflare Workers (wrangler dev + D1 + DO) E2E suite
-        run: pnpm --filter @gaggle/cloudflare test:cf
+        run: pnpm --filter @raucous/cloudflare test:cf
 
   # ---------------------------------------------------------------------------
   # 3a. Multi-Arch Publish to GHCR (main -> :main + :sha; Release -> :<tag> + :latest)
@@ -316,24 +316,24 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm --filter @gaggle/cloudflare exec wrangler d1 migrations apply raucous-db --remote --force
+        run: pnpm --filter @raucous/cloudflare exec wrangler d1 migrations apply raucous-db --remote --force
 
       - name: Deploy Worker, Durable Objects, Static Assets & Custom Domain
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm --filter @gaggle/cloudflare exec wrangler deploy
+        run: pnpm --filter @raucous/cloudflare exec wrangler deploy
 
-      - name: Sync GAGGLE_SECRET to Cloudflare Worker
+      - name: Sync RAUCOUS_SECRET to Cloudflare Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          GAGGLE_SECRET: ${{ secrets.GAGGLE_SECRET }}
+          RAUCOUS_SECRET: ${{ secrets.RAUCOUS_SECRET || secrets.GAGGLE_SECRET }}
         run: |
-          if [ -n "$GAGGLE_SECRET" ]; then
-            printf '%s' "$GAGGLE_SECRET" | pnpm --filter @gaggle/cloudflare exec wrangler secret put GAGGLE_SECRET
+          if [ -n "$RAUCOUS_SECRET" ]; then
+            printf '%s' "$RAUCOUS_SECRET" | pnpm --filter @raucous/cloudflare exec wrangler secret put RAUCOUS_SECRET
           else
-            echo "GAGGLE_SECRET secret not set; skipping sync."
+            echo "RAUCOUS_SECRET secret not set; skipping sync."
           fi
 
       - name: Verify live https://raucous.app deployment

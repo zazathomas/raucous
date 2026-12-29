@@ -13,11 +13,11 @@ services:
       NODE_ENV: production
       PORT: "3001"
       HOST: "0.0.0.0"
-      DB_PATH: /data/gaggle.db
+      DB_PATH: /data/raucous.db
       STATIC_DIR: /app/apps/web/dist
       # Optional: set a fixed signing secret (if omitted, Raucous generates and
-      # persists one automatically inside /data/.gaggle-secret).
-      GAGGLE_SECRET: "${GAGGLE_SECRET:-}"
+      # persists one automatically inside /data/.raucous-secret).
+      RAUCOUS_SECRET: "${RAUCOUS_SECRET:-}"
     volumes:
       - raucous-data:/data
     security_opt:

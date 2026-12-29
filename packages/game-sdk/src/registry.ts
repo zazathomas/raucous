@@ -1,4 +1,4 @@
-import type { GameManifest } from "@gaggle/shared";
+import type { GameManifest } from "@raucous/shared";
 import type { AnyServerGameModule } from "./types";
 
 export class ServerGameRegistry {

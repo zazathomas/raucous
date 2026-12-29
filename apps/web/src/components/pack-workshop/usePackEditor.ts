@@ -6,7 +6,7 @@ import type {
   Difficulty,
   DoOrDrinkCardType,
   NaWhoSpice,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { GAME_META } from "./gameMeta";
 import {

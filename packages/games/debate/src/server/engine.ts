@@ -7,8 +7,8 @@ import type {
   GmMode,
   LeaderboardEntry,
   LeaderboardSnapshot,
-} from "@gaggle/shared";
-import { DEFAULT_AVATAR_ICON_ID, DebateTopicSchema, TEAM_PRESETS } from "@gaggle/shared";
+} from "@raucous/shared";
+import { DEFAULT_AVATAR_ICON_ID, DebateTopicSchema, TEAM_PRESETS } from "@raucous/shared";
 import type { z } from "zod";
 import type {
   GameActor,
@@ -21,7 +21,7 @@ import type {
   ServerGameModule,
   StateViewer,
   TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   defineServerGameModule,
   getCompetingParticipants,
@@ -30,7 +30,7 @@ import {
   isModeratingGm,
   rankScoreEntries,
   shuffleArray,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 
 import {
   DEBATE_GAME_ID,

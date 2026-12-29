@@ -1,5 +1,5 @@
-import type { ParticipantPublic } from "@gaggle/shared";
-import type { GameSetupProps } from "@gaggle/game-sdk";
+import type { ParticipantPublic } from "@raucous/shared";
+import type { GameSetupProps } from "@raucous/game-sdk";
 import {
   AlertTriangle,
   Check,

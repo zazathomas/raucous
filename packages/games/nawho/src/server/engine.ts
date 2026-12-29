@@ -7,8 +7,8 @@ import type {
   LeaderboardSnapshot,
   NaWhoPrompt,
   NaWhoSpice,
-} from "@gaggle/shared";
-import { NaWhoPromptSchema } from "@gaggle/shared";
+} from "@raucous/shared";
+import { NaWhoPromptSchema } from "@raucous/shared";
 import type { z } from "zod";
 import type {
   GameActor,
@@ -21,7 +21,7 @@ import type {
   ServerGameModule,
   StateViewer,
   TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   defineServerGameModule,
   isAnyGm,
@@ -29,7 +29,7 @@ import {
   isModeratingGm,
   rankScoreEntries,
   shuffleArray,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 
 import {
   DEFAULT_NAWHO_CONFIG,

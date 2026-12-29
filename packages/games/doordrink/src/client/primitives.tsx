@@ -6,12 +6,12 @@ import type {
   DoOrDrinkSpice,
   LeaderboardEntry,
   LeaderboardSnapshot,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import {
   getAvatarColor,
   getAvatarIcon,
-} from "@gaggle/shared";
-import { OperativeAvatarSvg } from "@gaggle/game-sdk/client";
+} from "@raucous/shared";
+import { OperativeAvatarSvg } from "@raucous/game-sdk/client";
 import {
   ArrowRight,
   BadgeCheck,

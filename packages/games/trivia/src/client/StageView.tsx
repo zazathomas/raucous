@@ -1,5 +1,5 @@
-import type { GameStageProps } from "@gaggle/game-sdk";
-import { isCompetingParticipant } from "@gaggle/game-sdk";
+import type { GameStageProps } from "@raucous/game-sdk";
+import { isCompetingParticipant } from "@raucous/game-sdk";
 import {
   Brain,
   Check,

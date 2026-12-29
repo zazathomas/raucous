@@ -1,5 +1,5 @@
 {
-  "name": "@gaggle/game-sdk",
+  "name": "@raucous/game-sdk",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gaggle/shared": "workspace:*",
+    "@raucous/shared": "workspace:*",
     "zod": "^3.24.4"
   },
   "peerDependencies": {

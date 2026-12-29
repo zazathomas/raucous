@@ -1,4 +1,4 @@
-import type { CharadesPrompt, ContentPackFull, Difficulty } from "@gaggle/shared";
+import type { CharadesPrompt, ContentPackFull, Difficulty } from "@raucous/shared";
 
 import { CHARADES_GAME_ID, CHARADES_BUILTIN_PACK_IDS } from "../shared/index.js";
 

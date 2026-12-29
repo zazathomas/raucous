@@ -1,5 +1,5 @@
-import { pickRandomAvatar } from "@gaggle/shared";
-import type { AvatarColorId, AvatarIconId } from "@gaggle/shared";
+import { pickRandomAvatar } from "@raucous/shared";
+import type { AvatarColorId, AvatarIconId } from "@raucous/shared";
 import {
   Calendar,
   Crown,

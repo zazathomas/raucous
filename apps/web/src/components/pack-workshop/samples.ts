@@ -4,7 +4,7 @@ import type {
   DoOrDrinkCardType,
   DoOrDrinkSpice,
   NaWhoSpice,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { makeId } from "./types";
 import type {

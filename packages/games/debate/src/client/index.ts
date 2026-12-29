@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { DebateAction, DebateConfig, DebateView } from "../shared/index.js";
 import { DEBATE_MANIFEST, DEFAULT_DEBATE_CONFIG } from "../shared/index.js";

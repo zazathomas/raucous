@@ -4,8 +4,8 @@ import type {
   GameParticipant,
   StateViewer,
   TransitionResult,
-} from "@gaggle/game-sdk";
-import type { ContentPackFull, ContentPackMeta, TriviaQuestion } from "@gaggle/shared";
+} from "@raucous/game-sdk";
+import type { ContentPackFull, ContentPackMeta, TriviaQuestion } from "@raucous/shared";
 import { describe, expect, it } from "vitest";
 
 import {

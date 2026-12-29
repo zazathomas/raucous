@@ -32,7 +32,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     // Log to console so debugging remains easy without crashing the whole shell.
-    console.error("[Gaggle ErrorBoundary]", error, info.componentStack);
+    console.error("[Raucous ErrorBoundary]", error, info.componentStack);
   }
 
   override componentDidUpdate(prevProps: ErrorBoundaryProps): void {

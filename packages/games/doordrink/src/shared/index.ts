@@ -6,8 +6,8 @@ import type {
   DoOrDrinkSpice,
   GameManifest,
   GmMode,
-} from "@gaggle/shared";
-import { DoOrDrinkCardSchema, DoOrDrinkSpiceSchema } from "@gaggle/shared";
+} from "@raucous/shared";
+import { DoOrDrinkCardSchema, DoOrDrinkSpiceSchema } from "@raucous/shared";
 import { z } from "zod";
 
 export type { DoOrDrinkCard, DoOrDrinkCardType, DoOrDrinkSpice };

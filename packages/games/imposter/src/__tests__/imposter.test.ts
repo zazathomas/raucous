@@ -2,15 +2,15 @@ import type {
   ContentPackFull,
   ContentPackMeta,
   ImposterWord,
-} from "@gaggle/shared";
-import { ImposterWordSchema } from "@gaggle/shared";
+} from "@raucous/shared";
+import { ImposterWordSchema } from "@raucous/shared";
 import type {
   ContentPackProvider,
   GameActor,
   GameContext,
   GameParticipant,
   StateViewer,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import { describe, expect, it } from "vitest";
 
 import * as rootExports from "../index.js";

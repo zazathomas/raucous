@@ -2,15 +2,15 @@ import type {
   CharadesPrompt,
   ContentPackFull,
   ContentPackMeta,
-} from "@gaggle/shared";
-import { CharadesPromptSchema, TEAM_PRESETS } from "@gaggle/shared";
+} from "@raucous/shared";
+import { CharadesPromptSchema, TEAM_PRESETS } from "@raucous/shared";
 import type {
   ContentPackProvider,
   GameActor,
   GameContext,
   GameParticipant,
   StateViewer,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import { describe, expect, it } from "vitest";
 
 import * as rootExports from "../index.js";

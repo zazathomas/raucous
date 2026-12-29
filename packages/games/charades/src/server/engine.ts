@@ -8,8 +8,8 @@ import type {
   LeaderboardEntry,
   LeaderboardSnapshot,
   TeamPreset,
-} from "@gaggle/shared";
-import { CharadesPromptSchema, TEAM_PRESETS } from "@gaggle/shared";
+} from "@raucous/shared";
+import { CharadesPromptSchema, TEAM_PRESETS } from "@raucous/shared";
 import type { z } from "zod";
 import type {
   GameActor,
@@ -22,7 +22,7 @@ import type {
   ServerGameModule,
   StateViewer,
   TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   defineServerGameModule,
   getCompetingParticipants,
@@ -31,7 +31,7 @@ import {
   isModeratingGm,
   rankScoreEntries,
   shuffleArray,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 
 import {
   CHARADES_GAME_ID,

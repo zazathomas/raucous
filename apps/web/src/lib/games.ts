@@ -1,15 +1,15 @@
-import { BANTER_MANIFEST } from "@gaggle/game-banter/shared";
-import { CHARADES_MANIFEST } from "@gaggle/game-charades/shared";
-import { DEBATE_MANIFEST } from "@gaggle/game-debate/shared";
-import { DOORDRINK_MANIFEST } from "@gaggle/game-doordrink/shared";
-import { IMPOSTER_MANIFEST } from "@gaggle/game-imposter/shared";
-import { NAWHO_MANIFEST } from "@gaggle/game-nawho/shared";
-import { NPAT_MANIFEST } from "@gaggle/game-npat/shared";
-import type { AnyClientGameModule } from "@gaggle/game-sdk";
-import { TABOO_MANIFEST } from "@gaggle/game-taboo/shared";
-import { TRIVIA_MANIFEST } from "@gaggle/game-trivia/shared";
-import { WAVELENGTH_MANIFEST } from "@gaggle/game-wavelength/shared";
-import type { GameManifest } from "@gaggle/shared";
+import { BANTER_MANIFEST } from "@raucous/game-banter/shared";
+import { CHARADES_MANIFEST } from "@raucous/game-charades/shared";
+import { DEBATE_MANIFEST } from "@raucous/game-debate/shared";
+import { DOORDRINK_MANIFEST } from "@raucous/game-doordrink/shared";
+import { IMPOSTER_MANIFEST } from "@raucous/game-imposter/shared";
+import { NAWHO_MANIFEST } from "@raucous/game-nawho/shared";
+import { NPAT_MANIFEST } from "@raucous/game-npat/shared";
+import type { AnyClientGameModule } from "@raucous/game-sdk";
+import { TABOO_MANIFEST } from "@raucous/game-taboo/shared";
+import { TRIVIA_MANIFEST } from "@raucous/game-trivia/shared";
+import { WAVELENGTH_MANIFEST } from "@raucous/game-wavelength/shared";
+import type { GameManifest } from "@raucous/shared";
 import { useEffect, useState } from "react";
 
 /**
@@ -82,16 +82,16 @@ export function getEffectiveManifestCopy(
 type ModuleLoader = () => Promise<AnyClientGameModule>;
 
 const MODULE_LOADERS: Record<string, ModuleLoader> = {
-  trivia: () => import("@gaggle/game-trivia/client").then((m) => m.triviaClientModule),
-  charades: () => import("@gaggle/game-charades/client").then((m) => m.charadesClientModule),
-  imposter: () => import("@gaggle/game-imposter/client").then((m) => m.imposterClientModule),
-  debate: () => import("@gaggle/game-debate/client").then((m) => m.debateClientModule),
-  npat: () => import("@gaggle/game-npat/client").then((m) => m.npatClientModule),
-  taboo: () => import("@gaggle/game-taboo/client").then((m) => m.tabooClientModule),
-  nawho: () => import("@gaggle/game-nawho/client").then((m) => m.nawhoClientModule),
-  banter: () => import("@gaggle/game-banter/client").then((m) => m.banterClientModule),
-  doordrink: () => import("@gaggle/game-doordrink/client").then((m) => m.doordrinkClientModule),
-  wavelength: () => import("@gaggle/game-wavelength/client").then((m) => m.wavelengthClientModule),
+  trivia: () => import("@raucous/game-trivia/client").then((m) => m.triviaClientModule),
+  charades: () => import("@raucous/game-charades/client").then((m) => m.charadesClientModule),
+  imposter: () => import("@raucous/game-imposter/client").then((m) => m.imposterClientModule),
+  debate: () => import("@raucous/game-debate/client").then((m) => m.debateClientModule),
+  npat: () => import("@raucous/game-npat/client").then((m) => m.npatClientModule),
+  taboo: () => import("@raucous/game-taboo/client").then((m) => m.tabooClientModule),
+  nawho: () => import("@raucous/game-nawho/client").then((m) => m.nawhoClientModule),
+  banter: () => import("@raucous/game-banter/client").then((m) => m.banterClientModule),
+  doordrink: () => import("@raucous/game-doordrink/client").then((m) => m.doordrinkClientModule),
+  wavelength: () => import("@raucous/game-wavelength/client").then((m) => m.wavelengthClientModule),
 };
 
 const loadedCache = new Map<string, AnyClientGameModule>();

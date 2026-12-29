@@ -1,5 +1,5 @@
-import { getAvatarColor } from "@gaggle/shared";
-import type { ReactionKind } from "@gaggle/shared";
+import { getAvatarColor } from "@raucous/shared";
+import type { ReactionKind } from "@raucous/shared";
 import { Crown, Flame, Laugh, ShieldAlert, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentType, CSSProperties, JSX, SVGProps } from "react";
@@ -229,34 +229,34 @@ export function ReactionBar({
 /* ReactionStageOverlay — floating chips + crowd hype meter                   */
 /* -------------------------------------------------------------------------- */
 
-const STYLE_ELEMENT_ID = "gaggle-reaction-styles";
+const STYLE_ELEMENT_ID = "raucous-reaction-styles";
 
 const REACTION_STYLE_CSS = `
-@keyframes gaggle-reaction-rise {
+@keyframes raucous-reaction-rise {
   0% { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.74); }
   12% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.05); }
   24% { transform: translate3d(0, -6px, 0) scale(1); }
   78% { opacity: 1; transform: translate3d(0, -54px, 0) scale(1); }
   100% { opacity: 0; transform: translate3d(0, -96px, 0) scale(0.88); }
 }
-@keyframes gaggle-hype-pulse {
+@keyframes raucous-hype-pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }
 }
-.gaggle-reaction-chip {
-  animation: gaggle-reaction-rise 4.2s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+.raucous-reaction-chip {
+  animation: raucous-reaction-rise 4.2s cubic-bezier(0.2, 0.8, 0.3, 1) both;
   will-change: transform, opacity;
 }
-.gaggle-hype-pill {
-  animation: gaggle-hype-pulse 0.9s ease-in-out infinite;
+.raucous-hype-pill {
+  animation: raucous-hype-pulse 0.9s ease-in-out infinite;
   will-change: transform;
 }
 @media (prefers-reduced-motion: reduce) {
-  .gaggle-reaction-chip {
+  .raucous-reaction-chip {
     animation: none !important;
     opacity: 1;
   }
-  .gaggle-hype-pill {
+  .raucous-hype-pill {
     animation: none !important;
   }
 }
@@ -312,7 +312,7 @@ export function ReactionStageOverlay({
       {showHype ? (
         <div className="absolute bottom-5 left-1/2 -translate-x-1/2">
           <div
-            className="gaggle-hype-pill font-display inline-flex items-center gap-2 whitespace-nowrap rounded-full border-2 px-4 py-2 text-base font-black uppercase tracking-wide shadow-[0_12px_32px_rgba(0,0,0,0.38)]"
+            className="raucous-hype-pill font-display inline-flex items-center gap-2 whitespace-nowrap rounded-full border-2 px-4 py-2 text-base font-black uppercase tracking-wide shadow-[0_12px_32px_rgba(0,0,0,0.38)]"
             style={{
               backgroundColor: "#E05A47",
               borderColor: "#FAF6EF",
@@ -336,7 +336,7 @@ export function ReactionStageOverlay({
           <span
             key={event.id}
             className={cn(
-              "gaggle-reaction-chip absolute inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-full border-2 shadow-[0_10px_26px_rgba(0,0,0,0.28)]",
+              "raucous-reaction-chip absolute inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-full border-2 shadow-[0_10px_26px_rgba(0,0,0,0.28)]",
               isStage ? "px-3.5 py-2 text-[15px]" : "px-2.5 py-1.5 text-xs",
             )}
             style={{

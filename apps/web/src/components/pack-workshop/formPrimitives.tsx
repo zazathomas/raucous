@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import type { JSX } from "react";
 
-import type { Difficulty, TriviaQuestionType } from "@gaggle/shared";
+import type { Difficulty, TriviaQuestionType } from "@raucous/shared";
 
 /* -------------------------------------------------------------------------- */
 /* Shared field styling                                                       */

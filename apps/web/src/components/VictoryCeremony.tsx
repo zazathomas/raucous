@@ -2,13 +2,13 @@ import {
   AVATAR_COLOR_IDS,
   DEFAULT_AVATAR_COLOR_ID,
   DEFAULT_AVATAR_ICON_ID,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import type {
   AvatarColorId,
   AvatarIconId,
   LeaderboardSnapshot,
   SessionLeaderboardEntry,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import {
   ArrowLeft,
   Crown,

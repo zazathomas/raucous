@@ -1,9 +1,9 @@
 /**
- * @gaggle/game-debate — Debate game package.
+ * @raucous/game-debate — Debate game package.
  *
  * Entry points:
- *   - `@gaggle/game-debate/shared` — types, schemas, view contracts
- *   - `@gaggle/game-debate/server` — server game module + curated decks
- *   - `@gaggle/game-debate/client` — client game module (React components)
+ *   - `@raucous/game-debate/shared` — types, schemas, view contracts
+ *   - `@raucous/game-debate/server` — server game module + curated decks
+ *   - `@raucous/game-debate/client` — client game module (React components)
  */
 export * from "./shared/index.js";

@@ -1,4 +1,4 @@
-import { getAvatarColor } from "@gaggle/shared";
+import { getAvatarColor } from "@raucous/shared";
 import type {
   ClubLeaderboardEntry,
   LeaderboardEntry,
@@ -6,7 +6,7 @@ import type {
   SessionLeaderboardEntry,
   SessionScoringMode,
   SessionTeamLeaderboardEntry,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import {
   ChevronDown,
   ChevronUp,

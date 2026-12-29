@@ -1,4 +1,4 @@
-import type { ContentPackFull, Difficulty, WavelengthSpectrum } from "@gaggle/shared";
+import type { ContentPackFull, Difficulty, WavelengthSpectrum } from "@raucous/shared";
 
 import {
   WAVELENGTH_GAME_ID,

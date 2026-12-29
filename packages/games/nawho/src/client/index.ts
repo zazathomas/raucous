@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { NaWhoAction, NaWhoConfig, NaWhoView } from "../shared/index.js";
 import { DEFAULT_NAWHO_CONFIG, NAWHO_MANIFEST } from "../shared/index.js";

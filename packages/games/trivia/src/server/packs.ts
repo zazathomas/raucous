@@ -1,4 +1,4 @@
-import type { ContentPackFull, TriviaQuestion } from "@gaggle/shared";
+import type { ContentPackFull, TriviaQuestion } from "@raucous/shared";
 
 import { TRIVIA_GAME_ID } from "../shared";
 

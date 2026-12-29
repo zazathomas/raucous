@@ -7,7 +7,7 @@ import {
   getAvatarColor,
   getAvatarIcon,
   pickRandomAvatar,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import { asc, eq } from "drizzle-orm";
 
 import type { Database } from "../db/client.js";

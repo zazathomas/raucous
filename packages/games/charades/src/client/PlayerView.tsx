@@ -1,6 +1,6 @@
-import { getAvatarColor } from "@gaggle/shared";
-import type { ParticipantPublic } from "@gaggle/shared";
-import type { GameViewProps } from "@gaggle/game-sdk";
+import { getAvatarColor } from "@raucous/shared";
+import type { ParticipantPublic } from "@raucous/shared";
+import type { GameViewProps } from "@raucous/game-sdk";
 import {
   CheckCircle2,
   ChevronRight,

@@ -17,8 +17,8 @@ import {
   pickRandomAvatar,
   ROOM_CODE_MAX_LENGTH,
   ROOM_CODE_MIN_LENGTH,
-} from "@gaggle/shared";
-import type { RoomPreviewResponse } from "@gaggle/shared";
+} from "@raucous/shared";
+import type { RoomPreviewResponse } from "@raucous/shared";
 
 import { ThemeToggle } from "../components/ThemeToggle";
 import { Button, Card, Pill, RaucousLogo } from "../components/ui";

@@ -7,7 +7,7 @@ import {
   getAvatarColor,
   getAvatarIcon,
   pickRandomAvatar,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import {
   generateId,

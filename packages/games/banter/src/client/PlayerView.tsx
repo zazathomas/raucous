@@ -1,5 +1,5 @@
-import type { ActiveTimerPublic, LeaderboardSnapshot } from "@gaggle/shared";
-import type { GameViewProps } from "@gaggle/game-sdk";
+import type { ActiveTimerPublic, LeaderboardSnapshot } from "@raucous/shared";
+import type { GameViewProps } from "@raucous/game-sdk";
 import {
   ArrowRight,
   BadgeCheck,

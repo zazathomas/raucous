@@ -1,5 +1,5 @@
 {
-  "name": "@gaggle/game-wavelength",
+  "name": "@raucous/game-wavelength",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gaggle/game-sdk": "workspace:*",
-    "@gaggle/shared": "workspace:*",
+    "@raucous/game-sdk": "workspace:*",
+    "@raucous/shared": "workspace:*",
     "lucide-react": "^0.503.0",
     "zod": "^3.24.4"
   },

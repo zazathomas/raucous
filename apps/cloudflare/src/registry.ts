@@ -1,15 +1,15 @@
-import { banterServerModule, BANTER_BUILTIN_PACKS } from "@gaggle/game-banter/server";
-import { charadesServerModule, CHARADES_BUILTIN_PACKS } from "@gaggle/game-charades/server";
-import { debateServerModule, DEBATE_BUILTIN_PACKS } from "@gaggle/game-debate/server";
-import { doordrinkServerModule, DOORDRINK_BUILTIN_PACKS } from "@gaggle/game-doordrink/server";
-import { imposterServerModule, IMPOSTER_BUILTIN_PACKS } from "@gaggle/game-imposter/server";
-import { nawhoServerModule, NAWHO_BUILTIN_PACKS } from "@gaggle/game-nawho/server";
-import { npatServerModule, NPAT_BUILTIN_PACKS } from "@gaggle/game-npat/server";
-import { ServerGameRegistry } from "@gaggle/game-sdk";
-import { tabooServerModule, TABOO_BUILTIN_PACKS } from "@gaggle/game-taboo/server";
-import { triviaServerModule, TRIVIA_BUILTIN_PACKS } from "@gaggle/game-trivia/server";
-import { wavelengthServerModule, WAVELENGTH_BUILTIN_PACKS } from "@gaggle/game-wavelength/server";
-import type { ContentPackFull } from "@gaggle/shared";
+import { banterServerModule, BANTER_BUILTIN_PACKS } from "@raucous/game-banter/server";
+import { charadesServerModule, CHARADES_BUILTIN_PACKS } from "@raucous/game-charades/server";
+import { debateServerModule, DEBATE_BUILTIN_PACKS } from "@raucous/game-debate/server";
+import { doordrinkServerModule, DOORDRINK_BUILTIN_PACKS } from "@raucous/game-doordrink/server";
+import { imposterServerModule, IMPOSTER_BUILTIN_PACKS } from "@raucous/game-imposter/server";
+import { nawhoServerModule, NAWHO_BUILTIN_PACKS } from "@raucous/game-nawho/server";
+import { npatServerModule, NPAT_BUILTIN_PACKS } from "@raucous/game-npat/server";
+import { ServerGameRegistry } from "@raucous/game-sdk";
+import { tabooServerModule, TABOO_BUILTIN_PACKS } from "@raucous/game-taboo/server";
+import { triviaServerModule, TRIVIA_BUILTIN_PACKS } from "@raucous/game-trivia/server";
+import { wavelengthServerModule, WAVELENGTH_BUILTIN_PACKS } from "@raucous/game-wavelength/server";
+import type { ContentPackFull } from "@raucous/shared";
 
 let cachedRegistry: ServerGameRegistry | null = null;
 

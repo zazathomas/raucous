@@ -7,28 +7,42 @@ import { createApp } from "./app.js";
 import { createDefaultServerRegistry, DEFAULT_BUILTIN_PACKS } from "./registry.js";
 
 function resolveSecret(dbPath: string): string {
-  const fromEnv = process.env.GAGGLE_SECRET?.trim();
+  const fromEnv = process.env.RAUCOUS_SECRET?.trim() || process.env.GAGGLE_SECRET?.trim();
   if (fromEnv) return fromEnv;
   if (dbPath === ":memory:") return randomBytes(32).toString("hex");
 
-  const secretPath = path.join(path.dirname(path.resolve(dbPath)), ".gaggle-secret");
+  const dataDir = path.dirname(path.resolve(dbPath));
+  const secretPath = path.join(dataDir, ".raucous-secret");
+  const legacySecretPath = path.join(dataDir, ".gaggle-secret");
   try {
     if (existsSync(secretPath)) {
       const saved = readFileSync(secretPath, "utf8").trim();
       if (saved.length >= 32) return saved;
     }
-    mkdirSync(path.dirname(secretPath), { recursive: true });
+    if (existsSync(legacySecretPath)) {
+      const legacy = readFileSync(legacySecretPath, "utf8").trim();
+      if (legacy.length >= 32) {
+        try {
+          mkdirSync(dataDir, { recursive: true });
+          writeFileSync(secretPath, `${legacy}\n`, { mode: 0o600 });
+        } catch {
+          /* Keep using the legacy secret if migration write fails. */
+        }
+        return legacy;
+      }
+    }
+    mkdirSync(dataDir, { recursive: true });
     const generated = randomBytes(32).toString("hex");
     writeFileSync(secretPath, `${generated}\n`, { mode: 0o600 });
     return generated;
   } catch {
-    return "gaggle-dev-secret-change-me";
+    return "raucous-dev-secret-change-me";
   }
 }
 
 const port = Number.parseInt(process.env.PORT ?? "3001", 10) || 3001;
 const host = process.env.HOST ?? "0.0.0.0";
-const dbPath = process.env.DB_PATH ?? "./data/gaggle.db";
+const dbPath = process.env.DB_PATH ?? "./data/raucous.db";
 const secret = resolveSecret(dbPath);
 const defaultStaticDir = fileURLToPath(new URL("../../web/dist", import.meta.url));
 const staticDir = process.env.STATIC_DIR ?? defaultStaticDir;

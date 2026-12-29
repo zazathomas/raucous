@@ -24,13 +24,13 @@ import {
   pickRandomAvatar,
   ROOM_CODE_MAX_LENGTH,
   ROOM_CODE_MIN_LENGTH,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import type {
   AvatarColorId,
   AvatarIconId,
   RoomPreviewResponse,
   SessionScoringMode,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { ClubProfileModal } from "../components/ClubProfileModal";
 import { LeaderboardSheet } from "../components/LeaderboardSheet";

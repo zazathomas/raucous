@@ -12,7 +12,7 @@ import {
   shuffleArray,
   type StateViewer,
   type TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   type ActiveGamePublic,
   type ActiveTimerPublic,
@@ -44,7 +44,7 @@ import {
   type SoundCue,
   TEAM_PRESETS,
   type ViewerSelf,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { D1ClubService, type StoredStanding } from "./club";
 import { generateDeviceToken, generateId, hashDeviceToken } from "./crypto";

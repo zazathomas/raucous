@@ -6,7 +6,8 @@ interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
 }
 
-const DISMISS_KEY = "gaggle:v1:pwa-install-dismissed";
+const DISMISS_KEY = "raucous:v1:pwa-install-dismissed";
+const LEGACY_DISMISS_KEY = "gaggle:v1:pwa-install-dismissed";
 
 function detectStandalone(): boolean {
   if (typeof window === "undefined") return false;
@@ -34,7 +35,13 @@ function detectIosSafari(): boolean {
 function readDismissed(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    return window.localStorage.getItem(DISMISS_KEY) === "1";
+    const current = window.localStorage.getItem(DISMISS_KEY);
+    if (current !== null) return current === "1";
+    const legacy = window.localStorage.getItem(LEGACY_DISMISS_KEY);
+    if (legacy === null) return false;
+    window.localStorage.setItem(DISMISS_KEY, legacy);
+    window.localStorage.removeItem(LEGACY_DISMISS_KEY);
+    return legacy === "1";
   } catch {
     return false;
   }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent, JSX } from "react";
 
-import type { ContentPackFull, ContentPackMeta } from "@gaggle/shared";
+import type { ContentPackFull, ContentPackMeta } from "@raucous/shared";
 
 import { useClubAuth } from "../context/ClubAuthContext";
 import {

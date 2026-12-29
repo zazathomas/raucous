@@ -66,7 +66,7 @@ async function main() {
       HOST: "127.0.0.1",
       DB_PATH: ":memory:",
       STATIC_DIR,
-      GAGGLE_SECRET: "ci-e2e-ephemeral-secret",
+      RAUCOUS_SECRET: "ci-e2e-ephemeral-secret",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -168,9 +168,9 @@ async function main() {
 
     // 7. Live Crowd Reactions synced to TV Stage
     await host.getByRole("button", { name: "CLAP!" }).click();
-    await tv.waitForSelector(".gaggle-reaction-chip", { timeout: 5_000 });
+    await tv.waitForSelector(".raucous-reaction-chip", { timeout: 5_000 });
     const hasLegacySparkles = await tv.evaluate(
-      () => document.querySelectorAll(".gaggle-reaction-chip svg.lucide-sparkles").length,
+      () => document.querySelectorAll(".raucous-reaction-chip svg.lucide-sparkles").length,
     );
     assert.equal(hasLegacySparkles, 0, "CLAP reaction chip must not render legacy Sparkles icon");
     assert.ok(tvMp3Preloads.size >= 6, `Expected 6 reaction MP3s preloaded on TV, got ${tvMp3Preloads.size}`);

@@ -17,10 +17,10 @@ This package (`apps/cloudflare/`) runs **Raucous — Play Loud** completely serv
 ```bash
 # 1. Install workspace dependencies & build the PWA
 pnpm install
-pnpm --filter @gaggle/web build
+pnpm --filter @raucous/web build
 
 # 2. Apply D1 schema locally
-pnpm --filter @gaggle/cloudflare db:migrate:local
+pnpm --filter @raucous/cloudflare db:migrate:local
 
 # 3. Start local Cloudflare Workers + D1 + Durable Objects dev server
 pnpm dev:cf
@@ -37,7 +37,7 @@ pnpm test:cf
 ### 1. Authenticate Wrangler
 
 ```bash
-pnpm --filter @gaggle/cloudflare exec wrangler login
+pnpm --filter @raucous/cloudflare exec wrangler login
 ```
 
 ### 2. Configure GitHub Secrets & Automated Release Deploys
@@ -51,11 +51,11 @@ Configured resources:
 Required GitHub Actions repository secrets:
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_API_TOKEN` *(Account API Token or User API Token starting from the **Edit Cloudflare Workers** template + **Account → D1 → Edit**, scoped to your account and the `raucous.app` zone)*
-- `GAGGLE_SECRET` *(32+ byte random signing secret for Club Profile tokens)*
+- `RAUCOUS_SECRET` *(32+ byte random signing secret for Club Profile tokens)*
 
 ### 3. Manual Deploy from Local CLI (Optional)
 
 ```bash
-pnpm --filter @gaggle/cloudflare db:migrate:remote
+pnpm --filter @raucous/cloudflare db:migrate:remote
 pnpm deploy:cf
 ```

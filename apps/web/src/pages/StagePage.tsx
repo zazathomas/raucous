@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { getAvatarColor, normalizeRoomCode } from "@gaggle/shared";
+import { getAvatarColor, normalizeRoomCode } from "@raucous/shared";
 
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { GameWheelModal } from "../components/GameWheelModal";

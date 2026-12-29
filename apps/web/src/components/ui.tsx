@@ -1,11 +1,11 @@
-import { OperativeAvatarSvg } from "@gaggle/game-sdk/client";
+import { OperativeAvatarSvg } from "@raucous/game-sdk/client";
 import {
   AVATAR_COLORS,
   AVATAR_ICON_LIST,
   getAvatarColor,
   getAvatarIcon,
-} from "@gaggle/shared";
-import type { AvatarColorId, AvatarIcon, AvatarIconId } from "@gaggle/shared";
+} from "@raucous/shared";
+import type { AvatarColorId, AvatarIcon, AvatarIconId } from "@raucous/shared";
 import {
   Ban,
   Brain,
@@ -773,7 +773,7 @@ export function QrCodeCard({
             {dataUrl ? (
               <a
                 href={dataUrl}
-                download={`gaggle-${roomCode.toLowerCase()}.png`}
+                download={`raucous-${roomCode.toLowerCase()}.png`}
                 className="btn-tactile inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-card px-3 py-2 text-sm font-semibold text-ink hover:bg-card-alt"
               >
                 <Download className="h-4 w-4" />

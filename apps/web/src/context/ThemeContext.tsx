@@ -10,14 +10,14 @@ import type { ReactNode } from "react";
 
 import {
   getSavedTheme,
-  parseGaggleTheme,
+  parseRaucousTheme,
   saveTheme,
   THEME_STORAGE_KEY,
 } from "../lib/storage";
-import type { GaggleThemeId } from "../lib/storage";
+import type { RaucousThemeId } from "../lib/storage";
 
-export interface GaggleThemeMeta {
-  id: GaggleThemeId;
+export interface RaucousThemeMeta {
+  id: RaucousThemeId;
   name: string;
   shortName: string;
   subtitle: string;
@@ -25,7 +25,7 @@ export interface GaggleThemeMeta {
   swatches: readonly [string, string, string, string];
 }
 
-export const GAGGLE_THEMES: Record<GaggleThemeId, GaggleThemeMeta> = {
+export const RAUCOUS_THEMES: Record<RaucousThemeId, RaucousThemeMeta> = {
   clubhouse: {
     id: "clubhouse",
     name: "Sunlit Clubhouse",
@@ -44,31 +44,31 @@ export const GAGGLE_THEMES: Record<GaggleThemeId, GaggleThemeMeta> = {
   },
 };
 
-export const GAGGLE_THEME_LIST: readonly GaggleThemeMeta[] = [
-  GAGGLE_THEMES.riso,
-  GAGGLE_THEMES.clubhouse,
+export const RAUCOUS_THEME_LIST: readonly RaucousThemeMeta[] = [
+  RAUCOUS_THEMES.riso,
+  RAUCOUS_THEMES.clubhouse,
 ];
 
 export interface ThemeContextValue {
-  theme: GaggleThemeId;
-  meta: GaggleThemeMeta;
-  setTheme: (next: GaggleThemeId) => void;
+  theme: RaucousThemeId;
+  meta: RaucousThemeMeta;
+  setTheme: (next: RaucousThemeId) => void;
   toggleTheme: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function applyThemeToDocument(theme: GaggleThemeId): void {
+function applyThemeToDocument(theme: RaucousThemeId): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
   const metaTag = document.querySelector('meta[name="theme-color"]');
   if (metaTag) {
-    metaTag.setAttribute("content", GAGGLE_THEMES[theme].themeColor);
+    metaTag.setAttribute("content", RAUCOUS_THEMES[theme].themeColor);
   }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<GaggleThemeId>(() => getSavedTheme());
+  const [theme, setThemeState] = useState<RaucousThemeId>(() => getSavedTheme());
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -79,7 +79,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (typeof window === "undefined") return;
     const onStorage = (event: StorageEvent) => {
       if (event.key === THEME_STORAGE_KEY) {
-        const synced = parseGaggleTheme(event.newValue);
+        const synced = parseRaucousTheme(event.newValue);
         setThemeState(synced);
         applyThemeToDocument(synced);
       }
@@ -88,7 +88,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const setTheme = useCallback((next: GaggleThemeId) => {
+  const setTheme = useCallback((next: RaucousThemeId) => {
     setThemeState(next);
     saveTheme(next);
     applyThemeToDocument(next);
@@ -96,7 +96,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const toggleTheme = useCallback(() => {
     setThemeState((prev) => {
-      const next: GaggleThemeId = prev === "clubhouse" ? "riso" : "clubhouse";
+      const next: RaucousThemeId = prev === "clubhouse" ? "riso" : "clubhouse";
       saveTheme(next);
       applyThemeToDocument(next);
       return next;
@@ -106,7 +106,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
-      meta: GAGGLE_THEMES[theme],
+      meta: RAUCOUS_THEMES[theme],
       setTheme,
       toggleTheme,
     }),

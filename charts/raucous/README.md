@@ -4,14 +4,14 @@ Deploy **Raucous — Play Loud** cleanly on Kubernetes with SQLite PVC persisten
 
 ## Architecture Notes for Kubernetes
 
-- **Single replica + `Recreate` strategy**: Raucous holds live WebSocket room state in memory and stores rooms, custom packs, and Club Profiles in SQLite (`/data/gaggle.db`) on a `ReadWriteOnce` PVC. Keep `replicaCount: 1` and `strategy.type: Recreate` so rolling upgrades never contend for the PVC lock.
+- **Single replica + `Recreate` strategy**: Raucous holds live WebSocket room state in memory and stores rooms, custom packs, and Club Profiles in SQLite (`/data/raucous.db`) on a `ReadWriteOnce` PVC. Keep `replicaCount: 1` and `strategy.type: Recreate` so rolling upgrades never contend for the PVC lock.
 - **WebSockets**: Ensure your Ingress controller or Gateway allows HTTP/1.1 WebSocket upgrades and long-lived idle connections (e.g. `proxy-read-timeout: "3600"` for NGINX Ingress).
 - **Read-only root filesystem**: Enabled by default (`readOnlyRootFilesystem: true`) with writable mounts strictly at `/data` (PVC) and `/tmp` (`emptyDir`).
 
 ## Quick Install
 
 ```bash
-# Basic install (ClusterIP + 2Gi PVC + auto-generated GAGGLE_SECRET)
+# Basic install (ClusterIP + 2Gi PVC + auto-generated RAUCOUS_SECRET)
 helm upgrade --install raucous ./charts/raucous \
   --namespace raucous --create-namespace
 ```
@@ -42,7 +42,7 @@ image:
   tag: v1.0.0
 
 auth:
-  existingSecret: raucous-secrets   # contains key GAGGLE_SECRET
+  existingSecret: raucous-secrets   # contains key RAUCOUS_SECRET
 
 persistence:
   storageClass: fast-ssd
@@ -72,7 +72,7 @@ helm upgrade --install raucous ./charts/raucous \
 | `image.tag` | `main` | Image tag (pin a release tag like `v1.0.0` in production) |
 | `replicaCount` | `1` | Must remain `1` for SQLite + in-memory WebSocket rooms |
 | `strategy.type` | `Recreate` | Prevents RWO PVC lock contention on upgrades |
-| `auth.existingSecret` | `""` | Existing Secret name containing `GAGGLE_SECRET` (best for GitOps) |
+| `auth.existingSecret` | `""` | Existing Secret name containing `RAUCOUS_SECRET` (best for GitOps) |
 | `auth.secret` | `""` | Explicit secret value (auto-generated & preserved across upgrades if empty) |
 | `persistence.enabled` | `true` | Enable PVC mounted at `/data` |
 | `persistence.existingClaim` | `""` | Reuse an existing PVC instead of creating a new one |

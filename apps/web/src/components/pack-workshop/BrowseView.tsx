@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { JSX } from "react";
 
-import type { ContentPackMeta } from "@gaggle/shared";
+import type { ContentPackMeta } from "@raucous/shared";
 
 import { Button, Pill } from "../ui";
 import { FilterChip, cn } from "./formPrimitives";

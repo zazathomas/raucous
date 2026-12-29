@@ -16,7 +16,7 @@ import type {
   TriviaQuestion,
   TriviaQuestionType,
   WavelengthSpectrum,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 /* -------------------------------------------------------------------------- */
 /* Draft types                                                                */

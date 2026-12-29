@@ -8,8 +8,8 @@ import type {
   LeaderboardSnapshot,
   TeamPreset,
   WavelengthSpectrum,
-} from "@gaggle/shared";
-import { TEAM_PRESETS, WavelengthSpectrumSchema } from "@gaggle/shared";
+} from "@raucous/shared";
+import { TEAM_PRESETS, WavelengthSpectrumSchema } from "@raucous/shared";
 import type { z } from "zod";
 import type {
   GameActor,
@@ -22,7 +22,7 @@ import type {
   ServerGameModule,
   StateViewer,
   TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   defineServerGameModule,
   isAnyGm,
@@ -30,7 +30,7 @@ import {
   isModeratingGm,
   rankScoreEntries,
   shuffleArray,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 
 import {
   DEFAULT_WAVELENGTH_CONFIG,

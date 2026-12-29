@@ -60,7 +60,7 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-Resolve the Secret name holding GAGGLE_SECRET
+Resolve the Secret name holding RAUCOUS_SECRET
 */}}
 {{- define "raucous.secretName" -}}
 {{- if .Values.auth.existingSecret }}

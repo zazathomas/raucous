@@ -1,4 +1,4 @@
-import type { GameManifest } from "@gaggle/shared";
+import type { GameManifest } from "@raucous/shared";
 import { Check, Play, RotateCw, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { JSX, MouseEvent as ReactMouseEvent } from "react";

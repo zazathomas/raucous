@@ -1,4 +1,4 @@
-import { defineClientGameModule } from "@gaggle/game-sdk";
+import { defineClientGameModule } from "@raucous/game-sdk";
 
 import type { TabooAction, TabooConfig, TabooView } from "../shared/index.js";
 import { DEFAULT_TABOO_CONFIG, TABOO_MANIFEST } from "../shared/index.js";

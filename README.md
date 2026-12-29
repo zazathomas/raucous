@@ -104,12 +104,12 @@ Run Raucous globally for **$0/month** via [`apps/cloudflare/`](apps/cloudflare/)
 
 ```bash
 # 1. Login & create D1 database (paste the returned database_id into apps/cloudflare/wrangler.jsonc)
-pnpm --filter @gaggle/cloudflare exec wrangler login
-pnpm --filter @gaggle/cloudflare exec wrangler d1 create raucous-db
+pnpm --filter @raucous/cloudflare exec wrangler login
+pnpm --filter @raucous/cloudflare exec wrangler d1 create raucous-db
 
 # 2. Apply schema, set signing secret & deploy
-pnpm --filter @gaggle/cloudflare db:migrate:remote
-openssl rand -hex 32 | pnpm --filter @gaggle/cloudflare exec wrangler secret put GAGGLE_SECRET
+pnpm --filter @raucous/cloudflare db:migrate:remote
+openssl rand -hex 32 | pnpm --filter @raucous/cloudflare exec wrangler secret put RAUCOUS_SECRET
 pnpm deploy:cf
 ```
 
@@ -120,8 +120,8 @@ See [`apps/cloudflare/README.md`](apps/cloudflare/README.md) for local `wrangler
 The repository includes a production-ready [`docker-compose.yml`](docker-compose.yml) with persistent SQLite storage (`/data`), health checks, and non-root execution:
 
 ```bash
-# Optional: pin a custom signing secret (otherwise auto-generated in /data/.gaggle-secret)
-export GAGGLE_SECRET="$(openssl rand -hex 32)"
+# Optional: pin a custom signing secret (otherwise auto-generated in /data/.raucous-secret)
+export RAUCOUS_SECRET="$(openssl rand -hex 32)"
 
 docker compose up -d
 ```
@@ -142,7 +142,7 @@ docker run -d \
   --restart unless-stopped \
   -p 3001:3001 \
   -v raucous-data:/data \
-  -e GAGGLE_SECRET="$(openssl rand -hex 32)" \
+  -e RAUCOUS_SECRET="$(openssl rand -hex 32)" \
   ghcr.io/zazathomas/raucous:main
 ```
 
@@ -153,7 +153,7 @@ A dedicated, hardened Helm chart lives in [`charts/raucous/`](charts/raucous/) w
 - **SQLite-safe lifecycle**: `replicaCount: 1` with `strategy.type: Recreate` and a `ReadWriteOnce` PVC (`helm.sh/resource-policy: keep`) so upgrades never lock the database or lose Club Profiles and custom packs.
 - **Hardened container defaults**: Non-root UID `1000`, `readOnlyRootFilesystem: true` (writable mounts restricted to `/data` PVC and `/tmp` `emptyDir`), `allowPrivilegeEscalation: false`, `RuntimeDefault` seccomp, and startup/liveness/readiness probes on `/api/health`.
 - **Flexible routing**: Supports classic **Ingress** (`networking.k8s.io/v1` with NGINX WebSocket timeout presets & cert-manager TLS) and **Kubernetes Gateway API `HTTPRoute`** (`gateway.networking.k8s.io/v1`).
-- **GitOps secret support**: Auto-generates and preserves `GAGGLE_SECRET` across upgrades, or consumes an external `auth.existingSecret`.
+- **GitOps secret support**: Auto-generates and preserves `RAUCOUS_SECRET` across upgrades, or consumes an external `auth.existingSecret`.
 
 ```bash
 # Quick install (ClusterIP + 2Gi PVC)
@@ -189,9 +189,9 @@ See [`charts/raucous/README.md`](charts/raucous/README.md) and [`charts/raucous/
 | --- | --- | --- |
 | `PORT` | `3001` | HTTP & WebSocket listen port |
 | `HOST` | `0.0.0.0` | Network interface bind address |
-| `DB_PATH` | `./data/gaggle.db` | SQLite database file path (`:memory:` supported for tests) |
+| `DB_PATH` | `./data/raucous.db` | SQLite database file path (`:memory:` supported for tests) |
 | `STATIC_DIR` | `../../web/dist` | Path to compiled PWA static bundle served by Fastify |
-| `GAGGLE_SECRET` | *(auto-generated)* | Signing secret for Club Profile auth tokens (persisted beside `DB_PATH` if omitted) |
+| `RAUCOUS_SECRET` | *(auto-generated)* | Signing secret for Club Profile auth tokens (persisted beside `DB_PATH` if omitted) |
 
 ---
 
@@ -235,7 +235,7 @@ pnpm dev
 
 ## Architecture
 
-Monorepo with **14 workspace packages** (`@gaggle/*`), server-authoritative pure state machines, and lazy-loaded frontend game bundles:
+Monorepo with **14 workspace packages** (`@raucous/*`), server-authoritative pure state machines, and lazy-loaded frontend game bundles:
 
 ```text
 raucous/

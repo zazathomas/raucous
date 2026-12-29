@@ -1,5 +1,5 @@
-import type { GameViewProps } from "@gaggle/game-sdk";
-import { normalizeAnswer } from "@gaggle/shared";
+import type { GameViewProps } from "@raucous/game-sdk";
+import { normalizeAnswer } from "@raucous/shared";
 import {
   AlertCircle,
   Ban,

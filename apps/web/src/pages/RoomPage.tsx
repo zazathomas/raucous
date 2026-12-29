@@ -30,14 +30,14 @@ import {
   DEFAULT_AVATAR_COLOR_ID,
   DEFAULT_AVATAR_ICON_ID,
   normalizeRoomCode,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import type {
   AvatarColorId,
   AvatarIconId,
   ContentPackMeta,
   GmMode,
   SessionScoringMode,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { ClubProfileModal } from "../components/ClubProfileModal";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -414,7 +414,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
     if (room?.status !== "in_game") return;
     if (!historyGuardPushedRef.current) {
       try {
-        window.history.pushState({ gaggleInGameGuard: true, code }, "");
+        window.history.pushState({ raucousInGameGuard: true, code }, "");
         historyGuardPushedRef.current = true;
       } catch {
         /* ignore */
@@ -423,7 +423,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
     const handlePopState = () => {
       if (!historyGuardPushedRef.current) return;
       try {
-        window.history.pushState({ gaggleInGameGuard: true, code }, "");
+        window.history.pushState({ raucousInGameGuard: true, code }, "");
       } catch {
         /* ignore */
       }

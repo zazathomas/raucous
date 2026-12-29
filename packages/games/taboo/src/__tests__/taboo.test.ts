@@ -3,8 +3,8 @@ import type {
   ContentPackMeta,
   Difficulty,
   TabooCard,
-} from "@gaggle/shared";
-import { TabooCardSchema, TEAM_PRESETS } from "@gaggle/shared";
+} from "@raucous/shared";
+import { TabooCardSchema, TEAM_PRESETS } from "@raucous/shared";
 import type {
   ContentPackProvider,
   GameActor,
@@ -12,7 +12,7 @@ import type {
   GameEffect,
   GameParticipant,
   StateViewer,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import { describe, expect, it } from "vitest";
 
 import * as rootExports from "../index.js";

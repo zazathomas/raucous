@@ -2,8 +2,8 @@ import type {
   AvatarColorId,
   AvatarIconId,
   GameManifest,
-} from "@gaggle/shared";
-import { normalizeAnswer } from "@gaggle/shared";
+} from "@raucous/shared";
+import { normalizeAnswer } from "@raucous/shared";
 import { z } from "zod";
 
 /* -------------------------------------------------------------------------- */

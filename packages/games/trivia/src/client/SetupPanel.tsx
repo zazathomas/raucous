@@ -1,6 +1,6 @@
-import type { GameSetupProps } from "@gaggle/game-sdk";
-import type { ContentPackMeta, ParticipantPublic, RoomTeam, TeamPreset } from "@gaggle/shared";
-import { getAvatarColor, TEAM_PRESETS } from "@gaggle/shared";
+import type { GameSetupProps } from "@raucous/game-sdk";
+import type { ContentPackMeta, ParticipantPublic, RoomTeam, TeamPreset } from "@raucous/shared";
+import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
 import {
   Brain,
   Briefcase,

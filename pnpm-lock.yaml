@@ -200,40 +200,40 @@ importers:
 
   apps/cloudflare:
     dependencies:
-      '@gaggle/game-banter':
+      '@raucous/game-banter':
         specifier: workspace:*
         version: link:../../packages/games/banter
-      '@gaggle/game-charades':
+      '@raucous/game-charades':
         specifier: workspace:*
         version: link:../../packages/games/charades
-      '@gaggle/game-debate':
+      '@raucous/game-debate':
         specifier: workspace:*
         version: link:../../packages/games/debate
-      '@gaggle/game-doordrink':
+      '@raucous/game-doordrink':
         specifier: workspace:*
         version: link:../../packages/games/doordrink
-      '@gaggle/game-imposter':
+      '@raucous/game-imposter':
         specifier: workspace:*
         version: link:../../packages/games/imposter
-      '@gaggle/game-nawho':
+      '@raucous/game-nawho':
         specifier: workspace:*
         version: link:../../packages/games/nawho
-      '@gaggle/game-npat':
+      '@raucous/game-npat':
         specifier: workspace:*
         version: link:../../packages/games/npat
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
-      '@gaggle/game-taboo':
+      '@raucous/game-taboo':
         specifier: workspace:*
         version: link:../../packages/games/taboo
-      '@gaggle/game-trivia':
+      '@raucous/game-trivia':
         specifier: workspace:*
         version: link:../../packages/games/trivia
-      '@gaggle/game-wavelength':
+      '@raucous/game-wavelength':
         specifier: workspace:*
         version: link:../../packages/games/wavelength
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       hono:
@@ -261,40 +261,40 @@ importers:
       '@fastify/websocket':
         specifier: ^11.1.0
         version: 11.3.8
-      '@gaggle/game-banter':
+      '@raucous/game-banter':
         specifier: workspace:*
         version: link:../../packages/games/banter
-      '@gaggle/game-charades':
+      '@raucous/game-charades':
         specifier: workspace:*
         version: link:../../packages/games/charades
-      '@gaggle/game-debate':
+      '@raucous/game-debate':
         specifier: workspace:*
         version: link:../../packages/games/debate
-      '@gaggle/game-doordrink':
+      '@raucous/game-doordrink':
         specifier: workspace:*
         version: link:../../packages/games/doordrink
-      '@gaggle/game-imposter':
+      '@raucous/game-imposter':
         specifier: workspace:*
         version: link:../../packages/games/imposter
-      '@gaggle/game-nawho':
+      '@raucous/game-nawho':
         specifier: workspace:*
         version: link:../../packages/games/nawho
-      '@gaggle/game-npat':
+      '@raucous/game-npat':
         specifier: workspace:*
         version: link:../../packages/games/npat
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
-      '@gaggle/game-taboo':
+      '@raucous/game-taboo':
         specifier: workspace:*
         version: link:../../packages/games/taboo
-      '@gaggle/game-trivia':
+      '@raucous/game-trivia':
         specifier: workspace:*
         version: link:../../packages/games/trivia
-      '@gaggle/game-wavelength':
+      '@raucous/game-wavelength':
         specifier: workspace:*
         version: link:../../packages/games/wavelength
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       better-sqlite3:
@@ -322,40 +322,40 @@ importers:
 
   apps/web:
     dependencies:
-      '@gaggle/game-banter':
+      '@raucous/game-banter':
         specifier: workspace:*
         version: link:../../packages/games/banter
-      '@gaggle/game-charades':
+      '@raucous/game-charades':
         specifier: workspace:*
         version: link:../../packages/games/charades
-      '@gaggle/game-debate':
+      '@raucous/game-debate':
         specifier: workspace:*
         version: link:../../packages/games/debate
-      '@gaggle/game-doordrink':
+      '@raucous/game-doordrink':
         specifier: workspace:*
         version: link:../../packages/games/doordrink
-      '@gaggle/game-imposter':
+      '@raucous/game-imposter':
         specifier: workspace:*
         version: link:../../packages/games/imposter
-      '@gaggle/game-nawho':
+      '@raucous/game-nawho':
         specifier: workspace:*
         version: link:../../packages/games/nawho
-      '@gaggle/game-npat':
+      '@raucous/game-npat':
         specifier: workspace:*
         version: link:../../packages/games/npat
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
-      '@gaggle/game-taboo':
+      '@raucous/game-taboo':
         specifier: workspace:*
         version: link:../../packages/games/taboo
-      '@gaggle/game-trivia':
+      '@raucous/game-trivia':
         specifier: workspace:*
         version: link:../../packages/games/trivia
-      '@gaggle/game-wavelength':
+      '@raucous/game-wavelength':
         specifier: workspace:*
         version: link:../../packages/games/wavelength
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       lucide-react:
@@ -407,7 +407,7 @@ importers:
 
   packages/game-sdk:
     dependencies:
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../shared
       react:
@@ -423,10 +423,10 @@ importers:
 
   packages/games/banter:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -445,10 +445,10 @@ importers:
 
   packages/games/charades:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -467,10 +467,10 @@ importers:
 
   packages/games/debate:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -489,10 +489,10 @@ importers:
 
   packages/games/doordrink:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -511,10 +511,10 @@ importers:
 
   packages/games/imposter:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -533,10 +533,10 @@ importers:
 
   packages/games/nawho:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -555,10 +555,10 @@ importers:
 
   packages/games/npat:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -577,10 +577,10 @@ importers:
 
   packages/games/taboo:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -599,10 +599,10 @@ importers:
 
   packages/games/trivia:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:
@@ -621,10 +621,10 @@ importers:
 
   packages/games/wavelength:
     dependencies:
-      '@gaggle/game-sdk':
+      '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../game-sdk
-      '@gaggle/shared':
+      '@raucous/shared':
         specifier: workspace:*
         version: link:../../shared
       lucide-react:

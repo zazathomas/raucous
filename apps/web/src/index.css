@@ -650,7 +650,7 @@ html[data-theme="riso"] .wl-range::-moz-range-thumb {
   padding-bottom: max(1rem, var(--safe-bottom));
 }
 
-@keyframes gaggle-pop {
+@keyframes raucous-pop {
   0% {
     transform: translateY(6px) scale(0.98);
     opacity: 0.72;
@@ -662,10 +662,10 @@ html[data-theme="riso"] .wl-range::-moz-range-thumb {
 }
 
 .animate-pop {
-  animation: gaggle-pop 140ms cubic-bezier(0.2, 0.85, 0.3, 1) both;
+  animation: raucous-pop 140ms cubic-bezier(0.2, 0.85, 0.3, 1) both;
 }
 
-@keyframes gaggle-avatar-pop {
+@keyframes raucous-avatar-pop {
   0% {
     transform: scale(1) rotate(0deg);
   }
@@ -681,7 +681,7 @@ html[data-theme="riso"] .wl-range::-moz-range-thumb {
 }
 
 .g-avatar-pop {
-  animation: gaggle-avatar-pop 320ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  animation: raucous-avatar-pop 320ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
 }
 
 /* ========================================================================== */

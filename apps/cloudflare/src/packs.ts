@@ -1,4 +1,4 @@
-import type { ContentPackProvider } from "@gaggle/game-sdk";
+import type { ContentPackProvider } from "@raucous/game-sdk";
 import {
   BanterPromptSchema,
   CharadesPromptSchema,
@@ -15,7 +15,7 @@ import {
   TriviaQuestionSchema,
   type UpdatePackRequest,
   WavelengthSpectrumSchema,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 
 import { generateId } from "./crypto";
 import { HttpError } from "./errors";

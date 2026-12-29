@@ -9,7 +9,7 @@ import {
   LoginClubProfileRequestSchema,
   normalizeRoomCode,
   UpdatePackRequestSchema,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z, type ZodTypeAny } from "zod";

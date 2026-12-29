@@ -7,7 +7,7 @@ import type {
   GmMode,
   LeaderboardSnapshot,
   SoundCue,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import type { z } from "zod";
 
 export interface GameParticipant {

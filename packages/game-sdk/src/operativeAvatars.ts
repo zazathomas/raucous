@@ -1,4 +1,4 @@
-import { getAvatarIcon, type AvatarIconId, type OperativeAvatarIconId } from "@gaggle/shared";
+import { getAvatarIcon, type AvatarIconId, type OperativeAvatarIconId } from "@raucous/shared";
 import { createElement, type CSSProperties, type ReactElement } from "react";
 
 export interface OperativeAvatarSvgProps {
@@ -307,7 +307,7 @@ const OPERATIVE_ARTWORK: Record<OperativeAvatarIconId, readonly SvgNodeSpec[]> =
 
 /**
  * Crisp KND-inspired Treehouse Operative SVG portraits on a 64x64 circular
- * canvas. Implemented with pure React.createElement so @gaggle/game-sdk stays
+ * canvas. Implemented with pure React.createElement so @raucous/game-sdk stays
  * importable from non-JSX server tsconfigs too.
  */
 export function OperativeAvatarSvg({

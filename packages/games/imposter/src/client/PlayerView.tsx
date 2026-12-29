@@ -1,5 +1,5 @@
-import type { ParticipantPublic } from "@gaggle/shared";
-import type { GameViewProps } from "@gaggle/game-sdk";
+import type { ParticipantPublic } from "@raucous/shared";
+import type { GameViewProps } from "@raucous/game-sdk";
 import {
   ArrowRight,
   Binoculars,

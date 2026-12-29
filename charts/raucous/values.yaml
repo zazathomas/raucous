@@ -45,21 +45,21 @@ securityContext:
     drop:
       - ALL
 
-# Signing secret for Club Profile tokens (GAGGLE_SECRET).
+# Signing secret for Club Profile tokens (RAUCOUS_SECRET).
 # Priority:
 #   1. auth.existingSecret -> read from an existing Kubernetes Secret (recommended for GitOps)
 #   2. auth.secret         -> create/manage a Secret with this explicit value
 #   3. both empty          -> auto-generate a 32-char secret on install and preserve it across upgrades
 auth:
   existingSecret: ""
-  existingSecretKey: "GAGGLE_SECRET"
+  existingSecretKey: "RAUCOUS_SECRET"
   secret: ""
 
 # Application configuration
 config:
   port: 3001
   host: "0.0.0.0"
-  dbPath: "/data/gaggle.db"
+  dbPath: "/data/raucous.db"
   staticDir: "/app/apps/web/dist"
 
 # Extra environment variables passed verbatim to the Raucous container

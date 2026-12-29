@@ -1,5 +1,5 @@
-import type { ContentPackMeta, ParticipantPublic } from "@gaggle/shared";
-import type { GameSetupProps } from "@gaggle/game-sdk";
+import type { ContentPackMeta, ParticipantPublic } from "@raucous/shared";
+import type { GameSetupProps } from "@raucous/game-sdk";
 import {
   Check,
   Clock,

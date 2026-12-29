@@ -6,8 +6,8 @@ import type {
   LeaderboardEntry,
   LeaderboardSnapshot,
   NpatCategory,
-} from "@gaggle/shared";
-import { DEFAULT_AVATAR_ICON_ID, NpatCategorySchema, normalizeAnswer } from "@gaggle/shared";
+} from "@raucous/shared";
+import { DEFAULT_AVATAR_ICON_ID, NpatCategorySchema, normalizeAnswer } from "@raucous/shared";
 import type { z } from "zod";
 import type {
   GameActor,
@@ -20,7 +20,7 @@ import type {
   ServerGameModule,
   StateViewer,
   TransitionResult,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 import {
   defineServerGameModule,
   getCompetingParticipants,
@@ -29,7 +29,7 @@ import {
   isModeratingGm,
   rankScoreEntries,
   shuffleArray,
-} from "@gaggle/game-sdk";
+} from "@raucous/game-sdk";
 
 import {
   DEFAULT_NPAT_CONFIG,

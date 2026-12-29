@@ -1,4 +1,4 @@
-import type { GameViewProps } from "@gaggle/game-sdk";
+import type { GameViewProps } from "@raucous/game-sdk";
 import {
   ArrowRight,
   Check,

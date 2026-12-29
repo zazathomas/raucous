@@ -1,5 +1,5 @@
-import type { ParticipantPublic } from "@gaggle/shared";
-import type { GameStageProps } from "@gaggle/game-sdk";
+import type { ParticipantPublic } from "@raucous/shared";
+import type { GameStageProps } from "@raucous/game-sdk";
 import {
   Check,
   CheckCircle2,

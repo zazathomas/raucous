@@ -1,8 +1,8 @@
 import { Check, Palette } from "lucide-react";
 import type { JSX } from "react";
 
-import { GAGGLE_THEME_LIST, useTheme } from "../context/ThemeContext";
-import type { GaggleThemeId } from "../lib/storage";
+import { RAUCOUS_THEME_LIST, useTheme } from "../context/ThemeContext";
+import type { RaucousThemeId } from "../lib/storage";
 
 /**
  * Compact 1-tap theme toggle button for page headers (Home, Join, Room, Stage TV).
@@ -84,14 +84,14 @@ export function ThemePickerGrid(): JSX.Element {
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
-        {GAGGLE_THEME_LIST.map((option) => {
+        {RAUCOUS_THEME_LIST.map((option) => {
           const active = theme === option.id;
           const isRisoCard = option.id === "riso";
           return (
             <button
               key={option.id}
               type="button"
-              onClick={() => setTheme(option.id as GaggleThemeId)}
+              onClick={() => setTheme(option.id as RaucousThemeId)}
               aria-pressed={active}
               className={`group relative flex flex-col justify-between gap-2.5 p-3 text-left transition-all cursor-pointer ${
                 isRisoCard

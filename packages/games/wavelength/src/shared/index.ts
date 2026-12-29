@@ -3,7 +3,7 @@ import type {
   AvatarIconId,
   Difficulty,
   GameManifest,
-} from "@gaggle/shared";
+} from "@raucous/shared";
 import { z } from "zod";
 
 /* -------------------------------------------------------------------------- */
