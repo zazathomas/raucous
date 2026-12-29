@@ -69,6 +69,7 @@ BASE_URL=http://127.0.0.1:3001 QA_SUITE_TIMEOUT_MS=240000 node qa-scans/run-all.
   ```
   Legacy adapters for the current 10 games set `inlineCoverage: ["secrets", "guards", "copy"]` because those suites currently contain inline checks for them and provide an actual `layout(ctx)` hook.
 - **Fail-loud policy:** if a new game is registered on the server with no `qa-scans/games/<id>.mjs`, or an adapter is missing coverage for `layout`/`secrets`/`guards`/`copy`, the `generic` suite records a **P2 `COV`** finding (exit code 1) and the coverage matrix marks it **MISSING** — never a silent skip. Tier-1 baseline checks still run for that game.
+- **P0 regression hooks:** the coverage matrix tracks the four deep suites (`layout`, `secrets`, `guards`, `copy`). P0 regression hooks (`regressionFormSubmit`, `regressionSecretReset`, `regressionModeCopy`, `regressionRematchGate`) are optional, feature-specific hooks listed in the `regressions` suite notes. Static P0A form-wiring inspection runs automatically on every registered game screen in `generic` and `layout` (plus Home/Join shell forms); games exposing secret peek gates, alternate-mode copy, or min-player victory gating should add the matching P0 hook so the class auditor exercises them.
 
 ## Suites & Rule IDs
 

@@ -86,20 +86,24 @@ export default {
       await host.waitView((v) => v.phase === "final_podium", 5000);
       await phone.page.waitForSelector("text=Switch to Playing", { timeout: 5000 }).catch(() => {});
       await sleep(350);
-      const competing = 3;
+      const competing = (host.room?.participants || []).filter((p) => !(p.isGm && p.gmMode === "moderating")).length;
       await assertRematchMinPlayerGate(phone.page, report, "Finished game with competing below minPlayers (class P0D)", {
         minPlayers: manifest.minPlayers,
         competingCount: competing,
       });
       const switchBtn = phone.page.locator('button:has-text("Switch to Playing")').first();
-      if ((await switchBtn.count()) > 0 && (await switchBtn.isEnabled().catch(() => false))) {
+      const switchVisible = (await switchBtn.count()) > 0 && (await switchBtn.isEnabled().catch(() => false));
+      report.check("P2", "P0D", "Role-switch recovery control shown when switching GM to Playing satisfies minPlayers (class P0D)", switchVisible, `competing=${competing} min=${manifest.minPlayers}`);
+      if (switchVisible) {
         await switchBtn.click();
         const restarted = await host.waitFor(
           (c) => c.activeGame !== null && c.activeGame.isFinished === false && c.view && c.view.phase !== "final_podium",
           5000,
         );
-        const errors = (host.errors || []).filter((e) => e && e.code === "NOT_ENOUGH_PLAYERS");
-        report.check("P2", "P0D", "Role-switch recovery starts a rematch without NOT_ENOUGH_PLAYERS (class P0D)", restarted && errors.length === 0, `restarted=${restarted} errors=${JSON.stringify(errors)}`);
+        await sleep(250);
+        const phoneText = await phone.page.evaluate(() => document.body.innerText).catch(() => "");
+        const errorShown = /NOT_ENOUGH_PLAYERS|needs at least .* competing/i.test(phoneText);
+        report.check("P2", "P0D", "Role-switch recovery starts a rematch without NOT_ENOUGH_PLAYERS (class P0D)", restarted && !errorShown, `restarted=${restarted} errorShown=${errorShown}`);
       }
     } finally {
       await phone.ctx.close().catch(() => {});

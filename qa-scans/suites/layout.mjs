@@ -134,6 +134,7 @@ export async function run() {
       await assertNoOverflow(shellPhone.page, report, `[${theme}] HomePage (60-char resume card)`);
       await assertCtaAboveFold(shellPhone.page, report, `[${theme}] HomePage`, { ctaRegex: /Join|Host a Game Night/i });
       await assertTouchTargets(shellPhone.page, report, `[${theme}] HomePage`);
+      await assertFormActionControls(shellPhone.page, report, `[${theme}] HomePage`);
 
       await shellPhone.page.goto(`${BASE_URL}/join/${roomCode}`, { waitUntil: "networkidle" });
       await shellPhone.page.waitForTimeout(450);
@@ -147,6 +148,7 @@ export async function run() {
       await setPageTheme(joinPhone.page, theme);
       await assertNoOverflow(joinPhone.page, report, `[${theme}] JoinPage onboarding (60-char room name)`);
       await assertTouchTargets(joinPhone.page, report, `[${theme}] JoinPage onboarding`);
+      await assertFormActionControls(joinPhone.page, report, `[${theme}] JoinPage onboarding`);
     }
     await joinPhone.ctx.close();
 

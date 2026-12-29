@@ -684,7 +684,8 @@ export async function assertFormActionControls(page, report, label) {
   for (const form of forms) {
     if (!form.hasTextInput) continue;
     for (const btn of form.buttons) {
-      if (btn.disabled) continue;
+      // Static wiring audit includes disabled-until-filled primary buttons: a dead
+      // type="button" without a handler stays dead once the input enables it.
       const looksPrimary =
         /primary|submit|cta/i.test(btn.className) ||
         /\b(lock in|submit|save|join|create|start|continue|send|confirm|answer)\b/i.test(btn.text);
@@ -717,18 +718,15 @@ export async function probePrimaryFormSubmit(
 ) {
   await page.evaluate(() => {
     window.__qaSubmitEvents = 0;
-    document.querySelectorAll("form").forEach((f) => {
-      if (!f.__qaSubmitListener) {
-        f.__qaSubmitListener = true;
-        f.addEventListener(
-          "submit",
-          () => {
-            window.__qaSubmitEvents = Number(window.__qaSubmitEvents || 0) + 1;
-          },
-          true,
-        );
-      }
-    });
+    if (!window.__qaSubmitHandler) {
+      window.__qaSubmitHandler = () => {
+        window.__qaSubmitEvents = Number(window.__qaSubmitEvents || 0) + 1;
+      };
+    }
+    // Re-add the same handler reference; duplicate addEventListener calls with the
+    // same function are ignored, and re-adding recovers if document.open/setContent
+    // cleared document-level listeners in a re-used browser page.
+    document.addEventListener("submit", window.__qaSubmitHandler, true);
   });
   const form = page.locator("form").filter({
     has: page.locator('input:not([type="hidden"]):not([disabled]), textarea:not([disabled])'),
@@ -816,7 +814,7 @@ export async function assertRematchMinPlayerGate(page, report, label, { minPlaye
     const find = (re) => buttons.filter((b) => re.test((b.innerText || "").replace(/\s+/g, " ").trim()));
     const body = document.body.innerText || "";
     return {
-      rematch: find(/^Rematch!?$/i).map((b) => ({ disabled: b.disabled, text: b.innerText })),
+      rematch: find(/^(Rematch|Play Again)!?$/i).map((b) => ({ disabled: b.disabled, text: b.innerText })),
       switchBtn: find(/Switch to Playing/i).map((b) => ({ disabled: b.disabled, text: b.innerText })),
       reason: /needs at least .* competing|in play right now/i.test(body),
       errorToast: /NOT_ENOUGH_PLAYERS|needs at least .* competing/i.test(body),
@@ -826,12 +824,14 @@ export async function assertRematchMinPlayerGate(page, report, label, { minPlaye
   report.check(
     "P2",
     "P0D",
-    `${label}: no enabled plain Rematch when competing=${competingCount} < minPlayers=${minPlayers}`,
+    `${label}: no enabled plain Rematch/Play Again when competing=${competingCount} < minPlayers=${minPlayers}`,
     !enabledPlainRematch,
     JSON.stringify(info),
   );
-  const recoveryOk =
-    info.switchBtn.some((b) => !b.disabled) || info.reason || info.rematch.every((b) => b.disabled);
+  const hasEnabledSwitch = info.switchBtn.some((b) => !b.disabled);
+  const hasDisabledRematchWithReason =
+    info.rematch.length > 0 && info.rematch.every((b) => b.disabled) && info.reason;
+  const recoveryOk = hasEnabledSwitch || hasDisabledRematchWithReason;
   report.check(
     "P2",
     "P0D",
@@ -841,7 +841,6 @@ export async function assertRematchMinPlayerGate(page, report, label, { minPlaye
   );
   return { applicable: true, ...info };
 }
-
 
 /**
  * P0B class: secret reveal gate must be armed — secret values absent from DOM,
@@ -875,13 +874,25 @@ export async function assertSecretGateLocked(
     },
     { revealSrc: revealRegex.source, readySrc: readyRegex.source },
   );
-  const leaked = secretMarkers.filter((s) => s && info.bodyText.includes(String(s)));
+  const markerList = secretMarkers.filter(Boolean).map(String);
+  report.check(
+    "P1",
+    "P0B",
+    `${label}: secret markers available for gate audit`,
+    markerList.length > 0,
+    `markers=${JSON.stringify(markerList)}`,
+  );
+  const leaked = markerList.filter((s) => info.bodyText.includes(s));
   report.check(
     "P1",
     "P0B",
     `${label}: secret values hidden from DOM while gate is armed`,
-    leaked.length === 0,
-    leaked.length ? `visible secret markers=${JSON.stringify(leaked)}` : "hidden",
+    markerList.length > 0 && leaked.length === 0,
+    leaked.length
+      ? `visible secret markers=${JSON.stringify(leaked)}`
+      : markerList.length === 0
+        ? "no secret markers supplied"
+        : "hidden",
   );
   report.check(
     "P1",

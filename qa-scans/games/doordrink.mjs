@@ -43,7 +43,7 @@ export default {
    * after stripping documented brand chrome.
    */
   async regressionModeCopy({ report, tracker, browser, bag }) {
-    const ALCOHOL_RE = /\b(shots?|alcohol|beer|wine|vodka|tequila|whiskey|whisky|liquor|booze|drinking|sips?|chug|drunk|tipsy)\b/i;
+    const ALCOHOL_RE = /\b(shots?|drinks?|alcohol|beer|wine|vodka|tequila|whiskey|whisky|liquor|booze|drinking|sips?|chug|drunk|tipsy)\b/i;
     const strip = (txt) =>
       String(txt || "")
         .replace(/do\s+or\s+drink(\s+standings)?/gi, "")
@@ -78,10 +78,11 @@ export default {
           { id: "qmc-dd-2", type: "table", prompt: "Take 2 shots if you check your phone first thing", shots: 2, category: "QA Copy", spice: "chaos" },
         ],
       });
-      const config = { packIds: [pack.id], roundCount: 6, turnSeconds: 30, nonAlcoholMode: true, includeTableCards: true };
+      const config = { packIds: [pack.id], roundCount: 6, turnSeconds: 30, nonAlcoholMode: true, includeTableCards: false };
       host.send({ type: "room:select_game", gameId: "doordrink", config });
       await host.waitFor((c) => c.room?.selectedGameId === "doordrink" && c.room?.selectedGameConfig?.nonAlcoholMode === true, 4000);
-      await sleep(550);
+      await hostPhone.page.waitForSelector("text=GM editable", { timeout: 5000 }).catch(() => {});
+      await sleep(300);
       const surfaces = [];
       surfaces.push({ name: "SetupPanel host phone", text: await hostPhone.page.evaluate(() => document.body.innerText) });
       host.send({ type: "room:start_game", gameId: "doordrink", config });
@@ -98,6 +99,24 @@ export default {
       surfaces.push({ name: "Active guest phone", text: await guestPhone.page.evaluate(() => document.body.innerText) });
       surfaces.push({ name: "Active moderating GM phone", text: await modPhone.page.evaluate(() => document.body.innerText) });
       surfaces.push({ name: "Active TV stage", text: await tvPage.page.evaluate(() => document.body.innerText) });
+      const spotlightId = host.view?.spotlightPlayerId;
+      const clientById = new Map([
+        [seats[0].participantId, host],
+        [seats[1].participantId, guests[0]],
+        [seats[2].participantId, guests[1]],
+        [seats[3].participantId, guests[2]],
+        [seats[4].participantId, guests[3]],
+      ]);
+      const resolver = clientById.get(spotlightId) || host;
+      resolver.action({ type: "resolve_solo", choice: "did_it" });
+      const reachedResult = await host.waitPhase("card_result", 5000);
+      if (reachedResult) {
+        await sleep(300);
+        surfaces.push({ name: "Result host phone", text: await hostPhone.page.evaluate(() => document.body.innerText) });
+        surfaces.push({ name: "Result guest phone", text: await guestPhone.page.evaluate(() => document.body.innerText) });
+        surfaces.push({ name: "Result moderating GM phone", text: await modPhone.page.evaluate(() => document.body.innerText) });
+        surfaces.push({ name: "Result TV stage", text: await tvPage.page.evaluate(() => document.body.innerText) });
+      }
       surfaces.push({ name: "WS timer metadata", text: (host.timers || []).map((t) => t.label || "").join(" · ") });
       const collectStrings = (node, out = []) => {
         if (node === null || node === undefined) return out;
