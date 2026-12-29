@@ -1988,18 +1988,20 @@ export function projectState(state: DebateState, viewer: StateViewer): DebateVie
 
   const speakerQueue = buildSpeakerQueue(state);
 
-  let hasNextSpeaker = false;
-  if (state.phase === "verdict") {
-    let nextIndex = state.speakerIndex + 1;
-    while (nextIndex < state.speakerQueue.length) {
-      const candidate = state.speakerQueue[nextIndex];
-      if (candidate && buildSpeakerInfo(state, candidate) !== null) {
-        hasNextSpeaker = true;
-        break;
-      }
-      nextIndex += 1;
+  // Projected queue omits removed entities; keep currentSpeakerIndex aligned
+  // with that filtered array instead of the raw internal queue index.
+  const projectedSpeakerIndex = (() => {
+    if (state.currentSpeakerEntityId !== null) {
+      const idx = speakerQueue.findIndex(
+        (entry) => entry.entityId === state.currentSpeakerEntityId,
+      );
+      if (idx >= 0) return idx;
     }
-  }
+    return Math.max(0, Math.min(state.speakerIndex, Math.max(0, speakerQueue.length - 1)));
+  })();
+
+  const hasNextSpeaker =
+    state.phase === "verdict" && speakerQueue.some((entry) => entry.status === "pending");
 
   const currentSpeakerEntry =
     state.currentSpeakerEntityId !== null
@@ -2143,7 +2145,7 @@ export function projectState(state: DebateState, viewer: StateViewer): DebateVie
     allStancesLocked,
     moderatorStances,
     speakerQueue,
-    currentSpeakerIndex: state.speakerIndex,
+    currentSpeakerIndex: projectedSpeakerIndex,
     currentSpeaker,
     hasNextSpeaker,
     eligibleVoterIds,

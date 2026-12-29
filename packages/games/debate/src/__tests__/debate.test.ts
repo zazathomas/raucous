@@ -1956,6 +1956,33 @@ describe("participant changes", () => {
     });
   });
 
+  it("keeps projected speakerQueue and currentSpeakerIndex aligned after a speaker leaves", () => {
+    const { ctx, state } = startSpeakingWithStances(
+      [ADA, BEN, CY, DEE],
+      [
+        [ADA, "agree"],
+        [BEN, "disagree"],
+        [CY, "agree"],
+        [DEE, "disagree"],
+      ],
+      { packIds: [SINGLE_PACK] },
+    );
+    const currentId = state.currentSpeakerEntityId ?? "";
+    expect(currentId).toBeTruthy();
+    const afterLeave = handleParticipantChange(ctx, state, {
+      type: "left",
+      participantId: currentId,
+    }).state;
+    expect(afterLeave.phase).toBe("speaking");
+    const view = viewOf(afterLeave, viewerOf(BEN));
+    expect(view.speakerQueue).toHaveLength(3);
+    expect(view.currentSpeakerIndex).toBe(0);
+    expect(view.speakerQueue[view.currentSpeakerIndex]?.entityId).toBe(
+      view.currentSpeaker?.entityId,
+    );
+    expect(view.speakerQueue[view.currentSpeakerIndex]?.status).toBe("speaking");
+  });
+
   it("adds a joining competitor into the next stance check and team balancing", () => {
     const { ctx, state } = start([ADA, BEN], {
       autoAdvanceOnAllStances: false,
