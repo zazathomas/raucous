@@ -20,7 +20,7 @@ import {
   VenetianMask,
   Vote,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -261,9 +261,45 @@ export function ModeratorView({
   view,
   timers,
   leaderboard,
-  dispatch,
+  dispatch: rawDispatch,
   serverNow,
 }: GameViewProps<ImposterView, ImposterAction>) {
+  const phaseKey = `${view.phase}:${view.roundNumber}:${view.dealVersion}`;
+  const lastPhaseKeyRef = useRef(phaseKey);
+  const phaseEnteredAtRef = useRef(0);
+  const pendingAdvanceRef = useRef<string | null>(null);
+  const advanceUnlockRef = useRef<number | null>(null);
+  if (lastPhaseKeyRef.current !== phaseKey) {
+    lastPhaseKeyRef.current = phaseKey;
+    phaseEnteredAtRef.current = Date.now();
+    pendingAdvanceRef.current = null;
+    if (advanceUnlockRef.current !== null) {
+      window.clearTimeout(advanceUnlockRef.current);
+      advanceUnlockRef.current = null;
+    }
+  }
+  useEffect(() => {
+    return () => {
+      if (advanceUnlockRef.current !== null) window.clearTimeout(advanceUnlockRef.current);
+    };
+  }, []);
+  const dispatch = (action: ImposterAction) => {
+    if (
+      action.type === "gm_next" ||
+      action.type === "gm_skip_round" ||
+      action.type === "gm_show_leaderboard"
+    ) {
+      if (Date.now() - phaseEnteredAtRef.current < 350) return;
+      if (pendingAdvanceRef.current === phaseKey) return;
+      pendingAdvanceRef.current = phaseKey;
+      if (advanceUnlockRef.current !== null) window.clearTimeout(advanceUnlockRef.current);
+      advanceUnlockRef.current = window.setTimeout(() => {
+        pendingAdvanceRef.current = null;
+        advanceUnlockRef.current = null;
+      }, 1200);
+    }
+    rawDispatch(action);
+  };
   const [secretsOpen, setSecretsOpen] = useState(false);
 
   useEffect(() => {

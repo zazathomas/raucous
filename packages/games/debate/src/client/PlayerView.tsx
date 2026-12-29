@@ -29,7 +29,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
   DebateAction,
@@ -2153,10 +2153,42 @@ export function PlayerView({
   view,
   timers,
   leaderboard,
-  dispatch,
+  dispatch: rawDispatch,
   serverNow,
   participants,
 }: GameViewProps<DebateView, DebateAction>) {
+  const phaseKey = `${view.phase}:${view.roundNumber}:${view.currentSpeakerIndex}`;
+  const lastPhaseKeyRef = useRef(phaseKey);
+  const phaseEnteredAtRef = useRef(0);
+  const pendingAdvanceRef = useRef<string | null>(null);
+  const advanceUnlockRef = useRef<number | null>(null);
+  if (lastPhaseKeyRef.current !== phaseKey) {
+    lastPhaseKeyRef.current = phaseKey;
+    phaseEnteredAtRef.current = Date.now();
+    pendingAdvanceRef.current = null;
+    if (advanceUnlockRef.current !== null) {
+      window.clearTimeout(advanceUnlockRef.current);
+      advanceUnlockRef.current = null;
+    }
+  }
+  useEffect(() => {
+    return () => {
+      if (advanceUnlockRef.current !== null) window.clearTimeout(advanceUnlockRef.current);
+    };
+  }, []);
+  const dispatch = (action: DebateAction) => {
+    if (action.type === "gm_next" || action.type === "finish_speaking") {
+      if (Date.now() - phaseEnteredAtRef.current < 350) return;
+      if (pendingAdvanceRef.current === phaseKey) return;
+      pendingAdvanceRef.current = phaseKey;
+      if (advanceUnlockRef.current !== null) window.clearTimeout(advanceUnlockRef.current);
+      advanceUnlockRef.current = window.setTimeout(() => {
+        pendingAdvanceRef.current = null;
+        advanceUnlockRef.current = null;
+      }, 1200);
+    }
+    rawDispatch(action);
+  };
   useWakeLock(view.phase === "speaking" && view.isCurrentSpeaker);
   const speakingTimer = useGameTimer(
     timers as ActiveTimerPublic[],
