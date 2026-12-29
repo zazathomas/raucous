@@ -878,28 +878,45 @@ export function ModeratorView({
                         {teamResult.submitterNickname
                           ? ` · locked by ${teamResult.submitterNickname}`
                           : ""}
-                        {teamResult.isCorrect ? (
-                          <>
-                            {` · +${teamResult.pointsAwarded} pts`}
-                            {teamResult.streakBonus > 0 ? (
-                              <span
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 2,
-                                  color: "#8A6213",
-                                  fontWeight: 700,
-                                }}
-                              >
-                                {" ("}
-                                <Flame size={13} aria-hidden="true" />
-                                {teamResult.streakBonus})
-                              </span>
-                            ) : null}
-                          </>
-                        ) : null}
                       </div>
                     </div>
+                    {teamResult.isCorrect ? (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "flex-end",
+                          flexShrink: 0,
+                          lineHeight: 1.1,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontWeight: 900,
+                            fontSize: 13.5,
+                            color: WARM.sage,
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          +{teamResult.pointsAwarded}
+                        </span>
+                        {teamResult.streakBonus > 0 ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 2,
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              color: "#8A6213",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            <Flame size={11} aria-hidden="true" />+{teamResult.streakBonus}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                     <button
                       type="button"
                       className="trivia-touch-btn"
@@ -994,28 +1011,45 @@ export function ModeratorView({
                         }}
                       >
                         {playerResult.answered ? playerResult.answerDisplay : "No answer"}
-                        {playerResult.isCorrect ? (
-                          <>
-                            {` · +${playerResult.pointsAwarded} pts`}
-                            {playerResult.streakBonus > 0 ? (
-                              <span
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 2,
-                                  color: "#8A6213",
-                                  fontWeight: 700,
-                                }}
-                              >
-                                {" ("}
-                                <Flame size={13} aria-hidden="true" />
-                                {playerResult.streakBonus})
-                              </span>
-                            ) : null}
-                          </>
-                        ) : null}
                       </div>
                     </div>
+                    {playerResult.isCorrect ? (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "flex-end",
+                          flexShrink: 0,
+                          lineHeight: 1.1,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontWeight: 900,
+                            fontSize: 13.5,
+                            color: WARM.sage,
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          +{playerResult.pointsAwarded}
+                        </span>
+                        {playerResult.streakBonus > 0 ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 2,
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              color: "#8A6213",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            <Flame size={11} aria-hidden="true" />+{playerResult.streakBonus}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                     <button
                       type="button"
                       className="trivia-touch-btn"
@@ -1065,19 +1099,19 @@ export function ModeratorView({
 
       {/* Leaderboard */}
       {view.phase === "leaderboard" ? (
-        <SectionCard style={{ display: "grid", gap: 10 }}>
+        <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, minWidth: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Trophy size={20} color={WARM.ochre} />
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700 }}>
                 {isTeams ? "Team Standings" : "Leaderboard"}
               </div>
-              <div style={{ fontSize: 12.5, color: WARM.stone }}>
+              <div style={{ fontSize: 12.5, color: WARM.stone, overflowWrap: "anywhere" }}>
                 {leaderboard?.subtitle ?? "Live standings"}
               </div>
             </div>
           </div>
-          <div style={{ display: "grid", gap: 7 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 7, minWidth: 0 }}>
             {(leaderboard?.entries ?? []).map((entry) => (
               <div
                 key={entry.id}
@@ -1087,11 +1121,15 @@ export function ModeratorView({
                   gap: 10,
                   padding: "9px 12px",
                   borderRadius: 14,
+                  minWidth: 0,
+                  maxWidth: "100%",
+                  overflow: "hidden",
+                  boxSizing: "border-box",
                   background: entry.rank === 1 ? WARM.ochreSoft : WARM.cream,
                   border: `1px solid ${entry.rank === 1 ? "#EFDCAE" : WARM.border}`,
                 }}
               >
-                <span style={{ width: 24, fontWeight: 900, color: WARM.stone }}>{entry.rank}</span>
+                <span style={{ width: 24, flexShrink: 0, fontWeight: 900, color: WARM.stone }}>{entry.rank}</span>
                 {isTeams ? (
                   <span
                     aria-hidden="true"
@@ -1112,21 +1150,22 @@ export function ModeratorView({
                 ) : entry.avatarColor && entry.avatarIcon ? (
                   <AvatarBadge colorId={entry.avatarColor} iconId={entry.avatarIcon} size={32} />
                 ) : null}
-                <span style={{ flex: 1, fontWeight: 800, fontSize: 14 }}>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontWeight: 800, fontSize: 14 }}>
                   {entry.label}
                   {isTeams && entry.memberIds ? (
                     <span style={{ color: WARM.stone, fontWeight: 600, fontSize: 12 }}>
-                      {" "}· {entry.memberIds.length} players
+                      {" "}· {entry.memberIds.length}{" "}
+                      {entry.memberIds.length === 1 ? "player" : "players"}
                     </span>
                   ) : null}
                 </span>
                 {entry.streak && entry.streak >= 2 ? (
-                  <Pill tone="ochre" style={{ padding: "2px 7px", fontSize: 11 }}>
+                  <Pill tone="ochre" style={{ padding: "2px 7px", fontSize: 11, flexShrink: 0 }}>
                     <Flame size={11} /> {entry.streak}
                   </Pill>
                 ) : null}
                 {entry.delta > 0 ? (
-                  <span style={{ fontSize: 12, fontWeight: 800, color: WARM.sage }}>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: WARM.sage, flexShrink: 0 }}>
                     +{entry.delta}
                   </span>
                 ) : null}
@@ -1136,6 +1175,7 @@ export function ModeratorView({
                     fontSize: 16,
                     fontVariantNumeric: "tabular-nums",
                     minWidth: 56,
+                    flexShrink: 0,
                     textAlign: "right",
                   }}
                 >
@@ -1149,7 +1189,7 @@ export function ModeratorView({
 
       {/* Podium */}
       {view.phase === "podium" ? (
-        <SectionCard style={{ display: "grid", gap: 12 }}>
+        <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span
               style={{
@@ -1175,7 +1215,7 @@ export function ModeratorView({
             </div>
           </div>
 
-          <div style={{ display: "grid", gap: 7 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 7, minWidth: 0 }}>
             {(leaderboard?.entries ?? []).map((entry) => (
               <div
                 key={entry.id}
@@ -1185,11 +1225,15 @@ export function ModeratorView({
                   gap: 10,
                   padding: "10px 12px",
                   borderRadius: 14,
+                  minWidth: 0,
+                  maxWidth: "100%",
+                  overflow: "hidden",
+                  boxSizing: "border-box",
                   background: entry.rank === 1 ? WARM.ochreSoft : WARM.cream,
                   border: `1px solid ${entry.rank === 1 ? "#EFDCAE" : WARM.border}`,
                 }}
               >
-                <span style={{ width: 24, fontWeight: 900, color: WARM.stone }}>{entry.rank}</span>
+                <span style={{ width: 24, flexShrink: 0, fontWeight: 900, color: WARM.stone }}>{entry.rank}</span>
                 {isTeams ? (
                   <span
                     aria-hidden="true"
@@ -1210,8 +1254,8 @@ export function ModeratorView({
                 ) : entry.avatarColor && entry.avatarIcon ? (
                   <AvatarBadge colorId={entry.avatarColor} iconId={entry.avatarIcon} size={32} />
                 ) : null}
-                <span style={{ flex: 1, fontWeight: 800, fontSize: 14 }}>{entry.label}</span>
-                <span style={{ fontWeight: 900, fontSize: 16, fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontWeight: 800, fontSize: 14 }}>{entry.label}</span>
+                <span style={{ fontWeight: 900, fontSize: 16, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
                   {entry.score} pts
                 </span>
               </div>
