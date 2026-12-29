@@ -59,10 +59,10 @@ function StageShell({
         minHeight: 0,
         overflow: "hidden",
         width: "100%",
-        padding: "clamp(8px, 1.1vw, 16px) clamp(14px, 2.2vw, 32px)",
+        padding: "clamp(6px, 0.9vw, 12px) clamp(14px, 2.2vw, 32px)",
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(6px, 0.8vw, 10px)",
+        gap: "clamp(4px, 0.6vw, 8px)",
       }}
     >
       <DoOrDrinkStyles />
@@ -180,9 +180,9 @@ function StagePrompt({
 }) {
   const fontSize =
     size === "hero"
-      ? "clamp(34px, 5.4vw, 86px)"
+      ? "clamp(30px, min(5.4vw, 7vh), 86px)"
       : size === "large"
-        ? "clamp(26px, 4.2vw, 64px)"
+        ? "clamp(22px, min(4.2vw, 5.8vh), 64px)"
         : "clamp(16px, 1.8vw, 28px)";
   return (
     <div
@@ -492,7 +492,7 @@ function StageCardActive({
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: "clamp(5px, 0.7vh, 8px)",
+          gap: "clamp(3px, 0.45vh, 6px)",
         }}
       >
         {spotlight ? (

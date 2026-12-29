@@ -610,7 +610,7 @@ function WaitingForCluePanel({
         >
           <Radio size={22} />
         </div>
-        <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 900 }}>
+        <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 900, maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word", textAlign: "center" }}>
           {view.activePsychic ? `${view.activePsychic.nickname} is the Psychic` : "Waiting for the Psychic"}
         </div>
         <div style={{ fontSize: 13, fontWeight: 600, color: PALETTE.muted }}>

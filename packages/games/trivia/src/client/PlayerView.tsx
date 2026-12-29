@@ -1403,7 +1403,13 @@ export function PlayerView({
               border: `1.5px solid ${result.isCorrect ? "#BFE1D5" : "#EDC4BB"}`,
               background: result.isCorrect ? WARM.sageSoft : WARM.dangerSoft,
               display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr)",
               gap: 6,
+              minWidth: 0,
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
             }}
           >
             <div
@@ -1415,6 +1421,8 @@ export function PlayerView({
                 fontWeight: 900,
                 fontSize: 20,
                 fontFamily: FONT_DISPLAY,
+                minWidth: 0,
+                flexWrap: "wrap",
               }}
             >
               {result.isCorrect ? <CheckCircle2 size={24} /> : <XCircle size={24} />}
@@ -1445,13 +1453,13 @@ export function PlayerView({
                 ) : null}
               </div>
             ) : (
-              <div style={{ fontSize: 13.5, color: WARM.stone, fontWeight: 600 }}>
+              <div style={{ fontSize: 13.5, color: WARM.stone, fontWeight: 600, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                 {questionForReveal
                   ? `Correct answer: ${correctAnswerLabel(questionForReveal)}`
                   : "The answer is in!"}
               </div>
             )}
-            <div style={{ fontSize: 12.5, color: WARM.stone }}>
+            <div style={{ fontSize: 12.5, color: WARM.stone, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               Total: {result.totalScore} pts · Rank #{result.rank}
             </div>
           </div>

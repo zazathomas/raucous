@@ -159,6 +159,8 @@ export interface NaWhoState {
   votes: Record<string, string>;
   reveal: NaWhoRoundResultInternal | null;
   defendActive: boolean;
+  /** True when the defend spotlight was cut short because all crowned winners left/disconnected. */
+  defendEndedByDisconnect?: boolean;
   history: NaWhoRoundResultInternal[];
   paused: boolean;
   participantScores: Record<string, number>;
@@ -616,6 +618,7 @@ function startVoting(
   state.votes = {};
   state.reveal = null;
   state.defendActive = false;
+  state.defendEndedByDisconnect = false;
   state.participantLastDeltas = {};
   state.previousRanks = computeRanks(state);
 
@@ -651,6 +654,7 @@ function closeVoting(state: NaWhoState, effects: GameEffect[]): boolean {
   effects.push({ type: "clear_timer", timerId: NAWHO_VOTING_TIMER_ID });
   effects.push({ type: "cue_sound", cue: "correct" });
 
+  state.defendEndedByDisconnect = false;
   if (state.config.defendSeconds > 0 && result.winnerIds.length > 0) {
     state.defendActive = true;
     effects.push({
@@ -680,6 +684,7 @@ function cleanupDefendForDepartedWinners(state: NaWhoState, effects: GameEffect[
   });
   if (anyWinnerStillAtTable) return;
   state.defendActive = false;
+  state.defendEndedByDisconnect = true;
   state.paused = false;
   effects.push({ type: "clear_timer", timerId: NAWHO_DEFEND_TIMER_ID });
 }
@@ -795,6 +800,7 @@ function finishGame(state: NaWhoState, effects: GameEffect[]): void {
   state.podium = podium;
   state.reveal = null;
   state.defendActive = false;
+  state.defendEndedByDisconnect = false;
   state.votes = {};
   state.currentPrompt = null;
   state.paused = false;
@@ -977,6 +983,7 @@ function handleGmSkipPrompt(
   next.votes = {};
   next.reveal = null;
   next.defendActive = false;
+  next.defendEndedByDisconnect = false;
   next.paused = false;
 
   const effects: GameEffect[] = [{ type: "cue_sound", cue: "skip" }];
@@ -1040,6 +1047,7 @@ function handleGmEndDefend(
   }
   const next = cloneState(state);
   next.defendActive = false;
+  next.defendEndedByDisconnect = false;
   next.paused = false;
   return {
     state: next,
@@ -1070,6 +1078,7 @@ export function handleTimer(state: NaWhoState, timerId: string): TransitionResul
     }
     const next = cloneState(state);
     next.defendActive = false;
+    next.defendEndedByDisconnect = false;
     next.paused = false;
     return {
       state: next,
@@ -1286,6 +1295,7 @@ function projectDefend(
     .map((tally) => tally.nickname);
   return {
     active: state.defendActive,
+    endedByDisconnect: state.defendEndedByDisconnect === true,
     winnerIds: [...state.reveal.winnerIds],
     winnerNames,
     seconds: state.config.defendSeconds,

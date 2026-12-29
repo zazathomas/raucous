@@ -2817,11 +2817,11 @@ describe("spin the wheel game picker", () => {
       await bobSocket.waitFor((m) => m.type === "room:snapshot");
       await stageSocket.waitFor((m) => m.type === "room:snapshot");
 
-      // Non-GM is rejected with FORBIDDEN.
+      // Non-GM is rejected with NOT_GM (consistent with every other GM-only room mutation).
       let mark = bobSocket.mark();
       bobSocket.send({ type: "room:spin_wheel" });
       const forbidden = await bobSocket.waitFor((m) => m.type === "error", { fromIndex: mark });
-      expect(forbidden.code).toBe("FORBIDDEN");
+      expect(forbidden.code).toBe("NOT_GM");
 
       // GM spins with duplicate + unknown game IDs filtered out.
       const bobMark = bobSocket.mark();

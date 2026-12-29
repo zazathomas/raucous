@@ -171,6 +171,10 @@ function MotionCard({
           lineHeight: compact ? 1.2 : 1.08,
           letterSpacing: "-0.015em",
           color: PALETTE.espresso,
+          maxWidth: "100%",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {topic.motion}
@@ -185,6 +189,10 @@ function MotionCard({
             border: `1px dashed ${PALETTE.borderStrong}`,
             borderRadius: 12,
             padding: "6px 12px",
+            maxWidth: "100%",
+            minWidth: 0,
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
           }}
         >
           {topic.context}
@@ -1049,7 +1057,7 @@ function JudgingPhase({
               letterSpacing: "0.08em",
             }}
           >
-            <Gavel size={13} /> VALID OR CAP?
+            <Gavel size={13} /> VALID OR NOT BUYING IT?
           </span>
           {speaker ? <StanceBadge stance={speaker.stance} /> : null}
         </div>
@@ -1394,29 +1402,36 @@ function VerdictPhase({
     );
   }
 
+  const noVotes = verdict.totalVotes < 1;
   const partialVote =
-    verdict.totalVotes < verdict.eligibleVoterCount || verdict.totalVotes < 1;
-  const unanimousDrop = !partialVote && verdict.unanimous && verdict.passed;
-  const stampColor = unanimousDrop
-    ? PALETTE.ochre
-    : verdict.passed
-      ? PALETTE.sage
-      : PALETTE.terracotta;
-  const stampBg = unanimousDrop
-    ? PALETTE.ochreSoft
-    : verdict.passed
-      ? PALETTE.sageSoft
-      : PALETTE.terracottaSoft;
-  const stampLabel = partialVote
-    ? verdict.passed
-      ? "PARTIAL VOTE · VALID"
-      : "PARTIAL VOTE · NOT BUYING IT"
+    verdict.totalVotes < verdict.eligibleVoterCount || noVotes;
+  const unanimousDrop = !noVotes && !partialVote && verdict.unanimous && verdict.passed;
+  const stampColor = noVotes
+    ? PALETTE.muted
     : unanimousDrop
-      ? "UNANIMOUS MIC-DROP!"
+      ? PALETTE.ochre
       : verdict.passed
-        ? "VALID ARGUMENT"
-        : "NOT BUYING IT";
-  const StampIcon = unanimousDrop ? Sparkles : verdict.passed ? CheckCircle2 : XCircle;
+        ? PALETTE.sage
+        : PALETTE.terracotta;
+  const stampBg = noVotes
+    ? PALETTE.cardAlt
+    : unanimousDrop
+      ? PALETTE.ochreSoft
+      : verdict.passed
+        ? PALETTE.sageSoft
+        : PALETTE.terracottaSoft;
+  const stampLabel = noVotes
+    ? "NO VOTES CAST"
+    : partialVote
+      ? verdict.passed
+        ? "PARTIAL VOTE · VALID"
+        : "PARTIAL VOTE · NOT BUYING IT"
+      : unanimousDrop
+        ? "UNANIMOUS MIC-DROP!"
+        : verdict.passed
+          ? "VALID ARGUMENT"
+          : "NOT BUYING IT";
+  const StampIcon = noVotes ? Gavel : unanimousDrop ? Sparkles : verdict.passed ? CheckCircle2 : XCircle;
   const topic = view.topic;
   const hasMoreSpeakers = view.hasNextSpeaker;
   const validWidth = verdict.totalVotes > 0 ? verdict.validPercent : 0;
@@ -1442,6 +1457,11 @@ function VerdictPhase({
               fontWeight: 900,
               letterSpacing: "0.03em",
               textAlign: "center",
+              justifyContent: "center",
+              flexWrap: "wrap",
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              overflowWrap: "anywhere",
               boxShadow: "0 4px 0 rgba(31,26,23,0.08)",
             }}
           >
@@ -1458,10 +1478,10 @@ function VerdictPhase({
             ringColor={stampColor}
           />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 17, fontWeight: 900, lineHeight: 1.15 }}>
+            <div style={{ fontSize: 17, fontWeight: 900, lineHeight: 1.15, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {verdict.label}
             </div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.muted }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.muted, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {verdict.kind === "team"
                 ? `${verdict.speakerNickname} · ${verdict.teamName ?? verdict.label}`
                 : "Solo debater"}
@@ -1481,6 +1501,10 @@ function VerdictPhase({
               fontWeight: 700,
               lineHeight: 1.3,
               textAlign: "center",
+              maxWidth: "100%",
+              minWidth: 0,
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
             }}
           >
             {topic.motion}
@@ -1885,15 +1909,17 @@ function RoundResultRow({ result }: { result: DebateVerdictPublic }) {
             padding: "3px 8px",
           }}
         >
-          {partialVote
-            ? result.passed
-              ? "PARTIAL VOTE · VALID"
-              : "PARTIAL VOTE · NOT BUYING IT"
-            : unanimousDrop
-              ? "UNANIMOUS MIC-DROP"
-              : result.passed
-                ? "VALID"
-                : "NOT BUYING IT"}
+          {result.totalVotes === 0
+            ? "NO VOTES CAST"
+            : partialVote
+              ? result.passed
+                ? "PARTIAL VOTE · VALID"
+                : "PARTIAL VOTE · NOT BUYING IT"
+              : unanimousDrop
+                ? "UNANIMOUS MIC-DROP"
+                : result.passed
+                  ? "VALID"
+                  : "NOT BUYING IT"}
         </span>
         {result.voters.map((voter) => (
           <span

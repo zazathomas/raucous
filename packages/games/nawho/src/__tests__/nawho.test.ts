@@ -966,6 +966,7 @@ describe("Na Who? auto-reveal, timers & scoring", () => {
     expect(benView.reveal?.iAmWinner).toBe(true);
     expect(benView.defend).toEqual({
       active: true,
+      endedByDisconnect: false,
       winnerIds: ["ben"],
       winnerNames: ["Ben"],
       seconds: 15,
@@ -1181,6 +1182,7 @@ describe("Na Who? auto-reveal, timers & scoring", () => {
     expect(effectsOfType(expired.effects, "cue_sound").some((e) => e.cue === "buzz")).toBe(true);
     expect(viewOf(expired.state, viewerOf(BEN)).defend).toEqual({
       active: false,
+      endedByDisconnect: false,
       winnerIds: ["ben"],
       winnerNames: ["Ben"],
       seconds: 15,
@@ -1820,6 +1822,7 @@ describe("Na Who? participant change handling", () => {
     expect(view.reveal?.tallies[0]?.voterNames).toEqual(["Ada", "Cy"]);
     expect(view.defend).toEqual({
       active: false,
+      endedByDisconnect: true,
       winnerIds: ["ben"],
       winnerNames: ["Ben"],
       seconds: 15,

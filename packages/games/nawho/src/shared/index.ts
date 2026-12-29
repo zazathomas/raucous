@@ -189,6 +189,8 @@ export interface NaWhoRevealPublic {
 
 export interface NaWhoDefendPublic {
   active: boolean;
+  /** True when the countdown ended because every crowned winner left/disconnected (not completion). */
+  endedByDisconnect: boolean;
   winnerIds: string[];
   winnerNames: string[];
   seconds: number;

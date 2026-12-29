@@ -886,6 +886,7 @@ export class RoomManager {
 
     if (changed) {
       this.persistRoomTeams(room);
+      this.syncSelectedGameConfigRoomTeams(room);
     }
     this.broadcastSnapshots(room);
   }
@@ -968,6 +969,20 @@ export class RoomManager {
         `You can claim Game Master in ${remainingSeconds}s.`,
       );
       return;
+    }
+
+    // Demote any offline former GMs so the rescued room has a single clear GM.
+    for (const participant of room.participants.values()) {
+      if (participant.id === actor.id || !participant.isGm) continue;
+      participant.isGm = false;
+      participant.gmMode = "playing";
+      this.persistParticipant(participant);
+      this.dispatchParticipantEvent(room, {
+        type: "gm_changed",
+        participantId: participant.id,
+        isGm: participant.isGm,
+        gmMode: participant.gmMode,
+      });
     }
 
     actor.isGm = true;
@@ -1062,7 +1077,9 @@ export class RoomManager {
       const remembered = room.gameConfigsByGameId.get(msg.gameId);
       if (remembered !== undefined) {
         const parsed = this.parseConfig(mod, remembered, true);
-        config = parsed.ok ? parsed.config : this.normalizeDefaultConfigWithRoomTeams(room, mod);
+        config = parsed.ok
+          ? this.normalizeConfigForRoomTeams(room, mod, parsed.config, false)
+          : this.normalizeDefaultConfigWithRoomTeams(room, mod);
       } else {
         config = this.normalizeDefaultConfigWithRoomTeams(room, mod);
       }
@@ -1072,7 +1089,7 @@ export class RoomManager {
         this.sendError(socket, "INVALID_CONFIG", parsed.error);
         return;
       }
-      config = parsed.config;
+      config = this.normalizeConfigForRoomTeams(room, mod, parsed.config, false);
     }
     room.selectedGameId = msg.gameId;
     room.selectedGameConfig = config;
@@ -1102,11 +1119,12 @@ export class RoomManager {
       this.sendError(socket, "INVALID_CONFIG", parsed.error);
       return;
     }
+    const syncedConfig = this.normalizeConfigForRoomTeams(room, mod, parsed.config, false);
     room.selectedGameId = gameId;
-    room.selectedGameConfig = parsed.config;
-    room.gameConfigsByGameId.set(gameId, parsed.config);
+    room.selectedGameConfig = syncedConfig;
+    room.gameConfigsByGameId.set(gameId, syncedConfig);
     if (room.activeGame && room.activeGame.gameId === gameId) {
-      room.activeGame.config = parsed.config;
+      room.activeGame.config = syncedConfig;
     }
     this.broadcastSnapshots(room);
   }
@@ -1381,10 +1399,7 @@ export class RoomManager {
     socket: SocketLike,
     msg: Extract<ClientMessage, { type: "room:spin_wheel" }>,
   ): void {
-    if (!actor.isGm) {
-      this.sendError(socket, "FORBIDDEN", "Only a GM can spin the wheel.");
-      return;
-    }
+    if (!this.requireGm(actor, socket)) return;
     if (room.status !== "lobby") {
       this.sendError(socket, "INVALID_STATE", "The wheel can only be spun in the lobby.");
       return;
@@ -2325,6 +2340,28 @@ export class RoomManager {
   /* ------------------------------------------------------------------ */
   /* Persistence & lookups                                              */
   /* ------------------------------------------------------------------ */
+
+  private normalizeConfigForRoomTeams(
+    room: RoomRuntime,
+    mod: AnyServerGameModule,
+    incoming: unknown,
+    mergeWithDefault = false,
+  ): unknown {
+    const withTeams = this.applyRoomTeamsToGameConfig(room, mod, incoming);
+    const parsed = this.parseConfig(mod, withTeams, mergeWithDefault);
+    return parsed.ok ? parsed.config : incoming;
+  }
+
+  private syncSelectedGameConfigRoomTeams(room: RoomRuntime): void {
+    if (!room.selectedGameId || room.selectedGameConfig === null || room.selectedGameConfig === undefined) {
+      return;
+    }
+    const mod = this.registry.get(room.selectedGameId);
+    if (!mod) return;
+    const next = this.normalizeConfigForRoomTeams(room, mod, room.selectedGameConfig, false);
+    room.selectedGameConfig = next;
+    room.gameConfigsByGameId.set(room.selectedGameId, next);
+  }
 
   private requireGm(actor: ParticipantRuntime, socket: SocketLike): boolean {
     if (!actor.isGm) {

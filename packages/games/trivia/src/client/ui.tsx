@@ -381,7 +381,12 @@ export function Pill({
         fontWeight: 700,
         letterSpacing: 0.2,
         lineHeight: 1.2,
-        whiteSpace: "nowrap",
+        whiteSpace: "normal",
+        textAlign: "center",
+        maxWidth: "100%",
+        minWidth: 0,
+        overflowWrap: "anywhere",
+        wordBreak: "break-word",
         ...style,
       }}
     >

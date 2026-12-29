@@ -275,10 +275,10 @@ function ReadyPhase({
         {actor ? (
           <>
             <AvatarBadge color={actor.avatarColor} icon={actor.avatarIcon} size={84} ringColor={teamColor} />
-            <div>
-              <div style={{ fontSize: 28, fontWeight: 900, lineHeight: 1.1 }}>{actor.nickname}</div>
+            <div style={{ minWidth: 0, maxWidth: "100%" }}>
+              <div style={{ fontSize: 28, fontWeight: 900, lineHeight: 1.1, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>{actor.nickname}</div>
               {actor.teamName ? (
-                <div style={{ fontSize: 14, fontWeight: 700, color: teamColor, marginTop: 4 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: teamColor, marginTop: 4, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                   {actor.teamName}
                 </div>
               ) : null}
@@ -904,7 +904,7 @@ function SummaryRow({
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontWeight: 800, fontSize: 15, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{record.text}</span>
-        <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: PALETTE.muted, marginTop: 2 }}>
+        <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: PALETTE.muted, marginTop: 2, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
           {record.category} · {guessed ? "Guessed" : "Skipped"}
           {record.guesserName ? ` · by ${record.guesserName}` : ""}
         </span>

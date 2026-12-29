@@ -727,12 +727,10 @@ function DefendSpotlight({
   defend,
   timer,
   paused,
-  winnersConnected,
 }: {
   defend: NaWhoDefendPublic;
   timer: GameTimerState;
   paused: boolean;
-  winnersConnected: boolean;
 }) {
   const isDefending = defend.iAmDefending;
   const names = defend.winnerNames.join(" & ") || "The crowned player";
@@ -754,9 +752,9 @@ function DefendSpotlight({
         }}
       >
         <Clock size={16} />
-        {winnersConnected
-          ? `Time's up! ${names} survived the defence.`
-          : "Spotlight ended — the crowned player left the table."}
+        {defend.endedByDisconnect
+          ? "Spotlight ended — the crowned player left the table."
+          : `Time's up! ${names} survived the defence.`}
       </div>
     );
   }
@@ -1106,9 +1104,6 @@ function RevealPhase({
           defend={view.defend}
           timer={defendTimer}
           paused={view.paused}
-          winnersConnected={view.players.some(
-            (player) => player.connected && view.defend?.winnerIds.includes(player.id),
-          )}
         />
       ) : null}
 

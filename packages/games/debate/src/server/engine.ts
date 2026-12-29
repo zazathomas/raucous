@@ -152,6 +152,9 @@ export interface DebateState {
   roundResults: DebateSpeakerResult[];
   allResults: DebateSpeakerResult[];
   paused: boolean;
+  /** Debounces rapid duplicate gm_skip_topic dispatches within the same phase. */
+  lastSkipTopicAt?: number;
+  lastSkipTopicPhase?: DebatePhase;
   entityScores: Record<string, number>;
   participantScores: Record<string, number>;
   previousRanks: Record<string, number>;
@@ -1448,6 +1451,13 @@ function handleGmSkipTopic(
   if (state.phase !== "stance" && state.phase !== "speaking") {
     return { state, error: "Topics can only be skipped before judging begins." };
   }
+  if (
+    state.lastSkipTopicAt !== undefined &&
+    state.lastSkipTopicPhase === state.phase &&
+    ctx.now - state.lastSkipTopicAt < 300
+  ) {
+    return { state };
+  }
 
   const next = cloneState(state);
   const drawn = drawTopicFrom(next, ctx);
@@ -1457,6 +1467,8 @@ function handleGmSkipTopic(
   if (next.phase === "stance") {
     next.stances = {};
   }
+  next.lastSkipTopicAt = ctx.now;
+  next.lastSkipTopicPhase = next.phase;
   return {
     state: next,
     effects: [{ type: "cue_sound", cue: "skip" }],

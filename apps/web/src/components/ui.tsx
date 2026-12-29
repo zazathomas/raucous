@@ -862,7 +862,7 @@ export function SheetModal({
         <div className="flex items-start justify-between gap-3 border-b border-line bg-card px-4 py-3.5 sm:px-5">
           <div className="min-w-0">
             <h2 className="font-display text-xl font-bold leading-tight text-ink">{title}</h2>
-            {subtitle ? <p className="mt-0.5 text-sm leading-snug text-stone">{subtitle}</p> : null}
+            {subtitle ? <p className="mt-0.5 text-sm leading-snug text-stone break-words [overflow-wrap:anywhere]">{subtitle}</p> : null}
           </div>
           <button
             type="button"

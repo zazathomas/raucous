@@ -479,7 +479,7 @@ function ModeratorWritingOverview({ view }: { view: BanterView }) {
                 {matchup.prompt.category}
               </span>
             </div>
-            <div className="banter-display" style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.3 }}>
+            <div className="banter-display" style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.3, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {matchup.prompt.prompt}
             </div>
             {matchup.authors.map((author) => (

@@ -31,7 +31,7 @@ export const BANTER_MANIFEST: GameManifest = {
   rules: [
     "Write the funniest punchline for your prompt before the timer runs out.",
     "Vote for the caption that cracked you up — you can't vote for your own.",
-    "Every vote earns +100 points, and the Grand Finale doubles everything.",
+    "Every vote earns +100 points; the Grand Finale doubles vote points (bonuses stay fixed).",
   ],
 };
 

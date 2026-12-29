@@ -460,6 +460,10 @@ export async function createApp(options: CreateAppOptions): Promise<CreateAppRes
       socket.close(4001, "TOKEN_REQUIRED");
       return;
     }
+    if (!roomManager.getRoomPreview(code)) {
+      socket.close(4004, "ROOM_NOT_FOUND");
+      return;
+    }
     const participantId = roomManager.attachParticipantSocket(code, token, roomSocket);
     if (!participantId) {
       socket.close(4001, "INVALID_TOKEN");

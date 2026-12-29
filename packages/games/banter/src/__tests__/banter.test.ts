@@ -345,7 +345,7 @@ describe("Banter Battle manifest & schemas", () => {
       rules: [
         "Write the funniest punchline for your prompt before the timer runs out.",
         "Vote for the caption that cracked you up — you can't vote for your own.",
-        "Every vote earns +100 points, and the Grand Finale doubles everything.",
+        "Every vote earns +100 points; the Grand Finale doubles vote points (bonuses stay fixed).",
       ],
     });
   });
@@ -1852,9 +1852,9 @@ describe("participant changes & edge cases", () => {
     expect(disconnected.state.paused).toBe(true);
 
     const resumed = noError(act(ctx, disconnected.state, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
-    expect(resumed.phase).toBe("writing");
-    const voting = noError(act(ctx, resumed, actorOf(MOD_GM), { type: "gm_next" }));
-    expect(voting.phase).toBe("voting");
+    // Resuming re-evaluates auto-advance: Ada + Ben already wrote, Cy is gone -> voting opens immediately.
+    expect(resumed.phase).toBe("voting");
+    const voting = resumed;
     const adaVoting = viewOf(voting, viewerOf(ADA)).voting!;
     const pick = adaVoting.captions.find((caption) => !caption.isOwn)!;
     const voted = noError(

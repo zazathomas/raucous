@@ -489,7 +489,7 @@ export function useRoomSocket(options: UseRoomSocketOptions): {
         if (event.code === 4004) {
           setStatus("error");
           setErrorCode("ROOM_NOT_FOUND");
-          setErrorMessage("This room could not be found. Check the code with your host.");
+          setErrorMessage("The host wrapped up this game night. Ask for a fresh code!");
           return;
         }
         if (event.code === 4001) {

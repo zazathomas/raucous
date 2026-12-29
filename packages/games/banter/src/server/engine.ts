@@ -1180,15 +1180,18 @@ function handleGmPauseToggle(
   next.paused = !next.paused;
   const timerId =
     state.phase === "writing" ? BANTER_WRITING_TIMER_ID : BANTER_VOTING_TIMER_ID;
-  return {
-    state: next,
-    effects: [
-      {
-        type: next.paused ? "pause_timer" : "resume_timer",
-        timerId,
-      },
-    ],
-  };
+  if (next.paused) {
+    return { state: next, effects: [{ type: "pause_timer", timerId }] };
+  }
+  // Resuming re-evaluates automatic phase completion immediately (e.g. a writer
+  // disconnected while paused and everyone remaining has already submitted).
+  const phaseBefore = next.phase;
+  const effects: GameEffect[] = [];
+  maybeAutoAdvanceForPhase(next, effects);
+  if (next.phase === phaseBefore && !next.paused) {
+    effects.unshift({ type: "resume_timer", timerId });
+  }
+  return { state: next, effects };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1480,12 +1483,16 @@ export function projectState(state: BanterState, viewer: StateViewer): BanterVie
       const eligibleIds = eligible.map((p) => p.id);
       const votedIds = Object.keys(matchup.votes).filter((id) => eligibleIds.includes(id));
       const isAuthor = myId !== null && matchup.authorIds.includes(myId);
+      const hasVotableCaption = matchup.captionSlots.some((slot) =>
+        isNonBlankCaption(matchup.captions[slot.authorId]),
+      );
       const canVote =
         isParticipant &&
         isCompeting &&
         myId !== null &&
         eligibleIds.includes(myId) &&
         matchup.votes[myId] === undefined &&
+        hasVotableCaption &&
         !state.paused;
       const myVoteCaptionId =
         myId !== null && eligibleIds.includes(myId) ? (matchup.votes[myId] ?? null) : null;

@@ -1462,7 +1462,7 @@ function TurnSummaryPhase({
     <>
       <TopProgress view={view} />
       <PlayerCard style={{ gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           {clueGiver ? (
             <AvatarBadge
               color={clueGiver.avatarColor}
@@ -1471,15 +1471,15 @@ function TurnSummaryPhase({
               ringColor={clueGiver.teamColor}
             />
           ) : null}
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 18, fontWeight: 900 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 900, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {clueGiver ? `${clueGiver.nickname}'s Turn` : "Turn Recap"}
             </div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.muted }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.muted, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {clueGiver?.teamName ?? view.currentTeamName ?? "Turn recap"}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
             <span
               className="taboo-chip taboo-tabular"
               style={{

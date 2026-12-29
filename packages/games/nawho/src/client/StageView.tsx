@@ -580,9 +580,7 @@ function StageReveal({
   const reveal = view.reveal;
   if (!reveal) return null;
   const defend = view.defend;
-  const winnersConnected = defend
-    ? view.players.some((player) => player.connected && defend.winnerIds.includes(player.id))
-    : false;
+  const defendEndedByDisconnect = defend?.endedByDisconnect === true;
 
   const urgentDefend = defend?.active && !view.paused && defendTimer.remainingMs <= 5000;
   const defendSec = Math.max(0, Math.ceil(defendTimer.remainingMs / 1000));
@@ -790,9 +788,9 @@ function StageReveal({
                 >
                   {defend.active
                     ? "DEFEND YOURSELF!"
-                    : winnersConnected
-                      ? "TIME'S UP!"
-                      : "SPOTLIGHT ENDED"}
+                    : defendEndedByDisconnect
+                      ? "SPOTLIGHT ENDED"
+                      : "TIME'S UP!"}
                 </span>
                 {defend.active ? (
                   <span
@@ -817,9 +815,9 @@ function StageReveal({
                       color: PALETTE.feltMuted,
                     }}
                   >
-                    {winnersConnected
-                      ? `${defend.winnerNames.join(" & ")} survived the roast`
-                      : "The crowned player left the table"}
+                    {defendEndedByDisconnect
+                      ? "The crowned player left the table"
+                      : `${defend.winnerNames.join(" & ")} survived the roast`}
                   </span>
                 )}
               </div>

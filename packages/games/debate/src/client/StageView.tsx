@@ -342,15 +342,17 @@ function StageResultCard({ result }: { result: DebateVerdictPublic }) {
             fontSize: "clamp(10px, 1vw, 14px)",
           }}
         >
-          {partialVote
-            ? result.passed
-              ? "PARTIAL VOTE · VALID"
-              : "PARTIAL VOTE · NOT BUYING IT"
-            : unanimousDrop
-              ? "UNANIMOUS MIC-DROP"
-              : result.passed
-                ? "VALID"
-                : "NOT BUYING IT"}
+          {result.totalVotes === 0
+            ? "NO VOTES CAST"
+            : partialVote
+              ? result.passed
+                ? "PARTIAL VOTE · VALID"
+                : "PARTIAL VOTE · NOT BUYING IT"
+              : unanimousDrop
+                ? "UNANIMOUS MIC-DROP"
+                : result.passed
+                  ? "VALID"
+                  : "NOT BUYING IT"}
         </span>
         <span
           style={{
@@ -666,7 +668,7 @@ export function StageView({
               padding: "5px 14px",
             }}
           >
-            <Gavel size={16} /> VALID OR CAP?
+            <Gavel size={16} /> VALID OR NOT BUYING IT?
           </span>
 
           {speaker ? (
@@ -849,25 +851,29 @@ export function StageView({
     if (!verdict) {
       body = null;
     } else {
+      const noVotes = verdict.totalVotes < 1;
       const partialVote =
-        verdict.totalVotes < verdict.eligibleVoterCount ||
-        verdict.totalVotes < 1;
-      const unanimousDrop = !partialVote && verdict.unanimous && verdict.passed;
-      const stampColor = unanimousDrop
-        ? PALETTE.ochre
-        : verdict.passed
-          ? PALETTE.sage
-          : PALETTE.terracotta;
-      const stampLabel = partialVote
-        ? verdict.passed
-          ? "PARTIAL VOTE · VALID"
-          : "PARTIAL VOTE · NOT BUYING IT"
+        verdict.totalVotes < verdict.eligibleVoterCount || noVotes;
+      const unanimousDrop = !noVotes && !partialVote && verdict.unanimous && verdict.passed;
+      const stampColor = noVotes
+        ? PALETTE.feltMuted
         : unanimousDrop
-          ? "UNANIMOUS MIC-DROP!"
+          ? PALETTE.ochre
           : verdict.passed
-            ? "VALID ARGUMENT"
-            : "NOT BUYING IT";
-      const StampIcon = unanimousDrop ? Sparkles : verdict.passed ? CheckCircle2 : XCircle;
+            ? PALETTE.sage
+            : PALETTE.terracotta;
+      const stampLabel = noVotes
+        ? "NO VOTES CAST"
+        : partialVote
+          ? verdict.passed
+            ? "PARTIAL VOTE · VALID"
+            : "PARTIAL VOTE · NOT BUYING IT"
+          : unanimousDrop
+            ? "UNANIMOUS MIC-DROP!"
+            : verdict.passed
+              ? "VALID ARGUMENT"
+              : "NOT BUYING IT";
+      const StampIcon = noVotes ? Gavel : unanimousDrop ? Sparkles : verdict.passed ? CheckCircle2 : XCircle;
       const validWidth = verdict.totalVotes > 0 ? verdict.validPercent : 0;
 
       body = (

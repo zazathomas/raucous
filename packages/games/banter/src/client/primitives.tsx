@@ -666,7 +666,10 @@ export function PromptBanner({
           fontWeight: 800,
           lineHeight: 1.14,
           color: textColor,
-          maxWidth: 980,
+          maxWidth: "min(980px, 100%)",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {prompt.prompt}
@@ -1281,7 +1284,7 @@ export function RoundRecapList({
                 </span>
               ) : null}
             </div>
-            <div style={{ fontSize: 12.5, fontWeight: 700, color: mutedColor, lineHeight: 1.3 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: mutedColor, lineHeight: 1.3, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {matchup.prompt.prompt}
             </div>
             {winners.length > 0 ? (

@@ -651,7 +651,7 @@ export function ModeratorView({
                 border: `1px solid ${PALETTE.cobaltBorder}`,
               }}
             >
-              <Gavel size={12} /> VALID OR CAP? — LIVE TALLY
+              <Gavel size={12} /> VALID OR NOT BUYING IT? — LIVE TALLY
             </span>
             <span className="debate-tabular" style={{ fontSize: 13, fontWeight: 900 }}>
               {Math.max(0, Math.ceil(judgingTimer.remainingMs / 1000))}s
@@ -840,24 +840,29 @@ export function ModeratorView({
     if (!verdict) {
       content = null;
     } else {
+      const noVotes = verdict.totalVotes < 1;
       const partialVote =
-        verdict.totalVotes < verdict.eligibleVoterCount || verdict.totalVotes < 1;
-      const unanimousDrop = !partialVote && verdict.unanimous && verdict.passed;
-      const stampColor = unanimousDrop
-        ? PALETTE.ochre
-        : verdict.passed
-          ? PALETTE.sage
-          : PALETTE.terracotta;
-      const stampLabel = partialVote
-        ? verdict.passed
-          ? "PARTIAL VOTE · VALID"
-          : "PARTIAL VOTE · NOT BUYING IT"
+        verdict.totalVotes < verdict.eligibleVoterCount || noVotes;
+      const unanimousDrop = !noVotes && !partialVote && verdict.unanimous && verdict.passed;
+      const stampColor = noVotes
+        ? PALETTE.muted
         : unanimousDrop
-          ? "UNANIMOUS MIC-DROP!"
+          ? PALETTE.ochre
           : verdict.passed
-            ? "VALID ARGUMENT"
-            : "NOT BUYING IT";
-      const StampIcon = unanimousDrop ? Sparkles : verdict.passed ? CheckCircle2 : XCircle;
+            ? PALETTE.sage
+            : PALETTE.terracotta;
+      const stampLabel = noVotes
+        ? "NO VOTES CAST"
+        : partialVote
+          ? verdict.passed
+            ? "PARTIAL VOTE · VALID"
+            : "PARTIAL VOTE · NOT BUYING IT"
+          : unanimousDrop
+            ? "UNANIMOUS MIC-DROP!"
+            : verdict.passed
+              ? "VALID ARGUMENT"
+              : "NOT BUYING IT";
+      const StampIcon = noVotes ? Gavel : unanimousDrop ? Sparkles : verdict.passed ? CheckCircle2 : XCircle;
       const hasMore = view.hasNextSpeaker;
       content = (
         <div
