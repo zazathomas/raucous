@@ -32,3 +32,6 @@ Thumbs.db
 coverage/
 playwright-report/
 test-results/
+
+# QA scan outputs
+qa-scans/reports/
