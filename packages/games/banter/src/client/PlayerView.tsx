@@ -299,6 +299,9 @@ function CaptionComposer({
 }) {
   const [draft, setDraft] = useState(prompt.caption);
   const lastServerRef = useRef(prompt.caption);
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submitUnlockTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (prompt.caption !== lastServerRef.current) {
@@ -307,14 +310,33 @@ function CaptionComposer({
     }
   }, [prompt.caption]);
 
+  useEffect(() => {
+    return () => {
+      if (submitUnlockTimerRef.current !== null) {
+        window.clearTimeout(submitUnlockTimerRef.current);
+      }
+    };
+  }, []);
+
   const trimmed = draft.replace(/\s+/g, " ").trim();
   const unchanged = trimmed === prompt.caption.trim();
   const overLimit = draft.length > prompt.maxLength;
-  const canSubmit = !paused && trimmed.length > 0 && !overLimit && !(prompt.submitted && unchanged);
+  const canSubmit =
+    !paused && !submitting && trimmed.length > 0 && !overLimit && !(prompt.submitted && unchanged);
   const nearLimit = draft.length >= prompt.maxLength - 10;
 
   const submit = () => {
-    if (!canSubmit) return;
+    if (!canSubmit || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    if (submitUnlockTimerRef.current !== null) {
+      window.clearTimeout(submitUnlockTimerRef.current);
+    }
+    submitUnlockTimerRef.current = window.setTimeout(() => {
+      submittingRef.current = false;
+      setSubmitting(false);
+      submitUnlockTimerRef.current = null;
+    }, 350);
     dispatch({ type: "submit_caption", text: trimmed });
   };
 

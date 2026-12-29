@@ -913,6 +913,28 @@ describe("turn lifecycle & scoring", () => {
       act(ctx, acting, actorOf(MOD_GM), { type: "gm_swap_actor", participantId: "ada" }).error,
     ).toBeTruthy();
   });
+
+  it("swaps queue positions so neither actor repeats nor gets skipped", () => {
+    const { ctx, state } = start([ADA, BEN], { mode: "solo", turnsPerPlayer: 1 });
+    const firstActorId = state.currentActorId;
+    expect(firstActorId).toBeTruthy();
+    const otherId = firstActorId === "ada" ? "ben" : "ada";
+    const otherParticipant = otherId === "ada" ? ADA : BEN;
+    const swapped = act(ctx, state, actorOf(MOD_GM), {
+      type: "gm_swap_actor",
+      participantId: otherId,
+    });
+    expect(swapped.error).toBeUndefined();
+    expect(swapped.state.currentActorId).toBe(otherId);
+    expect(swapped.state.turnQueue).toEqual([otherId, firstActorId]);
+
+    const acting = beginTurn(ctx, swapped.state, actorOf(otherParticipant)).state;
+    const summary = act(ctx, acting, actorOf(MOD_GM), { type: "gm_next" }).state;
+    expect(summary.phase).toBe("turn_summary");
+    const nextTurn = act(ctx, summary, actorOf(MOD_GM), { type: "gm_next" }).state;
+    expect(nextTurn.phase).toBe("ready");
+    expect(nextTurn.currentActorId).toBe(firstActorId);
+  });
 });
 
 /* -------------------------------------------------------------------------- */

@@ -25,7 +25,7 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type {
   TabooAction,
@@ -950,10 +950,12 @@ function ClueGiverTurn({
   view,
   timer,
   dispatch,
+  cardActionLocked,
 }: {
   view: TabooView;
   timer: { remainingMs: number; totalMs: number; paused: boolean };
   dispatch: (action: TabooAction) => void;
+  cardActionLocked: boolean;
 }) {
   const card = view.currentCard;
   const teamColor = view.currentTeamColor ?? PALETTE.terracotta;
@@ -994,7 +996,7 @@ function ClueGiverTurn({
           type="button"
           className="taboo-btn taboo-btn-ghost"
           onClick={() => dispatch({ type: "pass" })}
-          disabled={!view.canPass || view.paused}
+          disabled={!view.canPass || view.paused || cardActionLocked}
           style={{
             minHeight: 82,
             fontSize: 18,
@@ -1022,7 +1024,7 @@ function ClueGiverTurn({
           type="button"
           className="taboo-btn taboo-btn-sage"
           onClick={() => dispatch({ type: "got_it" })}
-          disabled={!view.canAwardGotIt || view.paused}
+          disabled={!view.canAwardGotIt || view.paused || cardActionLocked}
           style={{
             minHeight: 82,
             fontSize: 22,
@@ -1048,10 +1050,12 @@ function BuzzerPoliceTurn({
   view,
   timer,
   dispatch,
+  cardActionLocked,
 }: {
   view: TabooView;
   timer: { remainingMs: number; totalMs: number; paused: boolean };
   dispatch: (action: TabooAction) => void;
+  cardActionLocked: boolean;
 }) {
   const card = view.currentCard;
   const teamColor = view.currentTeamColor ?? PALETTE.terracotta;
@@ -1097,7 +1101,7 @@ function BuzzerPoliceTurn({
         type="button"
         className="taboo-btn taboo-btn-danger"
         onClick={() => dispatch({ type: "buzz_taboo" })}
-        disabled={!view.canBuzzTaboo || view.paused}
+        disabled={!view.canBuzzTaboo || view.paused || cardActionLocked}
         style={{
           width: "100%",
           minHeight: 124,
@@ -1254,10 +1258,12 @@ function ModeratorTurnCard({
   view,
   timer,
   dispatch,
+  cardActionLocked,
 }: {
   view: TabooView;
   timer: { remainingMs: number; totalMs: number; paused: boolean };
   dispatch: (action: TabooAction) => void;
+  cardActionLocked: boolean;
 }) {
   const card = view.currentCard;
   const teamColor = view.currentTeamColor ?? PALETTE.cobalt;
@@ -1285,7 +1291,7 @@ function ModeratorTurnCard({
           type="button"
           className="taboo-btn taboo-btn-sage"
           onClick={() => dispatch({ type: "got_it" })}
-          disabled={!view.canAwardGotIt || view.paused}
+          disabled={!view.canAwardGotIt || view.paused || cardActionLocked}
           style={{ minHeight: 62, fontSize: 15 }}
         >
           Got It (+1)
@@ -1294,7 +1300,7 @@ function ModeratorTurnCard({
           type="button"
           className="taboo-btn taboo-btn-danger"
           onClick={() => dispatch({ type: "buzz_taboo" })}
-          disabled={!view.canBuzzTaboo || view.paused}
+          disabled={!view.canBuzzTaboo || view.paused || cardActionLocked}
           style={{ minHeight: 62, fontSize: 15 }}
         >
           TABOO!
@@ -1303,7 +1309,7 @@ function ModeratorTurnCard({
           type="button"
           className="taboo-btn taboo-btn-ochre"
           onClick={() => dispatch({ type: "pass" })}
-          disabled={!view.canPass || view.paused}
+          disabled={!view.canPass || view.paused || cardActionLocked}
           style={{ minHeight: 62, fontSize: 15 }}
         >
           Pass
@@ -1810,6 +1816,37 @@ export function PlayerView({
   const clueGiverActive = view.phase === "turn" && view.viewerRole === "clue_giver";
   useWakeLock(clueGiverActive);
 
+  // Guard card-resolving buttons against accidental rapid double-taps so one
+  // gesture never resolves two consecutive cards.
+  const cardActionLockRef = useRef(false);
+  const [cardActionLocked, setCardActionLocked] = useState(false);
+  const cardLockTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cardLockTimerRef.current !== null) {
+        window.clearTimeout(cardLockTimerRef.current);
+      }
+    };
+  }, []);
+
+  const guardedDispatch = (action: TabooAction) => {
+    if (action.type === "got_it" || action.type === "buzz_taboo" || action.type === "pass") {
+      if (cardActionLockRef.current) return;
+      cardActionLockRef.current = true;
+      setCardActionLocked(true);
+      if (cardLockTimerRef.current !== null) {
+        window.clearTimeout(cardLockTimerRef.current);
+      }
+      cardLockTimerRef.current = window.setTimeout(() => {
+        cardActionLockRef.current = false;
+        setCardActionLocked(false);
+        cardLockTimerRef.current = null;
+      }, 300);
+    }
+    dispatch(action);
+  };
+
   let body: ReactNode;
   switch (view.phase) {
     case "intro":
@@ -1820,11 +1857,32 @@ export function PlayerView({
       break;
     case "turn":
       if (view.viewerRole === "clue_giver") {
-        body = <ClueGiverTurn view={view} timer={timer} dispatch={dispatch} />;
+        body = (
+          <ClueGiverTurn
+            view={view}
+            timer={timer}
+            dispatch={guardedDispatch}
+            cardActionLocked={cardActionLocked}
+          />
+        );
       } else if (view.viewerRole === "buzzer_police") {
-        body = <BuzzerPoliceTurn view={view} timer={timer} dispatch={dispatch} />;
+        body = (
+          <BuzzerPoliceTurn
+            view={view}
+            timer={timer}
+            dispatch={guardedDispatch}
+            cardActionLocked={cardActionLocked}
+          />
+        );
       } else if (view.viewerRole === "moderator") {
-        body = <ModeratorTurnCard view={view} timer={timer} dispatch={dispatch} />;
+        body = (
+          <ModeratorTurnCard
+            view={view}
+            timer={timer}
+            dispatch={guardedDispatch}
+            cardActionLocked={cardActionLocked}
+          />
+        );
       } else {
         body = <GuesserTurn view={view} timer={timer} />;
       }

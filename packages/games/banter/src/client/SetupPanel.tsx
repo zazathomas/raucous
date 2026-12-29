@@ -327,10 +327,13 @@ export function SetupPanel({
     totalClashes * (config.voteSeconds + 12);
   const estimatedMinutes = Math.max(1, Math.round(totalSeconds / 60));
 
+  const playerCountLabel = Math.max(1, competingCount);
   const formatHint =
-    competingCount >= 5
-      ? `With ${competingCount} players, ${banterMatchupModeLabel(config.matchupMode)} resolves to ${resolvedKind === "duel" ? "1v1 duels" : "one All-In clash"}${resolvedKind === "duel" && competingCount % 2 === 1 ? " (last clash is a 3-way so nobody sits out!)" : ""}.`
-      : `With ${Math.max(1, competingCount)} players, every standard round runs as one All-In clash.`;
+    resolvedKind === "duel"
+      ? `With ${competingCount} players, ${banterMatchupModeLabel(config.matchupMode)} resolves to 1v1 duels${competingCount % 2 === 1 ? " (last clash is a 3-way so nobody sits out!)" : ""}.`
+      : config.matchupMode === "duels" && competingCount < 4
+        ? `1v1 Duels needs at least 4 players — with ${playerCountLabel} players, every standard round runs as one All-In clash.`
+        : `With ${playerCountLabel} players, every standard round runs as one All-In clash.`;
 
   return (
     <div
@@ -374,7 +377,7 @@ export function SetupPanel({
 
       {/* Match format */}
       <Card>
-        <SectionTitle hint="All-In for 3–4 players, automated 1v1 duels for 5+ — and the Finale is always All-In.">
+        <SectionTitle hint="Auto runs All-In for 3–4 players and 1v1 duels for 5+, or force 1v1 Duels at 4+. The Finale is always All-In.">
           Clash Format
         </SectionTitle>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

@@ -676,7 +676,7 @@ function cleanupDefendForDepartedWinners(state: NaWhoState, effects: GameEffect[
   if (state.phase !== "reveal" || !state.defendActive || !state.reveal) return;
   const anyWinnerStillAtTable = state.reveal.winnerIds.some((id) => {
     const entry = findRosterEntry(state, id);
-    return entry !== undefined && entry.competing;
+    return entry !== undefined && entry.competing && entry.connected;
   });
   if (anyWinnerStillAtTable) return;
   state.defendActive = false;
@@ -1115,6 +1115,7 @@ export function handleParticipantChange(
       const effects: GameEffect[] = [];
       if (event.type === "disconnected") {
         maybeAutoCloseVoting(next, effects);
+        cleanupDefendForDepartedWinners(next, effects);
       }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }

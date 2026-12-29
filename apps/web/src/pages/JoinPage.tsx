@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Loader2, QrCode, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Lock, QrCode, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -346,6 +346,7 @@ export function JoinPage() {
   /* ------------------------------ Onboarding ------------------------------- */
   const roomName = preview?.name ?? `Game Night · ${code}`;
   const participantCount = preview?.participantCount ?? null;
+  const isClosed = preview?.status === "closed";
   const inProgress = preview?.status === "in_game";
   const activeGameName = preview?.activeGameName ?? null;
 
@@ -370,7 +371,9 @@ export function JoinPage() {
         <Card className="animate-pop space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Pill tone="terracotta">Room {code}</Pill>
-            {inProgress ? (
+            {isClosed ? (
+              <Pill tone="neutral">Closed</Pill>
+            ) : inProgress ? (
               <Pill tone="ochre">In progress{activeGameName ? ` · ${activeGameName}` : ""}</Pill>
             ) : (
               <Pill tone="sage">Lobby open</Pill>
@@ -385,9 +388,11 @@ export function JoinPage() {
           <div>
             <h1 className="font-display text-3xl font-black leading-tight text-ink">{roomName}</h1>
             <p className="mt-1 text-sm font-medium text-stone">
-              {inProgress
-                ? "Jump in — you'll join the action right away."
-                : "Pick a nickname and pull up a chair."}
+              {isClosed
+                ? "This game night has wrapped up — ask the host for a fresh room code."
+                : inProgress
+                  ? "Jump in — you'll join the action right away."
+                  : "Pick a nickname and pull up a chair."}
             </p>
           </div>
           {previewFailed ? (
@@ -398,6 +403,29 @@ export function JoinPage() {
         </Card>
 
         {/* Join form */}
+        {isClosed ? (
+          <Card className="space-y-4 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-card-alt text-stone">
+              <Lock size={22} />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-black text-ink">Room closed</h2>
+              <p className="mt-1 text-sm font-medium text-stone">
+                The host wrapped up this game night. Ask them for a new room code to jump back in.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              fullWidth
+              onClick={() => navigate("/")}
+              className="min-h-14"
+            >
+              <ArrowLeft size={18} /> Back Home
+            </Button>
+          </Card>
+        ) : (
         <Card>
           <form className="space-y-4" onSubmit={handleJoin}>
             <div className="space-y-1.5">
@@ -511,6 +539,7 @@ export function JoinPage() {
             </Button>
           </form>
         </Card>
+        )}
       </div>
 
       <ClubProfileModal

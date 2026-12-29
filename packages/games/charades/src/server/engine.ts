@@ -1025,7 +1025,14 @@ function handleGmSwapActor(
   const next = cloneState(state);
   next.currentActorId = entry.id;
   if (next.turnIndex >= 0 && next.turnIndex < next.turnQueue.length) {
-    next.turnQueue[next.turnIndex] = entry.id;
+    const targetIndex = next.turnQueue.indexOf(entry.id, next.turnIndex);
+    if (targetIndex !== -1 && targetIndex !== next.turnIndex) {
+      const outgoingId = next.turnQueue[next.turnIndex];
+      next.turnQueue[next.turnIndex] = entry.id;
+      next.turnQueue[targetIndex] = outgoingId ?? entry.id;
+    } else if (targetIndex === -1) {
+      next.turnQueue[next.turnIndex] = entry.id;
+    }
   }
   return { state: next };
 }

@@ -1341,7 +1341,7 @@ function JudgingPhase({
                       fontSize: 11,
                     }}
                   >
-                    {vote.voterNickname}: {vote.vote === "valid" ? "Valid" : "Cap"}
+                    {vote.voterNickname}: {vote.vote === "valid" ? "Valid" : "Not Buying It"}
                   </span>
                 ))}
               </div>

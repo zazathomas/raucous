@@ -580,7 +580,12 @@ function startCardRound(
       type: "schedule_timer",
       timerId: DOORDRINK_TURN_TIMER_ID,
       durationMs: state.config.turnSeconds * 1000,
-      label: card.type === "solo" ? "Do it or take the shot!" : "Lock in your answer!",
+      label:
+        card.type === "solo"
+          ? state.config.nonAlcoholMode
+            ? "Do it or take a pass penalty!"
+            : "Do it or take the shot!"
+          : "Lock in your answer!",
     });
   }
   effects.push({ type: "cue_sound", cue: "turn_start" });

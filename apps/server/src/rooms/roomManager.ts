@@ -2177,15 +2177,20 @@ export class RoomManager {
   }
 
   private buildSessionLeaderboard(room: RoomRuntime): SessionLeaderboardEntry[] {
-    return [...room.participants.values()]
-      .sort(
-        (a, b) =>
-          b.sessionPoints - a.sessionPoints ||
-          b.wins - a.wins ||
-          b.gamesPlayed - a.gamesPlayed ||
-          a.joinedAt - b.joinedAt,
-      )
-      .map((participant, index) => ({
+    const sorted = [...room.participants.values()].sort(
+      (a, b) =>
+        b.sessionPoints - a.sessionPoints ||
+        b.wins - a.wins ||
+        b.gamesPlayed - a.gamesPlayed ||
+        a.joinedAt - b.joinedAt,
+    );
+    let lastPoints: number | null = null;
+    let lastRank = 1;
+    return sorted.map((participant, index) => {
+      const rank = lastPoints !== null && participant.sessionPoints === lastPoints ? lastRank : index + 1;
+      lastPoints = participant.sessionPoints;
+      lastRank = rank;
+      return {
         participantId: participant.id,
         nickname: participant.nickname,
         avatarColor: participant.avatarColor,
@@ -2195,12 +2200,13 @@ export class RoomManager {
         gamesPlayed: participant.gamesPlayed,
         wins: participant.wins,
         lastGameDelta: participant.lastGameDelta,
-        rank: index + 1,
+        rank,
         winStreak: participant.winStreak,
         ...(participant.previousRank !== undefined
           ? { previousRank: participant.previousRank }
           : {}),
-      }));
+      };
+    });
   }
 
   private buildGameContext(room: RoomRuntime): GameContext {

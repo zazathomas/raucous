@@ -2002,9 +2002,7 @@ export function PlayerView({
   }, [view.dealVersion, view.roundNumber]);
 
   useEffect(() => {
-    if (view.phase === "roles") {
-      setCardRevealed(false);
-    }
+    setCardRevealed(false);
     if (view.phase !== "voting") {
       setSelectedTargetId(null);
     }
