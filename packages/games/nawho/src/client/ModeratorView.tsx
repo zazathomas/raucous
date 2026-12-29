@@ -1071,7 +1071,7 @@ export function ModeratorView(props: GameViewProps<NaWhoView, NaWhoAction>) {
                     <div style={{ fontSize: 10, fontWeight: 900, color: PALETTE.muted, textTransform: "uppercase", letterSpacing: "0.07em" }}>
                       {highlight.label}
                     </div>
-                    <div className="nawho-tabular tabular-nums" style={{ fontSize: 13, fontWeight: 800 }}>
+                    <div className="nawho-tabular tabular-nums" style={{ fontSize: 13, fontWeight: 800, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                       {highlight.value}
                     </div>
                   </div>

@@ -199,7 +199,7 @@ function SoloControlPanel({
           >
             HOT SEAT
           </div>
-          <div style={{ fontSize: 14, fontWeight: 800 }}>
+          <div style={{ fontSize: 14, fontWeight: 800, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
             {spotlight
               ? spotlight.nickname
               : "No competing player available — skip or wait for a join"}

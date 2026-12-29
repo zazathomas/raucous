@@ -536,6 +536,7 @@ export function VictoryCeremony({
                       "block whitespace-normal text-sm font-bold leading-snug",
                       titleColor,
                     )}
+                    style={{ overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}
                   >
                     {award.detail}
                   </span>

@@ -221,7 +221,7 @@ export function BrowseView({
                     <li key={pack.id} className="rounded-2xl border border-line bg-card p-3.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate font-display text-base font-bold leading-tight text-ink">
+                          <p className="font-display text-base font-bold leading-tight text-ink" style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
                             {pack.title}
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -287,7 +287,7 @@ export function BrowseView({
                   return (
                     <li key={pack.id} className="rounded-2xl border border-line bg-card p-3.5">
                       <div className="min-w-0">
-                        <p className="truncate font-display text-base font-bold leading-tight text-ink">
+                        <p className="font-display text-base font-bold leading-tight text-ink" style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
                           {pack.title}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">

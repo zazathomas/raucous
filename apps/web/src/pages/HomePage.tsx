@@ -292,6 +292,7 @@ export function HomePage() {
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 pb-10">
         {/* Top nav */}
         <header className="flex items-center justify-between gap-2">
+          <h1 className="sr-only">Raucous — Play Loud</h1>
           <RaucousLogo size="md" subtitle="Play Loud" />
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ThemeToggle />

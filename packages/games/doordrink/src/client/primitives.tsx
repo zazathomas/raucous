@@ -450,6 +450,10 @@ export function CardBlock({
             letterSpacing: "0.06em",
             textTransform: "uppercase",
             color: dark ? PALETTE.stageCrimson : PALETTE.crimson,
+            minWidth: 0,
+            maxWidth: "100%",
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
           }}
         >
           Hot Seat: {spotlightName}

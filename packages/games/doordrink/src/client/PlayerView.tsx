@@ -553,7 +553,7 @@ function SoloActivePhase({
                 ringColor={PALETTE.crimson}
               />
             ) : null}
-            <div style={{ minWidth: 0 }}>
+            <div style={{ flex: 1, minWidth: 0, maxWidth: "100%" }}>
               <div
                 style={{
                   fontSize: 11,
@@ -564,7 +564,7 @@ function SoloActivePhase({
               >
                 HOT SEAT
               </div>
-              <div style={{ fontSize: 15, fontWeight: 800 }}>
+              <div style={{ fontSize: 15, fontWeight: 800, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                 {spotlight
                   ? `Waiting on ${spotlight.nickname} to do the dare or take ${view.config.nonAlcoholMode ? "the penalty" : "the shot"}…`
                   : "Waiting for a player to take the hot seat…"}

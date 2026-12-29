@@ -172,10 +172,12 @@ function TopProgress({ view }: { view: WavelengthView }) {
         padding: "0 2px",
       }}
     >
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-        <Radio size={14} />
-        Round {view.roundNumber}/{view.totalRounds}
-        {view.mode === "teams" && view.activeTeamName ? ` · ${view.activeTeamName}` : ""}
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <Radio size={14} style={{ flexShrink: 0 }} />
+        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          Round {view.roundNumber}/{view.totalRounds}
+          {view.mode === "teams" && view.activeTeamName ? ` · ${view.activeTeamName}` : ""}
+        </span>
       </span>
       <RoleChip role={view.viewerRole} />
     </div>
@@ -215,9 +217,10 @@ function TeamStrip({ view }: { view: WavelengthView }) {
                 overflowWrap: "anywhere",
                 lineHeight: 1.18,
                 display: "-webkit-box",
-                WebkitLineClamp: 2,
+                WebkitLineClamp: 1,
                 WebkitBoxOrient: "vertical",
                 overflow: "hidden",
+                textOverflow: "ellipsis",
               }}
             >
               {team.name}
@@ -291,20 +294,20 @@ function ClueMarquee({ clue }: { clue: string | null }) {
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 10,
+        gap: 8,
         background: PALETTE.ochreSoft,
         border: `1.5px solid ${PALETTE.ochreBorder}`,
-        borderRadius: 16,
-        padding: "6px 10px",
+        borderRadius: 14,
+        padding: "5px 9px",
       }}
     >
-      <Megaphone size={16} color={PALETTE.rust} style={{ flexShrink: 0 }} />
+      <Megaphone size={14} color={PALETTE.rust} style={{ flexShrink: 0 }} />
       <div style={{ minWidth: 0 }}>
         <div
           style={{
-            fontSize: 10,
+            fontSize: 9,
             fontWeight: 900,
-            letterSpacing: "0.12em",
+            letterSpacing: "0.1em",
             textTransform: "uppercase",
             color: PALETTE.muted,
           }}
@@ -314,9 +317,9 @@ function ClueMarquee({ clue }: { clue: string | null }) {
         <div
           style={{
             fontFamily: FONT_DISPLAY,
-            fontSize: "clamp(15px, 4vw, 20px)",
+            fontSize: "clamp(13px, 3.6vw, 18px)",
             fontWeight: 900,
-            lineHeight: 1.1,
+            lineHeight: 1.08,
             color: PALETTE.espresso,
             wordBreak: "break-word",
             overflowWrap: "anywhere",

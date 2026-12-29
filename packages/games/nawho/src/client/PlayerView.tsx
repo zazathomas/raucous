@@ -1345,7 +1345,7 @@ function PodiumPhase({
               </span>
               <span
                 className="nawho-tabular tabular-nums"
-                style={{ fontSize: 15, fontWeight: 800, color: PALETTE.espresso }}
+                style={{ fontSize: 15, fontWeight: 800, color: PALETTE.espresso, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}
               >
                 {highlight.value}
               </span>

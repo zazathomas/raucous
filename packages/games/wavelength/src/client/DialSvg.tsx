@@ -733,7 +733,8 @@ export function DialSvg({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: 8,
+              gap: 4,
+              minWidth: 0,
             }}
           >
             {([
@@ -748,9 +749,10 @@ export function DialSvg({
                 aria-label={item.aria}
                 onClick={() => nudge(item.delta)}
                 style={{
-                  flex: "0 0 56px",
+                  flex: "0 0 44px",
+                  minWidth: 40,
                   minHeight: 44,
-                  padding: "6px 8px",
+                  padding: "6px 4px",
                   fontSize: 14,
                 }}
               >
@@ -785,9 +787,10 @@ export function DialSvg({
                 aria-label={item.aria}
                 onClick={() => nudge(item.delta)}
                 style={{
-                  flex: "0 0 56px",
+                  flex: "0 0 44px",
+                  minWidth: 40,
                   minHeight: 44,
-                  padding: "6px 8px",
+                  padding: "6px 4px",
                   fontSize: 14,
                 }}
               >

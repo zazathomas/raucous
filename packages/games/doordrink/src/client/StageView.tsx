@@ -54,14 +54,15 @@ function StageShell({
     <div
       className="doordrink-scope doordrink-felt"
       style={{
-        minHeight: "calc(100dvh - 68px)",
-        maxHeight: "calc(100dvh - 68px)",
+        height: "100%",
+        maxHeight: "100%",
+        minHeight: 0,
         overflow: "hidden",
         width: "100%",
         padding: "clamp(8px, 1.1vw, 16px) clamp(14px, 2.2vw, 32px)",
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(8px, 1.1vw, 14px)",
+        gap: "clamp(6px, 0.8vw, 10px)",
       }}
     >
       <DoOrDrinkStyles />
@@ -214,6 +215,11 @@ function StagePrompt({
               fontWeight: 900,
               letterSpacing: "0.16em",
               color: PALETTE.stageCrimson,
+              minWidth: 0,
+              maxWidth: "100%",
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
+              textAlign: "center",
             }}
           >
             HOT SEAT · {spotlightName.toUpperCase()}
@@ -237,6 +243,9 @@ function StagePrompt({
           letterSpacing: "-0.02em",
           color: PALETTE.feltText,
           maxWidth: size === "compact" ? "min(1080px, 90vw)" : "min(1220px, 94vw)",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {card.prompt}
@@ -483,7 +492,7 @@ function StageCardActive({
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: "clamp(8px, 1.2vw, 16px)",
+          gap: "clamp(5px, 0.7vh, 8px)",
         }}
       >
         {spotlight ? (
@@ -492,7 +501,11 @@ function StageCardActive({
             style={{
               display: "flex",
               alignItems: "center",
+              justifyContent: "center",
+              flexWrap: "wrap",
               gap: "clamp(10px, 1.4vw, 18px)",
+              maxWidth: "100%",
+              minWidth: 0,
             }}
           >
             <AvatarBadge
@@ -501,7 +514,7 @@ function StageCardActive({
               size={68}
               ringColor={PALETTE.stageCrimson}
             />
-            <div>
+            <div style={{ minWidth: 0, maxWidth: "100%", textAlign: "center" }}>
               <div
                 style={{
                   fontSize: "clamp(11px, 1.2vw, 17px)",
@@ -519,6 +532,10 @@ function StageCardActive({
                   fontWeight: 900,
                   lineHeight: 1.02,
                   color: PALETTE.feltText,
+                  maxWidth: "100%",
+                  minWidth: 0,
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
                 }}
               >
                 {spotlight.nickname}
