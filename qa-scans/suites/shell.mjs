@@ -138,7 +138,13 @@ export async function run() {
       previewStr.slice(0, 160),
     );
     const games = await listGames();
-    report.check("P2", "D1", "GET /api/games returns 10 manifests with >=3 rules each", games.length === 10 && games.every((g) => Array.isArray(g.rules) && g.rules.length >= 3));
+    report.check(
+      "P2",
+      "D1",
+      "GET /api/games returns registered manifests with >=3 rules each",
+      Array.isArray(games) && games.length >= 1 && games.every((g) => g && typeof g.id === "string" && Array.isArray(g.rules) && g.rules.length >= 3),
+      `count=${games.length}`,
+    );
     const packs = await listPacks();
     const builtinPack = packs.find((p) => p.isBuiltin);
     if (builtinPack) {

@@ -39,16 +39,3 @@ export async function waitUntil(pred, timeoutMs = 8000, intervalMs = 40, label =
 export const THEMES = ["riso", "clubhouse"];
 export const PHONE_VIEWPORT = { width: 390, height: 844 };
 export const TV_VIEWPORT = { width: 1280, height: 800 };
-
-export const ALL_GAME_IDS = [
-  "trivia",
-  "charades",
-  "imposter",
-  "debate",
-  "npat",
-  "taboo",
-  "nawho",
-  "banter",
-  "doordrink",
-  "wavelength",
-];

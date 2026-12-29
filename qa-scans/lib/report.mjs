@@ -111,6 +111,22 @@ export function formatMarkdownReport(runResult) {
   }
   lines.push("");
 
+  if (Array.isArray(runResult.coverage) && runResult.coverage.length > 0) {
+    lines.push("## Game Coverage Matrix");
+    lines.push("");
+    lines.push("Every game discovered live from `GET /api/games`. **Tier-1 generic** runs automatically for every registered game; deep suites require a per-game adapter in `qa-scans/games/<id>.mjs` (or legacy inline coverage for the original 10). Missing deep coverage is also a P2 `COV` finding.");
+    lines.push("");
+    lines.push("| Game | Adapter | Tier-1 generic | layout | secrets | guards | copy |");
+    lines.push("|---|---|---|---|---|---|---|");
+    for (const row of runResult.coverage) {
+      const mark = (v) => (v ? "covered" : "**MISSING**");
+      lines.push(
+        `| \`${row.id}\` | ${row.adapter ? "yes" : "**MISSING**"} | ${mark(row.generic)} | ${mark(row.suites?.layout)} | ${mark(row.suites?.secrets)} | ${mark(row.suites?.guards)} | ${mark(row.suites?.copy)} |`,
+      );
+    }
+    lines.push("");
+  }
+
   const blocking = runResult.suites.flatMap((s) =>
     s.findings.filter((f) => f.severity === "P1" || f.severity === "P2").map((f) => ({ suite: s.suite, ...f })),
   );

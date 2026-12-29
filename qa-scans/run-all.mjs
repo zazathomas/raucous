@@ -19,15 +19,17 @@ import { fileURLToPath } from "node:url";
 
 import { BASE_URL } from "./lib/config.mjs";
 import { checkHealth } from "./lib/api.mjs";
+import { discoverGames, loadAdapters, computeCoverage } from "./lib/registry.mjs";
 import { writeReports } from "./lib/report.mjs";
 
+import * as genericSuite from "./suites/generic.mjs";
 import * as layoutSuite from "./suites/layout.mjs";
 import * as secretsSuite from "./suites/secrets.mjs";
 import * as guardsSuite from "./suites/guards.mjs";
 import * as copySuite from "./suites/copy.mjs";
 import * as shellSuite from "./suites/shell.mjs";
 
-const ALL_SUITES = [secretsSuite, shellSuite, copySuite, guardsSuite, layoutSuite];
+const ALL_SUITES = [genericSuite, secretsSuite, shellSuite, copySuite, guardsSuite, layoutSuite];
 const SUITE_MAP = new Map(ALL_SUITES.map((s) => [s.META.name, s]));
 const REPORTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "reports");
 
@@ -151,6 +153,19 @@ async function main() {
     process.exit(2);
   }
   console.log(`[qa-scans] Health OK: ${JSON.stringify(health)}`);
+
+  // Discover games live from GET /api/games and build the coverage matrix for every report.
+  let coverage = null;
+  let manifests = [];
+  try {
+    manifests = await discoverGames();
+    const adapters = await loadAdapters();
+    coverage = computeCoverage(manifests, adapters);
+    console.log(`[qa-scans] Discovered ${manifests.length} games: ${manifests.map((m) => m.id).join(", ")}`);
+  } catch (err) {
+    console.error(`[qa-scans] Registry discovery failed: ${err.message}`);
+    process.exit(2);
+  }
   console.log(`[qa-scans] Running ${selected.length} suite(s): ${selected.map((s) => s.META.name).join(", ")}\n`);
 
   const runStartedAt = Date.now();
@@ -188,6 +203,7 @@ async function main() {
     durationMs: Date.now() - runStartedAt,
     exitCode,
     totals,
+    coverage,
     suites: suiteResults,
   };
 

@@ -12,6 +12,7 @@
  */
 import { sleep } from "../lib/config.mjs";
 import { FixtureTracker, listPacks, getPack } from "../lib/api.mjs";
+import { discoverGames, loadAdapters } from "../lib/registry.mjs";
 import { setupRoomTable, RoomClient } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, reportPageHygiene } from "../lib/browser.mjs";
 import { SuiteReporter } from "../lib/report.mjs";
@@ -435,6 +436,18 @@ export async function run() {
       }
     }
     await returnToLobby(host, all.filter((c) => !c.closed));
+
+    // Tier-2 adapter hooks for games not covered by the inline copy blocks.
+    const copyManifests = await discoverGames();
+    const copyAdapters = await loadAdapters();
+    for (const m of copyManifests) {
+      const adapter = copyAdapters.get(m.id);
+      if (typeof adapter?.copy === "function") {
+        await adapter.copy({
+          roomCode, seats, host, guests, stage, all, tracker, browser, report, hostPhone, guestPhone, tvPage, returnToLobby, sleep, manifest: m,
+        });
+      }
+    }
 
     reportPageHygiene(bag, report, "H1");
   } finally {

@@ -10,6 +10,7 @@
  */
 import { sleep, makeRoomCode } from "../lib/config.mjs";
 import { FixtureTracker } from "../lib/api.mjs";
+import { discoverGames, loadAdapters } from "../lib/registry.mjs";
 import { setupRoomTable, RoomClient } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, reportPageHygiene } from "../lib/browser.mjs";
 import { assertNoSecretLeak } from "../lib/auditors.mjs";
@@ -17,7 +18,7 @@ import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
   name: "secrets",
-  description: "Raw-WS per-frame & DOM secret-projection safety audit across all 10 games (Class B1)",
+  description: "Raw-WS per-frame & DOM secret-projection safety audit across registered games (inline 10 + adapter hooks) (Class B1)",
   rules: ["B1", "F1", "H1"],
 };
 
@@ -851,6 +852,19 @@ export async function run() {
       }
 
       await returnToLobby(host, all);
+    }
+
+    // Tier-2 adapter hooks for games not covered by the inline 10 blocks.
+    const secretManifests = await discoverGames();
+    const secretAdapters = await loadAdapters();
+    for (const m of secretManifests) {
+      const adapter = secretAdapters.get(m.id);
+      if (typeof adapter?.secrets === "function") {
+        await adapter.secrets({
+          roomCode, seats, host, guests: table.guests, stage, all, byId, byName, modGm, alice, bola, chidi,
+          tracker, browser, report, gmPhone, tvPage, returnToLobby, sleep, manifest: m,
+        });
+      }
     }
 
     reportPageHygiene(bag, report, "H1");

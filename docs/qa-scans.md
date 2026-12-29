@@ -1,6 +1,8 @@
 # Raucous Deterministic QA Scans (`qa-scans/`)
 
-Standalone, LLM-free Playwright + raw-WebSocket QA scan suite targeting the bug classes distilled from QA Passes 1–24 (`docs/qa-findings-passes-1-24.md`).
+Standalone, LLM-free, **registry-driven** Playwright + raw-WebSocket QA scan suite targeting the bug classes distilled from QA Passes 1–24 (`docs/qa-findings-passes-1-24.md`).
+
+Games are discovered live from the target server's `GET /api/games` — the runner never hardcodes a game count or game list. Every discovered game gets automatic Tier-1 baseline coverage; deep Tier-2 coverage is supplied by adapters in `qa-scans/games/<gameId>.mjs`, and any missing adapter/deep coverage is reported as a blocking P2 `COV` finding plus a row in the report's **Game Coverage Matrix**.
 
 ## Usage
 
@@ -24,7 +26,7 @@ BASE_URL=http://127.0.0.1:3001 QA_SUITE_TIMEOUT_MS=240000 node qa-scans/run-all.
 ```
 
 ### Environment Variables & Flags
-- `BASE_URL` — Server base URL (default: `http://127.0.0.1:3001`). Runner validates `GET /api/health` returns `{ ok: true, games: 10 }`.
+- `BASE_URL` — Server base URL (default: `http://127.0.0.1:3001`). Runner validates `GET /api/health` returns `{ ok: true }` and discovers the registered games from `GET /api/games` (no hardcoded count).
 - `HEADED=1` / `--headed` — Run Chromium headed instead of headless.
 - `QA_SUITE_TIMEOUT_MS` / `--timeout-ms <ms>` — Per-suite timeout guard (default: `240000`).
 - `--suite <name[,name...]>` — Filter suites to run.
@@ -36,15 +38,38 @@ BASE_URL=http://127.0.0.1:3001 QA_SUITE_TIMEOUT_MS=240000 node qa-scans/run-all.
 - `1` — One or more P1/P2 findings, or an unhandled suite error/timeout.
 - `2` — Invalid CLI flags or target server unreachable / unhealthy.
 
+
+## Registry-driven coverage (adding games)
+
+- **Discovery:** `qa-scans/lib/registry.mjs` calls `GET /api/games` on every run. The report starts with a **Game Coverage Matrix** showing every discovered game and whether it has an adapter plus Tier-1 `generic` coverage and deep `layout`, `secrets`, `guards`, `copy` coverage.
+- **Tier 1 — automatic for every registered game:** the `generic` suite runs with no per-game code. For each discovered game it verifies manifest validity, lobby game selection, SetupPanel load/overflow/touch targets in both themes @390×844, starting a game with the server's default `selectedGameConfig`, and live initial-phase phone + TV Stage 1280×800 layout/hygiene checks.
+- **Tier 2 — per-game adapter contract:** add `qa-scans/games/<gameId>.mjs` (default export), matching the manifest `id`:
+  ```js
+  export default {
+    id: "newgame",
+    // Optional worst-case pack items for the layout suite (object[] or (ctx) => object[]):
+    stressItems: [...],
+    // Deep live-phase layout/TV driver (called by the layout suite):
+    async layout(ctx) { /* ctx: roomCode, seats, host, guests, stage, all, byId, packs, hostPhone, guestPhone, modPhone, tvPage, auditLiveScreens, returnToLobby, sleep, report */ },
+    // Optional hooks for future games (run by the corresponding suites after inline coverage):
+    async secrets(ctx) { /* ctx: shared clients + tracker + browser + gmPhone + tvPage + report + manifest */ },
+    async guards(ctx) { /* ctx: shared clients + tracker + browser + hostPhone + report + manifest */ },
+    async copy(ctx) { /* ctx: shared clients + tracker + browser + phones/TV + report + manifest */ },
+  };
+  ```
+  Legacy adapters for the current 10 games set `inlineCoverage: ["secrets", "guards", "copy"]` because those suites currently contain inline checks for them and provide an actual `layout(ctx)` hook.
+- **Fail-loud policy:** if a new game is registered on the server with no `qa-scans/games/<id>.mjs`, or an adapter is missing coverage for `layout`/`secrets`/`guards`/`copy`, the `generic` suite records a **P2 `COV`** finding (exit code 1) and the coverage matrix marks it **MISSING** — never a silent skip. Tier-1 baseline checks still run for that game.
+
 ## Suites & Rule IDs
 
 | Suite | Rule IDs | Scope |
 |---|---|---|
-| `secrets` | `B1`, `F1`, `H1` | Per-frame raw-WS + live DOM secret-projection audit across all 10 games (Playing GM vs Regular Player vs Moderating GM vs Big Screen TV Stage). |
+| `generic` | `COV`, `D0`, `A1`, `A3`, `A4`, `F1`, `H1` | Automatic Tier-1 baseline over every game discovered from `/api/games` (SetupPanel, default start, live phone + TV layout, hygiene) plus the fail-loud adapter coverage gate. |
+| `secrets` | `B1`, `F1`, `H1` | Per-frame raw-WS + live DOM secret-projection audit across registered games (inline checks for the current 10 + `secrets(ctx)` adapter hooks). |
 | `shell` | `D1`, `D3`, `D4`, `D5`, `H1` | Non-GM WS authority matrix (12 room mutations + in-game + stage read-only + >64KB frame), REST validation & builtin pack immutability, closed-room JoinPage, expired/missing saved seats, sole-GM 30s rescue & grace reset, kick 4003 token revocation, Room-Wide Teams config sync (incl. Co-GM), legacy `gaggle:v1:*` storage migration, theme persistence, and a11y/reduced-motion basics. |
 | `copy` | `E1`, `E2`, `E3`, `E4`, `H1` | Do or Drink Zero-Alcohol copy audit (packs, WS view, timer metadata, DOM), normal mode shot wording, Banter Global edition scoping & finale fallback, Banter setup/rules copy, NPAT Classic header, Debate vocabulary & zero-vote neutral stamp, Trivia pluralization, NPAT paused review hint, Nawho aborted-defend rejoin copy, and Banter all-blank voting capability. |
 | `guards` | `C1`, `C2`, `C3`, `C4`, `D2`, `H1` | Rapid double-tap & 8–16px coordinate-drift guards (Taboo, Charades, Imposter, Debate), raw-WS duplicate debounce (`next_speaker`, `gm_skip_round`, `gm_skip_topic`, stale `expectedPhase`), socket-blip/reconnect control recovery (Trivia), pause contracts across games, turn/swap/recycle/disconnect/Clean-Sweep/bet invariants, and 2-tap destructive confirmations. |
-| `layout` | `A1`, `A2`, `A3`, `A4`, `A5`, `F1`, `H1` | Worst-case unbroken string stress test (80-char pack titles, 58-char categories, 60-char room names, 28-char team names, 24-char nicknames, 50-char tokens) across Home, Join, Lobby, Sheets, all 10 SetupPanels, and live in-game + TV Stage (`1280×800`) views in both Riso and Clubhouse themes. |
+| `layout` | `A1`, `A2`, `A3`, `A4`, `A5`, `F1`, `H1` | Worst-case unbroken string stress test (80-char pack titles, 58-char categories, 60-char room names, 28-char team names, 24-char nicknames, 50-char tokens) across Home, Join, Lobby, Sheets, ALL registered SetupPanels, and live in-game + TV Stage (`1280×800`) views in both themes via `qa-scans/games/<id>.mjs` adapters. |
 
 ## Isolation & Cleanup
 - Every suite creates unique `QASCAN*` room codes, closes rooms it creates, and deletes ONLY the fixture packs it creates via `DELETE /api/packs/:id` in `finally` blocks.

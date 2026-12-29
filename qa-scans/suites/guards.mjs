@@ -19,6 +19,7 @@
  */
 import { BASE_URL, sleep } from "../lib/config.mjs";
 import { FixtureTracker, joinRoom } from "../lib/api.mjs";
+import { discoverGames, loadAdapters } from "../lib/registry.mjs";
 import { setupRoomTable, RoomClient } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, reportPageHygiene } from "../lib/browser.mjs";
 import { assertDoubleTapAdvancesOnce, assertPauseRejects } from "../lib/auditors.mjs";
@@ -844,6 +845,19 @@ export async function run() {
       await d2Table.host.waitFor((c) => c.closed || c.room?.status === "closed", 4000);
       report.check("P2", "D2", "Close Room second tap closes the room", d2Table.host.closed || d2Table.host.room?.status === "closed");
       await d2Phone.ctx.close();
+    }
+
+    // Tier-2 adapter hooks for games not covered by the inline guard/invariant blocks.
+    const guardManifests = await discoverGames();
+    const guardAdapters = await loadAdapters();
+    for (const m of guardManifests) {
+      const adapter = guardAdapters.get(m.id);
+      if (typeof adapter?.guards === "function") {
+        await adapter.guards({
+          roomCode, seats, host, guests: [p2, p3, p4], p2, p3, p4, stage, all, byId,
+          tracker, browser, report, hostPhone, returnToLobby, sleep, manifest: m,
+        });
+      }
     }
 
     reportPageHygiene(bag, report, "H1");

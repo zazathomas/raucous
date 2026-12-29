@@ -44,9 +44,9 @@ export async function checkHealth() {
   } catch (err) {
     throw new Error(`Server unreachable at ${BASE_URL}/api/health: ${err.message}`);
   }
-  if (!r.ok || !r.json || r.json.ok !== true || r.json.games !== 10) {
+  if (!r.ok || !r.json || r.json.ok !== true || typeof r.json.games !== "number" || r.json.games < 1) {
     throw new Error(
-      `Health check failed at ${BASE_URL}/api/health — expected {ok:true,games:10}, got status=${r.status} body=${JSON.stringify(r.json)}`,
+      `Health check failed at ${BASE_URL}/api/health — expected {ok:true,games:N>=1}, got status=${r.status} body=${JSON.stringify(r.json)}`,
     );
   }
   return r.json;
