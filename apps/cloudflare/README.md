@@ -40,30 +40,22 @@ pnpm test:cf
 pnpm --filter @gaggle/cloudflare exec wrangler login
 ```
 
-### 2. Create the D1 Database & Apply Schema
+### 2. Configure GitHub Secrets & Automated Release Deploys
 
-```bash
-pnpm --filter @gaggle/cloudflare exec wrangler d1 create raucous-db
-```
+Production deploys run automatically via `.github/workflows/ci-release.yml` on every **published GitHub Release** (or manually via **Actions → CI & Docker Release → Run workflow → Deploy to Cloudflare**).
 
-Copy the `database_id` UUID printed by Wrangler into `apps/cloudflare/wrangler.jsonc` (`d1_databases[0].database_id`), then apply the schema remotely:
+Configured resources:
+- **Custom domain**: `https://raucous.app` (bound via `custom_domain: true` in `apps/cloudflare/wrangler.jsonc`)
+- **D1 database**: `raucous-db` (`269e0039-c1bd-4711-bd54-ee1e8067cc5c`)
+
+Required GitHub Actions repository secrets:
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN` *(Account API Token or User API Token starting from the **Edit Cloudflare Workers** template + **Account → D1 → Edit**, scoped to your account and the `raucous.app` zone)*
+- `GAGGLE_SECRET` *(32+ byte random signing secret for Club Profile tokens)*
+
+### 3. Manual Deploy from Local CLI (Optional)
 
 ```bash
 pnpm --filter @gaggle/cloudflare db:migrate:remote
-```
-
-### 3. Set Your Signing Secret
-
-```bash
-openssl rand -hex 32 | pnpm --filter @gaggle/cloudflare exec wrangler secret put GAGGLE_SECRET
-```
-
-### 4. Build & Deploy!
-
-```bash
 pnpm deploy:cf
 ```
-
-Wrangler uploads the static PWA assets, registers the `RoomDO` and `TvPairingDO` SQLite-backed Durable Objects, and prints your live HTTPS URL (e.g., `https://raucous.<your-subdomain>.workers.dev`).
-
-> **Custom domain**: Add a `"routes"` entry in `wrangler.jsonc` or bind a custom domain (like `raucous.app` or `raucous.gg`) directly in the Cloudflare Dashboard under **Workers & Pages → raucous → Settings → Domains & Routes**. HTTPS + Service Worker PWA install work automatically out of the box.

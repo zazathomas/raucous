@@ -8,6 +8,12 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      deploy_cloudflare:
+        description: "Deploy to Cloudflare Workers (https://raucous.app) after tests pass"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -155,11 +161,58 @@ jobs:
           echo "Docker container smoke test passed."
 
   # ---------------------------------------------------------------------------
-  # 3. Multi-Arch Publish to GHCR (main -> :main + :sha; Release -> :<tag> + :latest)
+  # 2c. Cloudflare Workers E2E (parallel with Node E2E & Docker Smoke)
+  # ---------------------------------------------------------------------------
+  cloudflare-e2e:
+    name: Cloudflare Workers E2E
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download built PWA & server
+        uses: actions/download-artifact@v4
+        with:
+          name: build-dist
+          path: apps
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium & system deps
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm exec playwright install --with-deps chromium
+          else
+            pnpm exec playwright install-deps chromium
+          fi
+
+      - name: Run Cloudflare Workers (wrangler dev + D1 + DO) E2E suite
+        run: pnpm --filter @gaggle/cloudflare test:cf
+
+  # ---------------------------------------------------------------------------
+  # 3a. Multi-Arch Publish to GHCR (main -> :main + :sha; Release -> :<tag> + :latest)
   # ---------------------------------------------------------------------------
   docker-publish:
     name: Publish Multi-Arch Image (GHCR)
-    needs: [e2e-browser, docker-smoke]
+    needs: [e2e-browser, cloudflare-e2e, docker-smoke]
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       github.event_name == 'release'
@@ -222,4 +275,86 @@ jobs:
             echo '```'
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 3b. Deploy to Cloudflare Workers (https://raucous.app) on GitHub Releases
+  # ---------------------------------------------------------------------------
+  cloudflare-deploy:
+    name: Deploy to Cloudflare Workers (raucous.app)
+    needs: [e2e-browser, cloudflare-e2e, docker-smoke]
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy_cloudflare == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://raucous.app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download built PWA assets
+        uses: actions/download-artifact@v4
+        with:
+          name: build-dist
+          path: apps
+
+      - name: Apply Cloudflare D1 migrations (remote)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter @gaggle/cloudflare exec wrangler d1 migrations apply raucous-db --remote --force
+
+      - name: Deploy Worker, Durable Objects, Static Assets & Custom Domain
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter @gaggle/cloudflare deploy
+
+      - name: Sync GAGGLE_SECRET to Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GAGGLE_SECRET: ${{ secrets.GAGGLE_SECRET }}
+        run: |
+          if [ -n "$GAGGLE_SECRET" ]; then
+            printf '%s' "$GAGGLE_SECRET" | pnpm --filter @gaggle/cloudflare exec wrangler secret put GAGGLE_SECRET
+          else
+            echo "GAGGLE_SECRET secret not set; skipping sync."
+          fi
+
+      - name: Verify live https://raucous.app deployment
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            if curl -fsS https://raucous.app/api/health 2>/dev/null | grep -q '"games":10'; then
+              echo "Live health check passed: https://raucous.app/api/health"
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS https://raucous.app/api/health | grep -q '"games":10'
+          curl -fsS https://raucous.app/ | grep -q '<title>Raucous — Play Loud</title>'
+
+      - name: Write Cloudflare deployment summary
+        run: |
+          {
+            echo "### Deployed to Cloudflare Workers"
+            echo ""
+            echo "- **Live App:** https://raucous.app"
+            echo "- **Big Screen TV:** https://raucous.app/tv"
+            echo "- **Health:** https://raucous.app/api/health"
           } >> "$GITHUB_STEP_SUMMARY"
