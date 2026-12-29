@@ -959,6 +959,9 @@ function handleFlagAnswer(
   if (state.phase !== "review") {
     return { state, error: "Challenges are only open during the review phase." };
   }
+  if (state.paused) {
+    return { state, error: "The round is paused — wait for the host to resume." };
+  }
   if (!state.config.allowGroupVeto) {
     return { state, error: "Group veto is turned off for this game." };
   }
@@ -1033,6 +1036,9 @@ function handleVoteVeto(
 ): TransitionResult<NpatState> {
   if (state.phase !== "review") {
     return { state, error: "Veto votes are only open during the review phase." };
+  }
+  if (state.paused) {
+    return { state, error: "The round is paused — wait for the host to resume." };
   }
   if (!state.config.allowGroupVeto) {
     return { state, error: "Group veto is turned off for this game." };
@@ -1582,7 +1588,11 @@ export function projectState(state: NpatState, viewer: StateViewer): NpatView {
   const canWrite =
     state.phase === "writing" && isCompeting && myConnected && !myLockedIn && !state.paused;
   const canFlag =
-    state.phase === "review" && state.config.allowGroupVeto && isCompeting && myConnected;
+    state.phase === "review" &&
+    state.config.allowGroupVeto &&
+    isCompeting &&
+    myConnected &&
+    !state.paused;
 
   return {
     phase: state.phase,

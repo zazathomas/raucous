@@ -484,6 +484,10 @@ export function ModeratorView({
                 border: `1px solid ${view.isModerating && answerKey ? "#BFE1D5" : WARM.border}`,
                 background: view.isModerating && answerKey ? WARM.sageSoft : WARM.cream,
                 display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr)",
+                minWidth: 0,
+                overflow: "hidden",
+                boxSizing: "border-box",
                 gap: 5,
               }}
             >
@@ -504,9 +508,9 @@ export function ModeratorView({
               </div>
               {view.isModerating && answerKey ? (
                 <>
-                  <div style={{ fontWeight: 900, fontSize: 16, color: WARM.sage }}>{answerKey}</div>
+                  <div style={{ fontWeight: 900, fontSize: 16, color: WARM.sage, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{answerKey}</div>
                   {question.explanation ? (
-                    <div style={{ fontSize: 13, color: WARM.espresso, lineHeight: 1.45 }}>
+                    <div style={{ fontSize: 13, color: WARM.espresso, lineHeight: 1.45, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                       {question.explanation}
                     </div>
                   ) : null}
@@ -732,7 +736,7 @@ export function ModeratorView({
       {/* Reveal */}
       {view.phase === "reveal" && question ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 12, minWidth: 0 }}>
-          <SectionCard style={{ display: "grid", gap: 12, alignContent: "start", minWidth: 0, overflow: "hidden" }}>
+          <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, alignContent: "start", minWidth: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <Pill tone="sage">
                 <Sparkles size={12} /> Reveal
@@ -744,7 +748,7 @@ export function ModeratorView({
                 <Pill tone="neutral">{question.category}</Pill>
               ) : null}
             </div>
-            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700, lineHeight: 1.3 }}>
+            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700, lineHeight: 1.3, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {question.prompt}
             </div>
             {answerKey ? (
@@ -757,13 +761,16 @@ export function ModeratorView({
                   color: WARM.sage,
                   fontWeight: 900,
                   fontSize: 15.5,
+                  minWidth: 0,
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
                 }}
               >
                 Correct: {answerKey}
               </div>
             ) : null}
             {question.explanation ? (
-              <div style={{ fontSize: 13.5, color: WARM.stone, lineHeight: 1.5 }}>
+              <div style={{ fontSize: 13.5, color: WARM.stone, lineHeight: 1.5, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                 {question.explanation}
               </div>
             ) : null}
@@ -784,8 +791,8 @@ export function ModeratorView({
                           color: row.correct ? WARM.sage : WARM.stone,
                         }}
                       >
-                        <span>{row.label}</span>
-                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{row.count}</span>
+                        <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{row.label}</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{row.count}</span>
                       </div>
                       <div style={{ height: 9, borderRadius: 999, background: WARM.border, overflow: "hidden" }}>
                         <div

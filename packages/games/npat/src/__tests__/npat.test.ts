@@ -864,6 +864,47 @@ describe("Phase flow, timers and GM controls", () => {
     expect(reviewed.paused).toBe(false);
   });
 
+  it("honours host pause during review: Cap! challenges and veto votes stay frozen", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, CY], { packId: CLASSIC_PACK });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+    let current = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da` });
+    current = writeAnswers(ctx, current, BEN, { [nameCat]: `${letter}mara` });
+    current = writeAnswers(ctx, current, CY, { [nameCat]: `${letter}mba` });
+    const review = advance(ctx, current);
+    expect(review.phase).toBe("review");
+
+    const paused = noError(act(ctx, review, actorOf(MOD_GM), { type: "pause_timer" }));
+    expect(paused.paused).toBe(true);
+    expect(viewOf(paused, viewerOf(ADA)).canFlag).toBe(false);
+    expect(viewOf(paused, viewerOf(ADA)).canVoteVeto).toBe(false);
+    expect(
+      act(ctx, paused, actorOf(ADA), {
+        type: "flag_answer",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+      }).error,
+    ).toBeTruthy();
+
+    const resumed = noError(act(ctx, paused, actorOf(MOD_GM), { type: "resume_timer" }));
+    const flagged = noError(
+      act(ctx, resumed, actorOf(ADA), {
+        type: "flag_answer",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+      }),
+    );
+    const pausedAgain = noError(act(ctx, flagged, actorOf(MOD_GM), { type: "pause_timer" }));
+    expect(
+      act(ctx, pausedAgain, actorOf(CY), {
+        type: "vote_veto",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+        vote: "strike",
+      }).error,
+    ).toBeTruthy();
+  });
+
   it("rejects wrong-phase and non-GM timer/advance actions", () => {
     const { ctx, state } = start([ADA, BEN]);
     for (const action of [

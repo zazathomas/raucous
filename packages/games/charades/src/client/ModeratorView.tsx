@@ -520,7 +520,7 @@ export function ModeratorView({
                     key={p.id}
                     type="button"
                     className="charades-btn"
-                    onClick={() => dispatch({ type: "gm_swap_actor", participantId: p.id })}
+                    onClick={() => guardedDispatch({ type: "gm_swap_actor", participantId: p.id })}
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
