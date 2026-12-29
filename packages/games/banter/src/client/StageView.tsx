@@ -59,10 +59,11 @@ function StageShell({
       style={{
         minHeight: "calc(100dvh - 68px)",
         width: "100%",
-        padding: "clamp(10px, 1.4vw, 22px) clamp(14px, 2.2vw, 32px)",
+        boxSizing: "border-box",
+        padding: "clamp(8px, 1vw, 16px) clamp(14px, 2.2vw, 32px)",
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(8px, 1.1vw, 14px)",
+        gap: "clamp(6px, 0.8vw, 10px)",
       }}
     >
       <BanterStyles />
@@ -549,9 +550,9 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
           display: "grid",
           flex: 1,
           minHeight: 0,
-          gridTemplateColumns: `repeat(auto-fit, minmax(${voting.captions.length > 2 ? "250px" : "320px"}, 1fr))`,
+          gridTemplateColumns: `repeat(${Math.min(Math.max(1, voting.captions.length), 5)}, minmax(0, 1fr))`,
           gap: "clamp(10px, 1.4vw, 18px)",
-          overflowY: voting.captions.length > 4 ? "auto" : "hidden",
+          overflowY: voting.captions.length > 5 ? "auto" : "hidden",
           alignContent: "start",
         }}
       >

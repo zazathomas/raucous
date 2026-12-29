@@ -112,6 +112,8 @@ export interface ImposterState {
   currentSpeakerIndex: number;
   /** Debounces rapid duplicate next_speaker dispatches (e.g. a double-tap on Next Speaker). */
   lastSpeakerAdvanceAt?: number;
+  /** Debounces rapid duplicate gm_skip_round (Re-deal) dispatches. */
+  lastSkipRoundAt?: number;
   readyParticipantIds: string[];
   votes: Record<string, string>;
   roundOutcome: ImposterRoundOutcome | null;
@@ -1068,9 +1070,13 @@ function handleGmSkipRound(
   ) {
     return { state, error: "There is no active round to skip right now." };
   }
+  if (state.lastSkipRoundAt !== undefined && ctx.now - state.lastSkipRoundAt < 300) {
+    return { state };
+  }
 
   const next = cloneState(state);
   dealRound(next, ctx, false);
+  next.lastSkipRoundAt = ctx.now;
   return {
     state: next,
     effects: [

@@ -562,6 +562,34 @@ describe("Banter built-in prompt packs", () => {
     }
   });
 
+  it("completes missing standard/final prompts from the same edition instead of injecting Naija packs", () => {
+    const globalStandardOnly = start(
+      [ADA, BEN, CY],
+      { packIds: ["builtin-banter-global"], roundCount: 2 },
+    );
+    expect(globalStandardOnly.state.packTitles).toEqual([
+      "Global Party Captions",
+      "Global Grand Finale",
+    ]);
+    const finalDecks = globalStandardOnly.state.decks.filter((deck) => deck.roundType === "final");
+    expect(finalDecks.length).toBeGreaterThan(0);
+    expect(finalDecks.every((deck) => deck.packId === "builtin-banter-global-final")).toBe(true);
+
+    const globalFinalOnly = start(
+      [ADA, BEN, CY],
+      { packIds: ["builtin-banter-global-final"], roundCount: 2 },
+    );
+    expect(globalFinalOnly.state.packTitles).toEqual([
+      "Global Grand Finale",
+      "Global Party Captions",
+    ]);
+    const standardDecks = globalFinalOnly.state.decks.filter(
+      (deck) => deck.roundType === "standard",
+    );
+    expect(standardDecks.length).toBeGreaterThan(0);
+    expect(standardDecks.every((deck) => deck.packId === "builtin-banter-global")).toBe(true);
+  });
+
   it("ships Naija Banter and Global Banter editions", () => {
     const naija = BANTER_BUILTIN_PACKS.filter((pack) => pack.category === "Naija Banter");
     const global = BANTER_BUILTIN_PACKS.filter((pack) => pack.category === "Global Banter");

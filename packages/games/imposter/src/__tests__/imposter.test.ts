@@ -579,7 +579,13 @@ describe("Initial deal & deck loading", () => {
     const firstId = state.currentWord?.id;
     const afterSkip1 = noError(act(ctx, state, actorOf(MOD_GM), { type: "gm_skip_round" }));
     expect(afterSkip1.currentWord?.id).not.toBe(firstId);
-    const afterSkip2 = noError(act(ctx, afterSkip1, actorOf(MOD_GM), { type: "gm_skip_round" }));
+    // Rapid duplicate re-deal inside the debounce window is ignored.
+    const duplicateSkip = act(ctx, afterSkip1, actorOf(MOD_GM), { type: "gm_skip_round" });
+    expect(duplicateSkip.error).toBeUndefined();
+    expect(duplicateSkip.state.dealVersion).toBe(afterSkip1.dealVersion);
+    const afterSkip2 = noError(
+      act({ ...ctx, now: ctx.now + 400 }, afterSkip1, actorOf(MOD_GM), { type: "gm_skip_round" }),
+    );
     expect(afterSkip2.currentWord).not.toBeNull();
     expect(afterSkip2.currentWord?.id).not.toBe(afterSkip1.currentWord?.id);
     expect(["two-words-01", "two-words-02"]).toContain(afterSkip2.currentWord?.id);
@@ -1641,7 +1647,12 @@ describe("Timers, pause & skip round", () => {
     expect(skipped.dealVersion).toBe(2);
     expect(viewOf(skipped, viewerOf(ADA)).dealVersion).toBe(2);
 
-    const skippedAgain = noError(act(ctx, skipped, actorOf(MOD_GM), { type: "gm_skip_round" }));
+    const duplicate = act(ctx, skipped, actorOf(MOD_GM), { type: "gm_skip_round" });
+    expect(duplicate.error).toBeUndefined();
+    expect(duplicate.state.dealVersion).toBe(2);
+    const skippedAgain = noError(
+      act({ ...ctx, now: ctx.now + 400 }, skipped, actorOf(MOD_GM), { type: "gm_skip_round" }),
+    );
     expect(skippedAgain.dealVersion).toBe(3);
 
     // Advancing to the next round also bumps dealVersion.

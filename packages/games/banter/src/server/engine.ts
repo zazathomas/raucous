@@ -282,6 +282,7 @@ function cloneState(state: BanterState): BanterState {
 interface LoadedPackPrompts {
   packId: string;
   title: string;
+  category: string;
   prompts: BanterPromptInternal[];
 }
 
@@ -318,7 +319,7 @@ function loadDecks(
       });
     }
     if (prompts.length === 0) return false;
-    loaded.push({ packId: pack.id, title: pack.title, prompts });
+    loaded.push({ packId: pack.id, title: pack.title, category: pack.category ?? "", prompts });
     if (!titles.includes(pack.title)) titles.push(pack.title);
     return true;
   };
@@ -347,27 +348,28 @@ function loadDecks(
   const hasRoundType = (roundType: BanterRoundType): boolean =>
     loaded.some((pack) => pack.prompts.some((prompt) => prompt.roundType === roundType));
 
-  // Every game needs both standard prompts and at least one finale prompt.
+  // Every game needs both standard prompts and at least one finale prompt. If the
+  // host deselected a pack that supplied one round type, complete it from the
+  // same edition/category first (e.g. Global Party Captions <-> Global Grand
+  // Finale), never silently injecting another edition's prompts.
   if (!hasRoundType("standard") || !hasRoundType("final")) {
-    for (const builtin of BANTER_BUILTIN_PACKS) {
-      if (loaded.some((pack) => pack.packId === builtin.id)) continue;
-      const needed = builtin.items.some((item) => !hasRoundType(item.roundType));
-      if (needed) addPack(builtin);
-    }
-  }
-  if (!hasRoundType("standard")) {
-    for (const builtin of BANTER_BUILTIN_PACKS) {
-      if (builtin.items.some((item) => item.roundType === "standard")) {
-        addPack(builtin);
-        if (hasRoundType("standard")) break;
+    const loadedIds = () => new Set(loaded.map((pack) => pack.packId));
+    const loadedCategories = () => new Set(loaded.map((pack) => pack.category).filter(Boolean));
+    for (const neededType of ["standard", "final"] as const) {
+      if (hasRoundType(neededType)) continue;
+      const taken = loadedIds();
+      const categories = loadedCategories();
+      const candidates = [...BANTER_BUILTIN_PACKS].filter(
+        (pack) =>
+          !taken.has(pack.id) &&
+          pack.items.some((item) => item.roundType === neededType),
+      );
+      const sameCategory = candidates.filter((pack) => categories.has(pack.category));
+      const rest = candidates.filter((pack) => !sameCategory.includes(pack));
+      for (const candidate of [...sameCategory, ...rest]) {
+        if (addPack(candidate)) break;
       }
     }
-  }
-  if (!hasRoundType("final")) {
-    const finalPack = BANTER_BUILTIN_PACKS.find((pack) =>
-      pack.items.some((item) => item.roundType === "final"),
-    );
-    if (finalPack) addPack(finalPack);
   }
 
   const decks: BanterDeckState[] = [];
@@ -389,23 +391,12 @@ function loadDecks(
 }
 
 function fallbackPrompt(roundType: BanterRoundType): BanterPromptInternal {
-  for (const pack of BANTER_BUILTIN_PACKS) {
-    for (const item of pack.items) {
-      if (item.roundType === roundType) {
-        return {
-          id: item.id,
-          prompt: item.prompt,
-          category: item.category,
-          roundType: item.roundType,
-          packId: pack.id,
-          packTitle: pack.title,
-        };
-      }
-    }
-  }
   return {
     id: "banter-fallback",
-    prompt: "Naija parties are never complete without ______.",
+    prompt:
+      roundType === "final"
+        ? "For the grand finale: the one thing everyone will remember from tonight is ______."
+        : "The most chaotic thing that always happens at a party is ______.",
     category: "Banter",
     roundType,
     packId: "banter-fallback",
