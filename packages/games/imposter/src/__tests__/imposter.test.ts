@@ -681,6 +681,44 @@ describe("Round lifecycle", () => {
     expect(act(ctx, state, actorOf(MOD_GM), { type: "next_speaker" }).error).toBeTruthy();
   });
 
+  it("keeps clue-circle spotlight aligned when earlier or final speakers are removed", () => {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, DEE],
+      { packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    const clue = enterClueCircle(ctx, state);
+    const stepped = noError(act(ctx, clue, actorOf(MOD_GM), { type: "next_speaker" }));
+    expect(stepped.currentSpeakerIndex).toBe(1);
+    const currentId = stepped.speakerOrder[1] ?? "";
+    const earlierId = stepped.speakerOrder[0] ?? "";
+
+    const afterEarlier = handleParticipantChange(stepped, {
+      type: "left",
+      participantId: earlierId,
+    }).state;
+    expect(afterEarlier.currentSpeakerIndex).toBe(0);
+    expect(afterEarlier.speakerOrder[afterEarlier.currentSpeakerIndex]).toBe(currentId);
+
+    let lastState = afterEarlier;
+    let stepNow = ctx.now + 500;
+    while (lastState.currentSpeakerIndex < lastState.speakerOrder.length - 1) {
+      lastState = noError(
+        act({ ...ctx, now: stepNow }, lastState, actorOf(MOD_GM), {
+          type: "next_speaker",
+        }),
+      );
+      stepNow += 500;
+    }
+    const lastSpeakerId = lastState.speakerOrder[lastState.currentSpeakerIndex] ?? "";
+    const afterLast = handleParticipantChange(lastState, {
+      type: "left",
+      participantId: lastSpeakerId,
+    });
+    expect(afterLast.state.phase).toBe("voting");
+    expect(afterLast.effects?.some((effect) => effect.type === "schedule_timer")).toBe(true);
+  });
+
   it("moves clue_circle -> voting with a voting timer and buzz cue", () => {
     const { ctx, state } = start([ADA, BEN, CY], { voteDurationSec: 60 });
     const clue = enterClueCircle(ctx, state);

@@ -1168,10 +1168,37 @@ function reconcileRoundImposters(state: ImposterState): void {
   state.dealVersion += 1;
 }
 
-function removeParticipantFromRound(state: ImposterState, participantId: string): void {
+function removeParticipantFromRound(
+  state: ImposterState,
+  participantId: string,
+  effects?: GameEffect[],
+): void {
+  const removedIndex = state.speakerOrder.indexOf(participantId);
   state.speakerOrder = state.speakerOrder.filter((id) => id !== participantId);
   state.readyParticipantIds = state.readyParticipantIds.filter((id) => id !== participantId);
   delete state.votes[participantId];
+
+  if (removedIndex >= 0) {
+    if (removedIndex < state.currentSpeakerIndex) {
+      state.currentSpeakerIndex -= 1;
+    } else if (
+      removedIndex === state.currentSpeakerIndex &&
+      (state.speakerOrder.length === 0 || state.currentSpeakerIndex >= state.speakerOrder.length) &&
+      state.phase === "clue_circle"
+    ) {
+      // The final speaker left: move straight to voting instead of putting a previous speaker back up.
+      reconcileRoundImposters(state);
+      if (effects) {
+        enterVoting(state, effects);
+      } else {
+        state.phase = "voting";
+        state.paused = false;
+        state.currentSpeakerIndex = 0;
+      }
+      return;
+    }
+  }
+
   clampSpeakerIndex(state);
   reconcileRoundImposters(state);
 }
@@ -1205,10 +1232,11 @@ export function handleParticipantChange(
       const wasCompeting = existing?.competing ?? false;
       upsertRosterEntry(next, event.participant);
       const updated = findRosterEntry(next, event.participant.id);
+      const effects: GameEffect[] = [];
       if (wasCompeting && updated && !updated.competing) {
-        removeParticipantFromRound(next, updated.id);
+        removeParticipantFromRound(next, updated.id, effects);
       }
-      return { state: next };
+      return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
     case "reconnected": {
@@ -1245,11 +1273,11 @@ export function handleParticipantChange(
         gmMode: event.gmMode,
       });
 
+      const effects: GameEffect[] = [];
       if (!entry.competing) {
-        removeParticipantFromRound(next, entry.id);
+        removeParticipantFromRound(next, entry.id, effects);
       }
 
-      const effects: GameEffect[] = [];
       maybeAutoAdvanceRoles(next, effects);
       maybeAutoResolveVoting(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
@@ -1261,9 +1289,9 @@ export function handleParticipantChange(
       }
       const next = cloneState(state);
       next.roster = next.roster.filter((p) => p.id !== event.participantId);
-      removeParticipantFromRound(next, event.participantId);
-
       const effects: GameEffect[] = [];
+      removeParticipantFromRound(next, event.participantId, effects);
+
       maybeAutoAdvanceRoles(next, effects);
       maybeAutoResolveVoting(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
