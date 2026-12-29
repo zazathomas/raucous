@@ -679,6 +679,9 @@ export function StageView({
                         fontWeight: 900,
                         color: PALETTE.feltText,
                         lineHeight: 1.15,
+                        minWidth: 0,
+                        overflowWrap: "anywhere",
+                        wordBreak: "break-word",
                       }}
                     >
                       {record.word}
@@ -689,6 +692,9 @@ export function StageView({
                         fontWeight: 700,
                         color: PALETTE.feltMuted,
                         marginTop: 3,
+                        minWidth: 0,
+                        overflowWrap: "anywhere",
+                        wordBreak: "break-word",
                       }}
                     >
                       {record.category} ·{" "}

@@ -1875,9 +1875,13 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
     myTeamBet = state.bets[myTeamId] ?? null;
   }
 
+  const opposingTeamsForViewer =
+    isParticipant && myTeamId !== null && myTeamId !== state.activeTeamId
+      ? opposingTeamsWithMembers(state).filter((team) => team.id !== myTeamId)
+      : opposingTeamsWithMembers(state);
   const opposingBetStatus: WavelengthOpposingBetStatus[] =
     state.phase === "bet"
-      ? opposingTeamsWithMembers(state).map((team) => ({
+      ? opposingTeamsForViewer.map((team) => ({
           teamId: team.id,
           teamName: team.name,
           teamColor: team.hex,

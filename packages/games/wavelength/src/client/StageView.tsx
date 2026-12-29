@@ -54,12 +54,14 @@ function StageShell({ view, children }: { view: WavelengthView; children: ReactN
     <div
       className="wl-scope wl-felt"
       style={{
-        minHeight: "calc(100dvh - 68px)",
+        height: "100%",
+        maxHeight: "100%",
+        minHeight: 0,
         width: "100%",
-        padding: "clamp(8px, 1.1vw, 14px) clamp(14px, 2vw, 26px)",
+        padding: "clamp(6px, 0.9vw, 12px) clamp(14px, 2vw, 26px)",
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(6px, 0.9vw, 12px)",
+        gap: "clamp(5px, 0.8vw, 10px)",
       }}
     >
       <WavelengthStyles />
@@ -112,9 +114,22 @@ function StageShell({ view, children }: { view: WavelengthView; children: ReactN
                 border: `1px solid ${PALETTE.feltBorder}`,
                 fontSize: "clamp(13px, 1.1vw, 16px)",
                 padding: "5px 12px",
+                maxWidth: 520,
+                overflow: "hidden",
+                minWidth: 0,
               }}
             >
-              {packLabel}
+              <span
+                style={{
+                  display: "block",
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {packLabel}
+              </span>
             </span>
           ) : null}
           <span

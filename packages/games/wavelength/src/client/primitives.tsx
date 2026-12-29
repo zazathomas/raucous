@@ -176,12 +176,20 @@ export function SectionTitle({
   );
 }
 
-export function CategoryChip({ label, dark = false }: { label: string; dark?: boolean }) {
+export function CategoryChip({
+  label,
+  dark = false,
+  compact = false,
+}: {
+  label: string;
+  dark?: boolean;
+  compact?: boolean;
+}) {
   return (
     <span
       className="wl-chip"
-      style={
-        dark
+      style={{
+        ...(dark
           ? {
               background: "rgba(224, 90, 71, 0.24)",
               color: "#FFC4B3",
@@ -191,8 +199,11 @@ export function CategoryChip({ label, dark = false }: { label: string; dark?: bo
               background: PALETTE.terracottaSoft,
               color: PALETTE.rust,
               border: `1px solid ${PALETTE.terracottaBorder}`,
-            }
-      }
+            }),
+        ...(compact
+          ? { fontSize: 10.5, padding: "3px 8px", lineHeight: 1.15, maxHeight: 46, overflow: "hidden" }
+          : {}),
+      }}
     >
       {label}
     </span>
@@ -228,11 +239,11 @@ export function CountdownPill({
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 12,
+        gap: 10,
         background: dark ? PALETTE.feltCard : PALETTE.card,
         border: `1px solid ${dark ? PALETTE.feltBorder : PALETTE.border}`,
-        borderRadius: 18,
-        padding: "10px 14px",
+        borderRadius: 16,
+        padding: "7px 12px",
       }}
     >
       <div

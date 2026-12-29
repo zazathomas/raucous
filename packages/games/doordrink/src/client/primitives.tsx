@@ -458,11 +458,13 @@ export function CardBlock({
       <div
         className="doordrink-display"
         style={{
-          fontSize: large ? 26 : 20,
+          fontSize: large ? 24 : 19,
           fontWeight: 800,
-          lineHeight: 1.16,
+          lineHeight: 1.14,
           letterSpacing: "-0.01em",
           color: dark ? PALETTE.feltText : PALETTE.ink,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {card.prompt}

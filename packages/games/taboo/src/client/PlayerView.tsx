@@ -377,6 +377,10 @@ function SecretCard({
           lineHeight: 1.05,
           letterSpacing: "-0.02em",
           color: PALETTE.espresso,
+          maxWidth: "100%",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {card.word}
@@ -431,10 +435,15 @@ function SecretCard({
                 padding: "5px 11px",
                 fontSize: "clamp(13px, 3.6vw, 17px)",
                 fontWeight: 800,
+                maxWidth: "100%",
+                minWidth: 0,
+                whiteSpace: "normal",
+                overflowWrap: "anywhere",
+                wordBreak: "break-word",
               }}
             >
-              <Ban size={13} />
-              {word}
+              <Ban size={13} style={{ flexShrink: 0 }} />
+              <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{word}</span>
             </span>
           ))}
         </div>
@@ -1399,7 +1408,7 @@ function SummaryRow({ record }: { record: TabooTurnCardRecordPublic }) {
         <IconComp size={18} />
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontWeight: 800, fontSize: 15 }}>{record.word}</span>
+        <span style={{ display: "block", fontWeight: 800, fontSize: 15, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{record.word}</span>
         <span
           style={{
             display: "block",
@@ -1842,7 +1851,7 @@ export function PlayerView({
         cardActionLockRef.current = false;
         setCardActionLocked(false);
         cardLockTimerRef.current = null;
-      }, 300);
+      }, 450);
     }
     dispatch(action);
   };

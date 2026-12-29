@@ -352,7 +352,7 @@ function OutcomePanel({ view }: { view: DoOrDrinkView }) {
             />
           ) : null}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.1em", color: PALETTE.muted }}>
+            <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.1em", color: PALETTE.muted, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {result.spotlightNickname ?? "Hot Seat"}
             </div>
             <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.05 }}>

@@ -221,6 +221,10 @@ function PromptBlock({
           lineHeight: 1.16,
           letterSpacing: "-0.01em",
           color: PALETTE.ink,
+          maxWidth: "100%",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {prompt.prompt}
@@ -1216,11 +1220,16 @@ function PodiumPhase({
             fontWeight: 900,
             lineHeight: 1.05,
             color: PALETTE.ink,
+            maxWidth: "100%",
+            minWidth: 0,
+            textAlign: "center",
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
           }}
         >
           {podium?.winnerLabel ?? "Table Shaker"}
         </div>
-        <div style={{ fontSize: 14, fontWeight: 700, color: "#8A6012", maxWidth: 420 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#8A6012", maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
           {podium?.summary ?? "The table has spoken!"}
         </div>
         {myEntry ? (
@@ -1276,10 +1285,10 @@ function PodiumPhase({
           </div>
         </div>
         {mainCharacter ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", maxWidth: "100%", minWidth: 0 }}>
             <span
               className="nawho-display"
-              style={{ fontSize: 24, fontWeight: 900, color: PALETTE.ink }}
+              style={{ fontSize: 24, fontWeight: 900, color: PALETTE.ink, maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}
             >
               {mainCharacter.names.join(" & ")}
             </span>
@@ -1306,7 +1315,7 @@ function PodiumPhase({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))",
             gap: 8,
           }}
         >

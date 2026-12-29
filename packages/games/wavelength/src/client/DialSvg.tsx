@@ -603,8 +603,9 @@ export function DialSvg({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 8,
+            gap: 6,
             marginTop: -2,
+            minWidth: 0,
           }}
         >
           <div
@@ -612,38 +613,50 @@ export function DialSvg({
               flex: "1 1 0",
               minWidth: 0,
               textAlign: "left",
-              padding: labelScale > 1 ? "8px 14px" : "6px 10px",
-              borderRadius: 16,
+              padding: labelScale > 1 ? "8px 14px" : "4px 8px",
+              borderRadius: labelScale > 1 ? 16 : 12,
               background: dark ? "rgba(255,255,255,0.06)" : PALETTE.cardAlt,
               border: `1px solid ${dark ? PALETTE.feltBorder : PALETTE.border}`,
               borderLeft: `4px solid ${accent}`,
-              fontSize: 13 * labelScale,
+              fontSize: 12 * labelScale,
               fontWeight: 800,
+              lineHeight: 1.2,
               color: dark ? PALETTE.feltText : PALETTE.espresso,
               overflow: "hidden",
-              textOverflow: "ellipsis",
             }}
           >
             <span
               style={{
                 display: "block",
-                fontSize: 11 * labelScale,
+                fontSize: 10 * labelScale,
                 fontWeight: 800,
                 letterSpacing: "0.1em",
                 textTransform: "uppercase",
                 color: dark ? PALETTE.feltMuted : PALETTE.muted,
-                marginBottom: 1,
+                lineHeight: 1.15,
               }}
             >
               Left
             </span>
-            {leftLabel}
-          </div>
-          {category ? (
             <span
               style={{
-                flexShrink: 0,
-                padding: "5px 10px",
+                display: "block",
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {leftLabel}
+            </span>
+          </div>
+          {category && category.trim().length > 0 && category.trim().length <= 32 ? (
+            <span
+              style={{
+                flex: "0 1 auto",
+                minWidth: 0,
+                maxWidth: "36%",
+                padding: labelScale > 1 ? "5px 10px" : "4px 8px",
                 borderRadius: 999,
                 background: dark ? "rgba(224, 90, 71, 0.22)" : PALETTE.terracottaSoft,
                 border: `1px solid ${dark ? "rgba(224, 90, 71, 0.45)" : PALETTE.terracottaBorder}`,
@@ -651,7 +664,13 @@ export function DialSvg({
                 fontSize: 10.5 * Math.min(labelScale, 1.2),
                 fontWeight: 800,
                 letterSpacing: "0.05em",
-                whiteSpace: "nowrap",
+                whiteSpace: "normal",
+                overflowWrap: "anywhere",
+                wordBreak: "break-word",
+                textAlign: "center",
+                lineHeight: 1.15,
+                maxHeight: 44,
+                overflow: "hidden",
               }}
             >
               {category}

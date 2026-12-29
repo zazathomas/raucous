@@ -191,6 +191,9 @@ function StagePrompt({
           letterSpacing: "-0.02em",
           color: PALETTE.feltText,
           maxWidth: size === "compact" ? "min(1080px, 90vw)" : "min(1220px, 94vw)",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {prompt.prompt}
@@ -970,6 +973,10 @@ function StagePodium({
             lineHeight: 0.98,
             letterSpacing: "-0.02em",
             color: PALETTE.feltText,
+            maxWidth: "100%",
+            minWidth: 0,
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
           }}
         >
           {podium?.winnerLabel ?? "Table Shaker"}
@@ -1045,7 +1052,7 @@ function StagePodium({
           </div>
 
           {mainCharacter ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", maxWidth: "100%", minWidth: 0 }}>
               <span
                 className="nawho-display"
                 style={{
@@ -1053,6 +1060,10 @@ function StagePodium({
                   fontWeight: 900,
                   lineHeight: 1.02,
                   color: PALETTE.feltText,
+                  maxWidth: "100%",
+                  minWidth: 0,
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
                 }}
               >
                 {mainCharacter.names.join(" & ")}

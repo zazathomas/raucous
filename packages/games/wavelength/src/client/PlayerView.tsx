@@ -61,10 +61,10 @@ function Scope({ children }: { children: ReactNode }) {
       style={{
         background: PALETTE.cream,
         borderRadius: 24,
-        padding: 14,
+        padding: 8,
         display: "flex",
         flexDirection: "column",
-        gap: 14,
+        gap: 6,
         minHeight: 320,
       }}
     >
@@ -84,7 +84,7 @@ function PlayerCard({
   return (
     <div
       className="wl-card"
-      style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14, ...style }}
+      style={{ padding: 10, display: "flex", flexDirection: "column", gap: 8, ...style }}
     >
       {children}
     </div>
@@ -198,22 +198,22 @@ function TeamStrip({ view }: { view: WavelengthView }) {
               background: PALETTE.card,
               border: `1px solid ${active ? team.hex : PALETTE.border}`,
               borderTop: `3px solid ${team.hex}`,
-              borderRadius: 14,
-              padding: "8px 10px",
+              borderRadius: 12,
+              padding: "5px 8px",
               display: "flex",
               flexDirection: "column",
-              gap: 2,
+              gap: 1,
             }}
           >
             <span
               style={{
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: 800,
                 color: PALETTE.muted,
                 minWidth: 0,
                 whiteSpace: "normal",
                 overflowWrap: "anywhere",
-                lineHeight: 1.25,
+                lineHeight: 1.18,
                 display: "-webkit-box",
                 WebkitLineClamp: 2,
                 WebkitBoxOrient: "vertical",
@@ -235,7 +235,7 @@ function TeamStrip({ view }: { view: WavelengthView }) {
               <span
                 className="wl-tabular"
                 style={{
-                  fontSize: 20,
+                  fontSize: 18,
                   fontWeight: 900,
                   display: "flex",
                   alignItems: "baseline",
@@ -262,10 +262,10 @@ function TeamStrip({ view }: { view: WavelengthView }) {
                   className="wl-chip"
                   style={{
                     flexShrink: 0,
-                    fontSize: 10,
+                    fontSize: 9.5,
                     fontWeight: 900,
-                    letterSpacing: "0.06em",
-                    padding: "1px 7px",
+                    letterSpacing: "0.05em",
+                    padding: "1px 6px",
                     background: team.hex,
                     color: "#FFFFFF",
                     border: `1px solid ${team.hex}`,
@@ -295,10 +295,10 @@ function ClueMarquee({ clue }: { clue: string | null }) {
         background: PALETTE.ochreSoft,
         border: `1.5px solid ${PALETTE.ochreBorder}`,
         borderRadius: 16,
-        padding: "10px 14px",
+        padding: "6px 10px",
       }}
     >
-      <Megaphone size={18} color={PALETTE.rust} style={{ flexShrink: 0 }} />
+      <Megaphone size={16} color={PALETTE.rust} style={{ flexShrink: 0 }} />
       <div style={{ minWidth: 0 }}>
         <div
           style={{
@@ -314,11 +314,12 @@ function ClueMarquee({ clue }: { clue: string | null }) {
         <div
           style={{
             fontFamily: FONT_DISPLAY,
-            fontSize: "clamp(18px, 5vw, 24px)",
+            fontSize: "clamp(15px, 4vw, 20px)",
             fontWeight: 900,
-            lineHeight: 1.15,
+            lineHeight: 1.1,
             color: PALETTE.espresso,
             wordBreak: "break-word",
+            overflowWrap: "anywhere",
           }}
         >
           “{clue}”
@@ -441,7 +442,7 @@ function PsychicCluePanel({
           >
             <Eye size={13} /> YOU ARE THE PSYCHIC
           </span>
-          <CategoryChip label={spectrum.category} />
+          <CategoryChip label={spectrum.category} compact />
         </div>
 
         <CountdownPill
@@ -449,7 +450,7 @@ function PsychicCluePanel({
           totalMs={timer.totalMs}
           label="Clue timer"
           accent={PALETTE.ochre}
-          size={38}
+          size={30}
         />
 
         <div
@@ -467,16 +468,18 @@ function PsychicCluePanel({
           on the dial. Give <strong>one clue</strong> that lands your room right on it — no numbers!
         </div>
 
-        <DialSvg
-          position={target}
-          targetPos={target}
-          showTarget
-          leftLabel={spectrum.leftLabel}
-          rightLabel={spectrum.rightLabel}
-          category={spectrum.category}
-          accentColor={PALETTE.accent}
-          ariaLabel="Secret target dial preview"
-        />
+        <div style={{ width: "100%", maxWidth: 230, margin: "0 auto" }}>
+          <DialSvg
+            position={target}
+            targetPos={target}
+            showTarget
+            leftLabel={spectrum.leftLabel}
+            rightLabel={spectrum.rightLabel}
+            category={spectrum.category}
+            accentColor={PALETTE.accent}
+            ariaLabel="Secret target dial preview"
+          />
+        </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <label
@@ -505,7 +508,7 @@ function PsychicCluePanel({
                 dispatch({ type: "submit_clue", clue: trimmed });
               }
             }}
-            style={{ fontSize: 16, padding: "12px 14px" }}
+            style={{ fontSize: 16, padding: "10px 12px" }}
           />
           <div
             style={{
@@ -525,9 +528,9 @@ function PsychicCluePanel({
             className="wl-btn wl-btn-primary"
             disabled={!view.canSubmitClue || trimmed.length === 0}
             onClick={() => dispatch({ type: "submit_clue", clue: trimmed })}
-            style={{ width: "100%", padding: "14px 16px", fontSize: 16 }}
+            style={{ width: "100%", padding: "12px 14px", fontSize: 15 }}
           >
-            <Megaphone size={18} /> Broadcast Clue
+            <Megaphone size={17} /> Broadcast Clue
           </button>
         </div>
       </PlayerCard>
@@ -544,7 +547,7 @@ function WaitingForCluePanel({
 }) {
   const spectrum = view.spectrum;
   return (
-    <PlayerCard style={{ borderTop: `6px solid ${PALETTE.accent}`, gap: 12 }}>
+    <PlayerCard style={{ borderTop: `6px solid ${PALETTE.accent}`, gap: 8 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
         <span
           className="wl-chip"
@@ -563,16 +566,19 @@ function WaitingForCluePanel({
         remainingMs={timer.remainingMs}
         totalMs={timer.totalMs}
         label="Clue timer"
+        size={32}
       />
 
       {spectrum ? (
-        <DialSvg
-          position={null}
-          leftLabel={spectrum.leftLabel}
-          rightLabel={spectrum.rightLabel}
-          category={spectrum.category}
-          ariaLabel="Spectrum dial waiting for the clue"
-        />
+        <div style={{ width: "100%", maxWidth: 230, margin: "0 auto" }}>
+          <DialSvg
+            position={null}
+            leftLabel={spectrum.leftLabel}
+            rightLabel={spectrum.rightLabel}
+            category={spectrum.category}
+            ariaLabel="Spectrum dial waiting for the clue"
+          />
+        </div>
       ) : null}
 
       <div
@@ -588,8 +594,8 @@ function WaitingForCluePanel({
         <div
           className="wl-bob"
           style={{
-            width: 56,
-            height: 56,
+            width: 44,
+            height: 44,
             borderRadius: "50%",
             background: PALETTE.terracottaSoft,
             border: `2px solid ${PALETTE.terracottaBorder}`,
@@ -599,12 +605,12 @@ function WaitingForCluePanel({
             color: PALETTE.accent,
           }}
         >
-          <Radio size={28} />
+          <Radio size={22} />
         </div>
-        <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 900 }}>
+        <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 900 }}>
           {view.activePsychic ? `${view.activePsychic.nickname} is the Psychic` : "Waiting for the Psychic"}
         </div>
-        <div style={{ fontSize: 14, fontWeight: 600, color: PALETTE.muted }}>
+        <div style={{ fontSize: 13, fontWeight: 600, color: PALETTE.muted }}>
           They see the secret target and are crafting one clue. Get your dial finger ready!
         </div>
       </div>
@@ -727,43 +733,47 @@ function GuessPanel({
           totalMs={timer.totalMs}
           label="Guess timer"
           accent={PALETTE.sage}
-          size={38}
+          size={30}
         />
 
         {canAct ? (
           <>
-            <DialSvg
-              position={draftPos}
-              onPositionChange={handleMove}
-              interactive
-              disabled={!canAct}
-              leftLabel={spectrum.leftLabel}
-              rightLabel={spectrum.rightLabel}
-              category={spectrum.category}
-              accentColor={PALETTE.accent}
-              ariaLabel={
-                isTeamShared ? "Team needle position" : "Your needle position"
-              }
-            />
+            <div style={{ width: "100%", maxWidth: 250, margin: "0 auto" }}>
+              <DialSvg
+                position={draftPos}
+                onPositionChange={handleMove}
+                interactive
+                disabled={!canAct}
+                leftLabel={spectrum.leftLabel}
+                rightLabel={spectrum.rightLabel}
+                category={spectrum.category}
+                accentColor={PALETTE.accent}
+                ariaLabel={
+                  isTeamShared ? "Team needle position" : "Your needle position"
+                }
+              />
+            </div>
             <button
               type="button"
               className="wl-btn wl-btn-sage"
               onClick={handleLock}
-              style={{ width: "100%", padding: "14px 16px", fontSize: 16 }}
+              style={{ width: "100%", padding: "12px 14px", fontSize: 15 }}
             >
               <Lock size={17} /> {isTeamShared ? "Lock In Team Needle" : "Lock In Needle"}
             </button>
           </>
         ) : view.myGuessLocked && !isTeamShared ? (
           <>
-            <DialSvg
-              position={view.myGuessPosition ?? draftPos}
-              leftLabel={spectrum.leftLabel}
-              rightLabel={spectrum.rightLabel}
-              category={spectrum.category}
-              accentColor={PALETTE.sage}
-              ariaLabel="Your locked needle"
-            />
+            <div style={{ width: "100%", maxWidth: 230, margin: "0 auto" }}>
+              <DialSvg
+                position={view.myGuessPosition ?? draftPos}
+                leftLabel={spectrum.leftLabel}
+                rightLabel={spectrum.rightLabel}
+                category={spectrum.category}
+                accentColor={PALETTE.sage}
+                ariaLabel="Your locked needle"
+              />
+            </div>
             <div
               style={{
                 display: "flex",
@@ -821,36 +831,38 @@ function GuessPanel({
           </div>
         ) : (
           <>
-            {showOpponentShared ? (
-              <DialSvg
-                position={view.teamGuessPosition ?? 50}
-                targetPos={psychicTarget}
-                showTarget={psychicTarget !== null}
-                leftLabel={spectrum.leftLabel}
-                rightLabel={spectrum.rightLabel}
-                category={spectrum.category}
-                accentColor={view.activeTeamColor ?? PALETTE.cobalt}
-                ariaLabel={
-                  psychicTarget !== null
-                    ? "Secret target dial while others guess"
-                    : "Opponent team needle"
-                }
-              />
-            ) : (
-              <DialSvg
-                position={null}
-                targetPos={psychicTarget}
-                showTarget={psychicTarget !== null}
-                leftLabel={spectrum.leftLabel}
-                rightLabel={spectrum.rightLabel}
-                category={spectrum.category}
-                ariaLabel={
-                  psychicTarget !== null
-                    ? "Secret target dial while others guess"
-                    : "Spectrum dial while others guess"
-                }
-              />
-            )}
+            <div style={{ width: "100%", maxWidth: 230, margin: "0 auto" }}>
+              {showOpponentShared ? (
+                <DialSvg
+                  position={view.teamGuessPosition ?? 50}
+                  targetPos={psychicTarget}
+                  showTarget={psychicTarget !== null}
+                  leftLabel={spectrum.leftLabel}
+                  rightLabel={spectrum.rightLabel}
+                  category={spectrum.category}
+                  accentColor={view.activeTeamColor ?? PALETTE.cobalt}
+                  ariaLabel={
+                    psychicTarget !== null
+                      ? "Secret target dial while others guess"
+                      : "Opponent team needle"
+                  }
+                />
+              ) : (
+                <DialSvg
+                  position={null}
+                  targetPos={psychicTarget}
+                  showTarget={psychicTarget !== null}
+                  leftLabel={spectrum.leftLabel}
+                  rightLabel={spectrum.rightLabel}
+                  category={spectrum.category}
+                  ariaLabel={
+                    psychicTarget !== null
+                      ? "Secret target dial while others guess"
+                      : "Spectrum dial while others guess"
+                  }
+                />
+              )}
+            </div>
             {psychicTarget !== null ? (
               <span
                 className="wl-chip wl-tabular"
@@ -943,15 +955,15 @@ function BetPanel({
         onClick={() => dispatch({ type: "submit_bet", side })}
         style={{
           flex: "1 1 0",
-          minHeight: 104,
+          minHeight: 80,
           flexDirection: "column",
-          gap: 4,
-          fontSize: 20,
-          borderRadius: 20,
+          gap: 2,
+          fontSize: 17,
+          borderRadius: 16,
           border: `2px solid ${selected ? PALETTE.accent : PALETTE.borderStrong}`,
         }}
       >
-        <Icon size={30} />
+        <Icon size={22} />
         <span style={{ fontWeight: 900, letterSpacing: "0.04em" }}>
           {wavelengthSideLabel(side).toUpperCase()}
         </span>
@@ -966,7 +978,7 @@ function BetPanel({
     <>
       <ClueMarquee clue={view.clue} />
 
-      <PlayerCard style={{ borderTop: `6px solid ${PALETTE.cobalt}`, gap: 12 }}>
+      <PlayerCard style={{ borderTop: `6px solid ${PALETTE.cobalt}`, gap: 8 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <span
             className="wl-chip"
@@ -978,7 +990,7 @@ function BetPanel({
           >
             <Target size={13} /> STEAL BET
           </span>
-          <CategoryChip label={spectrum?.category ?? "Spectrum"} />
+          <CategoryChip label={spectrum?.category ?? "Spectrum"} compact />
         </div>
 
         <CountdownPill
@@ -986,24 +998,26 @@ function BetPanel({
           totalMs={timer.totalMs}
           label="Bet timer"
           accent={PALETTE.cobalt}
-          size={38}
+          size={30}
         />
 
         {spectrum ? (
-          <DialSvg
-            position={needle}
-            targetPos={psychicTarget}
-            showTarget={psychicTarget !== null}
-            leftLabel={spectrum.leftLabel}
-            rightLabel={spectrum.rightLabel}
-            category={spectrum.category}
-            accentColor={view.activeTeamColor ?? PALETTE.cobalt}
-            ariaLabel={
-              psychicTarget !== null
-                ? "Secret target dial while others guess"
-                : "Locked team needle"
-            }
-          />
+          <div style={{ width: "100%", maxWidth: 160, margin: "0 auto" }}>
+            <DialSvg
+              position={needle}
+              targetPos={psychicTarget}
+              showTarget={psychicTarget !== null}
+              leftLabel={spectrum.leftLabel}
+              rightLabel={spectrum.rightLabel}
+              category={spectrum.category}
+              accentColor={view.activeTeamColor ?? PALETTE.cobalt}
+              ariaLabel={
+                psychicTarget !== null
+                  ? "Secret target dial while others guess"
+                  : "Locked team needle"
+              }
+            />
+          </div>
         ) : null}
 
         {psychicTarget !== null ? (
@@ -1028,17 +1042,17 @@ function BetPanel({
             alignItems: "center",
             justifyContent: "center",
             gap: 8,
-            fontSize: 13,
+            fontSize: 12.5,
             fontWeight: 800,
             color: PALETTE.espresso,
             background: PALETTE.cardAlt,
             border: `1px solid ${PALETTE.border}`,
-            borderRadius: 14,
-            padding: "10px 12px",
+            borderRadius: 12,
+            padding: "5px 8px",
             textAlign: "center",
           }}
         >
-          <Lock size={15} color={view.activeTeamColor ?? PALETTE.cobalt} />
+          <Lock size={14} color={view.activeTeamColor ?? PALETTE.cobalt} />
           {view.activeTeamName ?? "Active team"} locked their needle at{" "}
           <strong>{Math.round(needle)}</strong>
         </div>
@@ -1047,17 +1061,17 @@ function BetPanel({
           <>
             <div
               style={{
-                fontSize: 14,
+                fontSize: 12.5,
                 fontWeight: 700,
                 color: PALETTE.muted,
                 textAlign: "center",
-                lineHeight: 1.4,
+                lineHeight: 1.25,
               }}
             >
-              Is the hidden target to the <strong>LEFT</strong> or <strong>RIGHT</strong> of that
-              needle? Call it right for <strong>+1 Steal Bonus</strong> — unless they hit Bullseye!
+              Target <strong>LEFT</strong> or <strong>RIGHT</strong> of the needle? Call it for{" "}
+              <strong>+1 Steal Bonus</strong> — unless Bullseye!
             </div>
-            <div style={{ display: "flex", gap: 10 }}>{betButton("left")}{betButton("right")}</div>
+            <div style={{ display: "flex", gap: 8 }}>{betButton("left")}{betButton("right")}</div>
             {myBet ? (
               <div
                 style={{

@@ -94,6 +94,10 @@ function RefereeSecretCard({ card, teamColor }: { card: TabooCardView; teamColor
           border: `1px dashed ${PALETTE.borderStrong}`,
           borderRadius: 16,
           padding: "12px 12px",
+          maxWidth: "100%",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {card.word}
@@ -120,9 +124,15 @@ function RefereeSecretCard({ card, teamColor }: { card: TabooCardView; teamColor
               padding: "4px 10px",
               fontSize: 13,
               fontWeight: 800,
+              maxWidth: "100%",
+              minWidth: 0,
+              whiteSpace: "normal",
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
             }}
           >
-            <Ban size={12} /> {word}
+            <Ban size={12} style={{ flexShrink: 0 }} />
+            <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{word}</span>
           </span>
         ))}
       </div>
@@ -170,7 +180,7 @@ function RecapRow({ record }: { record: TabooTurnCardRecordPublic }) {
         <IconComp size={17} />
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontWeight: 800, fontSize: 15 }}>{record.word}</span>
+        <span style={{ display: "block", fontWeight: 800, fontSize: 15, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{record.word}</span>
         <span
           style={{
             display: "block",
@@ -240,7 +250,7 @@ export function ModeratorView({
         cardActionLockRef.current = false;
         setCardActionLocked(false);
         cardLockTimerRef.current = null;
-      }, 300);
+      }, 450);
     }
     dispatch(action);
   };

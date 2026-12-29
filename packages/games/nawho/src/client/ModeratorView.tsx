@@ -145,6 +145,10 @@ function PromptCard({ view }: { view: NaWhoView }) {
           lineHeight: 1.16,
           letterSpacing: "-0.01em",
           color: PALETTE.ink,
+          maxWidth: "100%",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {prompt.prompt}
@@ -1006,16 +1010,16 @@ export function ModeratorView(props: GameViewProps<NaWhoView, NaWhoAction>) {
               >
                 <Trophy size={17} />
               </span>
-              <div>
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.12em", color: PALETTE.muted }}>
                   FINAL PODIUM
                 </div>
-                <div className="nawho-display" style={{ fontSize: 24, fontWeight: 900 }}>
+                <div className="nawho-display" style={{ fontSize: 24, fontWeight: 900, maxWidth: "100%", minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                   {view.podium?.winnerLabel ?? "Table Shaker"}
                 </div>
               </div>
             </div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "#8A6012" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#8A6012", minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {view.podium?.summary ?? "The table has spoken!"}
             </div>
             {view.podium?.mainCharacter ? (
@@ -1035,7 +1039,7 @@ export function ModeratorView(props: GameViewProps<NaWhoView, NaWhoAction>) {
                 <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.1em", color: PALETTE.muted }}>
                   MAIN CHARACTER OF THE NIGHT
                 </span>
-                <span style={{ fontSize: 14, fontWeight: 800 }}>
+                <span style={{ fontSize: 14, fontWeight: 800, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                   {view.podium.mainCharacter.names.join(" & ")}
                 </span>
                 <span
@@ -1050,7 +1054,7 @@ export function ModeratorView(props: GameViewProps<NaWhoView, NaWhoAction>) {
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 130px), 1fr))",
                   gap: 8,
                 }}
               >

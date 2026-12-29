@@ -742,6 +742,11 @@ export function SetupPanel({
                   padding: "4px 10px 4px 4px",
                   fontSize: 12,
                   gap: 7,
+                  maxWidth: "100%",
+                  minWidth: 0,
+                  whiteSpace: "normal",
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
                 }}
               >
                 <AvatarBadge color={p.avatarColor} icon={p.avatarIcon} size={22} />

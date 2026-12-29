@@ -835,6 +835,10 @@ function StageCardResult({ view }: { view: DoOrDrinkView }) {
               fontWeight: 900,
               letterSpacing: "0.16em",
               color: PALETTE.feltMuted,
+              maxWidth: "100%",
+              minWidth: 0,
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
             }}
           >
             {result.spotlightNickname ?? "HOT SEAT"}

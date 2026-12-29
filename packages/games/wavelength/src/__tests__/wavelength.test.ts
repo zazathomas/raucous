@@ -696,6 +696,12 @@ describe("teams mode full loop + steal bets", () => {
     expect(view(locked.state, STAGE_VIEWER).opposingBetStatus).toEqual([
       { teamId: TEAM_PRESETS[1].id, teamName: TEAM_PRESETS[1].name, teamColor: TEAM_PRESETS[1].hex, hasBet: false },
     ]);
+    expect(view(locked.state, viewerOf(ADA)).opposingBetStatus).toEqual([
+      { teamId: TEAM_PRESETS[1].id, teamName: TEAM_PRESETS[1].name, teamColor: TEAM_PRESETS[1].hex, hasBet: false },
+    ]);
+    // Rival bettors see only other rival teams — never their own squad.
+    expect(view(locked.state, viewerOf(CY)).opposingBetStatus).toEqual([]);
+    expect(view(locked.state, viewerOf(DEE)).opposingBetStatus).toEqual([]);
     expect(view(locked.state, viewerOf(CY)).canSubmitBet).toBe(true);
     expect(view(locked.state, viewerOf(CY)).myTeamBet).toBeNull();
     expect(view(locked.state, viewerOf(ADA)).canSubmitBet).toBe(false);

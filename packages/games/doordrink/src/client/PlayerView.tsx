@@ -63,10 +63,10 @@ function Scope({ children }: { children: ReactNode }) {
       style={{
         background: PALETTE.cream,
         borderRadius: 24,
-        padding: 14,
+        padding: 8,
         display: "flex",
         flexDirection: "column",
-        gap: 12,
+        gap: 6,
         minHeight: 320,
       }}
     >
@@ -88,7 +88,7 @@ function PlayerCard({
   return (
     <div
       className={`doordrink-card ${className ?? ""}`}
-      style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, ...style }}
+      style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6, ...style }}
     >
       {children}
     </div>
@@ -226,9 +226,9 @@ function TurnClock({
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 12,
-        padding: "10px 12px",
-        borderRadius: 16,
+        gap: 10,
+        padding: "7px 10px",
+        borderRadius: 14,
         background: PALETTE.cardAlt,
         border: `1px solid ${PALETTE.border}`,
       }}
@@ -240,7 +240,7 @@ function TurnClock({
         <div
           className="doordrink-tabular tabular-nums"
           style={{
-            fontSize: 32,
+            fontSize: 26,
             fontWeight: 900,
             lineHeight: 1.05,
             color: paused
@@ -503,12 +503,12 @@ function SoloActivePhase({
               className="doordrink-btn doordrink-btn-sage doordrink-pop"
               onClick={() => dispatch({ type: "resolve_solo", choice: "did_it" })}
               style={{
-                padding: "14px 12px",
+                padding: "11px 10px",
                 fontSize: 14,
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: 4,
+                gap: 3,
               }}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -524,12 +524,12 @@ function SoloActivePhase({
               className="doordrink-btn doordrink-btn-danger doordrink-pop"
               onClick={() => dispatch({ type: "resolve_solo", choice: "shot" })}
               style={{
-                padding: "14px 12px",
+                padding: "11px 10px",
                 fontSize: 14,
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: 4,
+                gap: 3,
               }}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -925,6 +925,10 @@ function SoloResultPhase({
                 fontWeight: 900,
                 letterSpacing: "0.12em",
                 color: didIt ? PALETTE.sage : "#A63A1F",
+                minWidth: 0,
+                maxWidth: "100%",
+                overflowWrap: "anywhere",
+                wordBreak: "break-word",
               }}
             >
               {result.spotlightNickname ?? "Hot Seat"}
