@@ -518,6 +518,11 @@ function ActorActingView({
             lineHeight: 1.06,
             letterSpacing: "-0.02em",
             color: PALETTE.espresso,
+            minWidth: 0,
+            maxWidth: "100%",
+            boxSizing: "border-box",
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
           }}
         >
           {prompt ? prompt.text : "Loading prompt…"}
@@ -898,7 +903,7 @@ function SummaryRow({
         {guessed ? <CheckCircle2 size={17} /> : <SkipForward size={17} />}
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontWeight: 800, fontSize: 15 }}>{record.text}</span>
+        <span style={{ display: "block", fontWeight: 800, fontSize: 15, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{record.text}</span>
         <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: PALETTE.muted, marginTop: 2 }}>
           {record.category} · {guessed ? "Guessed" : "Skipped"}
           {record.guesserName ? ` · by ${record.guesserName}` : ""}
@@ -975,7 +980,7 @@ function TurnSummaryPhase({
     <>
       <TopProgress view={view} />
       <PlayerCard style={{ gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
           {actor ? (
             <AvatarBadge
               color={actor.avatarColor}
@@ -984,15 +989,15 @@ function TurnSummaryPhase({
               ringColor={actor.teamColor}
             />
           ) : null}
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 18, fontWeight: 900 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 900, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {actor ? `${actor.nickname}'s Turn` : "Turn Recap"}
             </div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.muted }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.muted, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {actor?.teamName ? `${actor.teamName} · ` : ""}Turn recap
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             <span
               className="charades-chip"
               style={{ background: PALETTE.sageSoft, color: PALETTE.sage, border: "1px solid #BFE0D3" }}
@@ -1026,8 +1031,8 @@ function TurnSummaryPhase({
               fontWeight: 700,
             }}
           >
-            <span>{team.name} total</span>
-            <span className="charades-tabular" style={{ fontSize: 18 }}>
+            <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{team.name} total</span>
+            <span className="charades-tabular" style={{ fontSize: 18, flexShrink: 0 }}>
               {team.score} {team.score === 1 ? "word" : "words"}
               {team.lastTurnDelta !== 0 ? (
                 <span
@@ -1400,7 +1405,7 @@ export function PlayerView({
         gmPoint &&
         pointer &&
         Date.now() - gmPoint.t < 400 &&
-        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 1.5
+        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 20
       ) {
         return;
       }

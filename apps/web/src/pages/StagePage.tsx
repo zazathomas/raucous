@@ -209,9 +209,7 @@ export function StagePage() {
 
   return (
     <div
-      className={`bg-stage-felt flex flex-col text-[#FAF6EF] ${
-        inGame ? "min-h-dvh" : "h-dvh overflow-hidden"
-      }`}
+      className="bg-stage-felt flex h-dvh flex-col overflow-hidden text-[#FAF6EF]"
     >
       {/* Top TV bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-felt-line/80 px-5 py-3">

@@ -378,7 +378,7 @@ export function ModeratorView({
 
       {/* Question */}
       {view.phase === "question" && question ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 290px), 1fr))", gap: 12, minWidth: 0 }}>
           <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, alignContent: "start", minWidth: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {question.subcategory ? <Pill tone="accent">{question.subcategory}</Pill> : null}
@@ -394,7 +394,7 @@ export function ModeratorView({
                 </Pill>
               ) : null}
             </div>
-            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700, lineHeight: 1.3 }}>
+            <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700, lineHeight: 1.3, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {question.prompt}
             </div>
 
@@ -412,6 +412,9 @@ export function ModeratorView({
                         gap: 10,
                         padding: "10px 12px",
                         borderRadius: 14,
+                        minWidth: 0,
+                        maxWidth: "100%",
+                        boxSizing: "border-box",
                         border: `1.5px solid ${isCorrect ? WARM.sage : WARM.border}`,
                         background: isCorrect ? WARM.sageSoft : WARM.cream,
                       }}
@@ -432,8 +435,8 @@ export function ModeratorView({
                       >
                         {palette.key}
                       </span>
-                      <span style={{ flex: 1, fontWeight: 700, fontSize: 14.5 }}>{option}</span>
-                      {isCorrect ? <Check size={17} color={WARM.sage} strokeWidth={3} /> : null}
+                      <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word", fontWeight: 700, fontSize: 14.5 }}>{option}</span>
+                      {isCorrect ? <Check size={17} color={WARM.sage} strokeWidth={3} style={{ flexShrink: 0 }} /> : null}
                     </div>
                   );
                 })}
@@ -464,7 +467,7 @@ export function ModeratorView({
                         color: isCorrect ? option.color : WARM.stone,
                       }}
                     >
-                      {option.label}
+                      <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{option.label}</span>
                     </div>
                   );
                 })}

@@ -115,6 +115,9 @@ function ChoicesInput({
                 alignItems: "center",
                 gap: 12,
                 width: "100%",
+                maxWidth: "100%",
+                minWidth: 0,
+                boxSizing: "border-box",
                 minHeight: 60,
                 padding: "12px 14px",
                 borderRadius: 16,
@@ -145,10 +148,14 @@ function ChoicesInput({
               </span>
               <span
                 style={{
+                  flex: 1,
+                  minWidth: 0,
                   fontSize: 16.5,
                   fontWeight: 700,
                   color: WARM.espresso,
                   lineHeight: 1.25,
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
                 }}
               >
                 {option}
@@ -420,7 +427,7 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
           ) : null}
         </div>
       ) : null}
-      <div style={{ fontFamily: FONT_DISPLAY, fontSize: 19, fontWeight: 700, lineHeight: 1.3 }}>
+      <div style={{ fontFamily: FONT_DISPLAY, fontSize: 19, fontWeight: 700, lineHeight: 1.3, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
         {question.prompt}
       </div>
 
@@ -438,6 +445,9 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
                   gap: 10,
                   padding: "10px 12px",
                   borderRadius: 14,
+                  minWidth: 0,
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
                   border: `1.5px solid ${isCorrect ? WARM.sage : WARM.border}`,
                   background: isCorrect ? WARM.sageSoft : WARM.cream,
                   opacity: isCorrect ? 1 : 0.68,
@@ -459,8 +469,8 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
                 >
                   {palette.key}
                 </span>
-                <span style={{ flex: 1, fontWeight: 700, fontSize: 15 }}>{option}</span>
-                {isCorrect ? <Check size={18} color={WARM.sage} strokeWidth={3} /> : null}
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word", fontWeight: 700, fontSize: 15 }}>{option}</span>
+                {isCorrect ? <Check size={18} color={WARM.sage} strokeWidth={3} style={{ flexShrink: 0 }} /> : null}
               </div>
             );
           })}
@@ -1237,6 +1247,9 @@ export function PlayerView({
                 fontWeight: 700,
                 lineHeight: 1.25,
                 letterSpacing: -0.2,
+                minWidth: 0,
+                overflowWrap: "anywhere",
+                wordBreak: "break-word",
               }}
             >
               {question.prompt}

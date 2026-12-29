@@ -57,13 +57,16 @@ function StageShell({
     <div
       className="banter-scope banter-felt"
       style={{
-        minHeight: "calc(100dvh - 68px)",
+        height: "100%",
+        maxHeight: "100%",
+        minHeight: 0,
         width: "100%",
         boxSizing: "border-box",
         padding: "clamp(8px, 1vw, 16px) clamp(14px, 2.2vw, 32px)",
         display: "flex",
         flexDirection: "column",
         gap: "clamp(6px, 0.8vw, 10px)",
+        overflow: "hidden",
       }}
     >
       <BanterStyles />
@@ -441,7 +444,7 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
         display: "flex",
         flexDirection: "column",
         gap: "clamp(8px, 0.9vw, 12px)",
-        maxHeight: "calc(100dvh - 68px)",
+        maxHeight: "100%",
         overflow: "hidden",
         minHeight: 0,
         width: "100%",
@@ -684,7 +687,7 @@ function StageReveal({ view }: { view: BanterView }) {
         display: "flex",
         flexDirection: "column",
         gap: "clamp(8px, 0.9vw, 12px)",
-        maxHeight: "calc(100dvh - 68px)",
+        maxHeight: "100%",
         overflow: "hidden",
         minHeight: 0,
         width: "100%",
@@ -870,7 +873,7 @@ function StageRoundScores({ view }: { view: BanterView }) {
         display: "flex",
         flexDirection: "column",
         gap: "clamp(8px, 0.9vw, 12px)",
-        maxHeight: "calc(100dvh - 68px)",
+        maxHeight: "100%",
         overflow: "hidden",
         minHeight: 0,
         width: "100%",

@@ -89,7 +89,7 @@ function RecapRow({
         {guessed ? <CheckCircle2 size={17} /> : <SkipForward size={17} />}
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontWeight: 800, fontSize: 15 }}>{record.text}</span>
+        <span style={{ display: "block", fontWeight: 800, fontSize: 15, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{record.text}</span>
         <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: PALETTE.muted, marginTop: 2 }}>
           {record.category} · {guessed ? "Guessed" : "Skipped"}
           {record.guesserName ? ` · by ${record.guesserName}` : ""}
@@ -184,7 +184,7 @@ export function ModeratorView({
         gmPoint &&
         pointer &&
         Date.now() - gmPoint.t < 400 &&
-        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 1.5
+        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 20
       ) {
         return;
       }
@@ -375,6 +375,11 @@ export function ModeratorView({
               borderRadius: 16,
               padding: "14px 14px",
               textAlign: "center",
+              minWidth: 0,
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
             }}
           >
             {prompt ? prompt.text : "No active prompt"}
@@ -552,9 +557,9 @@ export function ModeratorView({
           {actor ? (
             <AvatarBadge color={actor.avatarColor} icon={actor.avatarIcon} size={42} ringColor={actor.teamColor} />
           ) : null}
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 17, fontWeight: 900 }}>Turn Recap — Dispute Desk</div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 17, fontWeight: 900, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>Turn Recap — Dispute Desk</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               Tap any word to flip guessed / skipped and adjust scores.
             </div>
           </div>
