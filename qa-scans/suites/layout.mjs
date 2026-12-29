@@ -16,7 +16,7 @@ import { discoverGames, loadAdapters } from "../lib/registry.mjs";
 import { ROOM_NAME_60, TEAM_NAME_28, NICK_24_A, NICK_24_B, PACK_TITLE_80, PACK_CAT_58, TOKEN_50 } from "../lib/stress.mjs";
 import { setupRoomTable } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, setPageTheme, reportPageHygiene } from "../lib/browser.mjs";
-import { assertNoOverflow, assertCtaAboveFold, assertTouchTargets, assertTvFits } from "../lib/auditors.mjs";
+import { assertNoOverflow, assertCtaAboveFold, assertTouchTargets, assertTvFits, assertFormActionControls } from "../lib/auditors.mjs";
 import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
@@ -227,6 +227,9 @@ export async function run() {
     /*         for every registered game via adapters in both themes      */
     /* ================================================================== */
     const auditLiveScreens = async (gameLabel, { phones = [], tv = true, ctaChecks = [], tvAllowScroll = false } = {}) => {
+      for (const p of phones) {
+        await assertFormActionControls(p.page, report, `${gameLabel} (${p.label})`);
+      }
       for (const theme of THEMES) {
         for (const p of phones) await setPageTheme(p.page, theme);
         if (tv) await setPageTheme(tvPage.page, theme);

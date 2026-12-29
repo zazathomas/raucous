@@ -22,7 +22,7 @@ import { discoverGames, loadAdapters, computeCoverage } from "../lib/registry.mj
 import { ROOM_NAME_60, TEAM_NAME_28, NICK_24_A, NICK_24_B } from "../lib/stress.mjs";
 import { setupRoomTable } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, setPageTheme, reportPageHygiene } from "../lib/browser.mjs";
-import { assertNoOverflow, assertTouchTargets, assertTvFits } from "../lib/auditors.mjs";
+import { assertNoOverflow, assertTouchTargets, assertTvFits, assertFormActionControls } from "../lib/auditors.mjs";
 import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
@@ -113,6 +113,7 @@ export async function run() {
         await sleep(450);
         await assertNoOverflow(hostPhone.page, report, `[${theme}] Generic SetupPanel ${m.id}`, { blowoutSeverity: "P3" });
         await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic SetupPanel ${m.id}`, { waitMs: 250 });
+        await assertFormActionControls(hostPhone.page, report, `[${theme}] Generic SetupPanel ${m.id}`);
       }
 
       // 2) Start with the server-generated default config for this game (no game-specific knowledge needed)
@@ -136,6 +137,7 @@ export async function run() {
           const phase = host.view?.phase || "unknown";
           await assertNoOverflow(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`, { blowoutSeverity: "P2" });
           await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`, { waitMs: 150 });
+          await assertFormActionControls(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`);
           await assertNoOverflow(guestPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (guest)`, { blowoutSeverity: "P2" });
           await assertTvFits(tvPage.page, report, `[${theme}] Generic ${m.id} live [${phase}] TV`, { roomCode, allowInnerScroll: true, maxDocHeight: 805 });
         }

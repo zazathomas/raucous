@@ -1,3 +1,7 @@
+import { setupRoomTable } from "../lib/ws.mjs";
+import { openPhone } from "../lib/browser.mjs";
+import { sleep } from "../lib/config.mjs";
+import { assertRematchMinPlayerGate } from "../lib/auditors.mjs";
 export default {
   id: "npat",
   inlineCoverage: ["secrets", "guards", "copy"],
@@ -38,4 +42,53 @@ export default {
     });
     await returnToLobby(host, ctx.all);
   },
+
+  /**
+   * P0D class regression (generic helper across games): when competing players fall below
+   * manifest minPlayers at victory, victory actions must gate Rematch and offer a role-switch
+   * recovery or clear disabled reason; the recovery must start cleanly.
+   */
+  async regressionRematchGate({ report, tracker, browser, bag, manifest }) {
+    const table = await setupRoomTable(tracker, {
+      tag: "R",
+      roomName: "QA Rematch Gate Class Table",
+      names: ["NpatGateHost", "NpatGateP2"],
+      stage: false,
+    });
+    const { roomCode, seats, host } = table;
+    const phone = await openPhone(browser, tracker, { path: `/room/${roomCode}`, session: seats[0], theme: "riso", label: "regression-rematch-npat", bag });
+    try {
+      await phone.page.waitForSelector("text=At the Table", { timeout: 10000 });
+      host.send({
+        type: "room:start_game",
+        gameId: "npat",
+        config: { packId: "builtin-npat-classic", roundCount: 3, writeSeconds: 30, reviewSeconds: 30, allowGroupVeto: true },
+      });
+      await host.waitPhase("intro", 5000);
+      host.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+      await host.waitFor((c) => c.self?.gmMode === "moderating", 3000);
+      await sleep(180);
+      host.action({ type: "end_game" });
+      await host.waitView((v) => v.phase === "final_podium", 5000);
+      await phone.page.waitForSelector("text=Switch to Playing", { timeout: 5000 }).catch(() => {});
+      await sleep(350);
+      await assertRematchMinPlayerGate(phone.page, report, "Finished game with competing below minPlayers (class P0D)", {
+        minPlayers: manifest.minPlayers,
+        competingCount: 1,
+      });
+      const switchBtn = phone.page.locator('button:has-text("Switch to Playing")').first();
+      if ((await switchBtn.count()) > 0 && (await switchBtn.isEnabled().catch(() => false))) {
+        await switchBtn.click();
+        const restarted = await host.waitFor(
+          (c) => c.activeGame !== null && c.activeGame.isFinished === false && c.view && c.view.phase !== "final_podium",
+          5000,
+        );
+        const errors = (host.errors || []).filter((e) => e && e.code === "NOT_ENOUGH_PLAYERS");
+        report.check("P2", "P0D", "Role-switch recovery starts a rematch without NOT_ENOUGH_PLAYERS (class P0D)", restarted && errors.length === 0, `restarted=${restarted} errors=${JSON.stringify(errors)}`);
+      }
+    } finally {
+      await phone.ctx.close().catch(() => {});
+    }
+  },
+
 };

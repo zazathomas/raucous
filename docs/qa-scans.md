@@ -60,6 +60,11 @@ BASE_URL=http://127.0.0.1:3001 QA_SUITE_TIMEOUT_MS=240000 node qa-scans/run-all.
     async secrets(ctx) { /* ctx: shared clients + tracker + browser + gmPhone + tvPage + report + manifest */ },
     async guards(ctx) { /* ctx: shared clients + tracker + browser + hostPhone + report + manifest */ },
     async copy(ctx) { /* ctx: shared clients + tracker + browser + phones/TV + report + manifest */ },
+    // Optional P0-class regression hooks (run by the regressions suite; assertions live in lib/auditors.mjs):
+    async regressionFormSubmit(ctx) { /* class P0A: pointer-tap form submission / inert primary form controls */ },
+    async regressionSecretReset(ctx) { /* class P0B: secret reveal re-shield + peek/ready gate reset on deal change */ },
+    async regressionModeCopy(ctx) { /* class P0C: alternate-mode forbidden copy lexicon across all surfaces */ },
+    async regressionRematchGate(ctx) { /* class P0D: min-player victory/rematch gating + role-switch recovery */ },
   };
   ```
   Legacy adapters for the current 10 games set `inlineCoverage: ["secrets", "guards", "copy"]` because those suites currently contain inline checks for them and provide an actual `layout(ctx)` hook.
@@ -74,6 +79,7 @@ BASE_URL=http://127.0.0.1:3001 QA_SUITE_TIMEOUT_MS=240000 node qa-scans/run-all.
 | `shell` | `D1`, `D3`, `D4`, `D5`, `H1` | Non-GM WS authority matrix (12 room mutations + in-game + stage read-only + >64KB frame), REST validation & builtin pack immutability, closed-room JoinPage, expired/missing saved seats, sole-GM 30s rescue & grace reset, kick 4003 token revocation, Room-Wide Teams config sync (incl. Co-GM), legacy `gaggle:v1:*` storage migration, theme persistence, and a11y/reduced-motion basics. |
 | `copy` | `E1`, `E2`, `E3`, `E4`, `H1` | Do or Drink Zero-Alcohol copy audit (packs, WS view, timer metadata, DOM), normal mode shot wording, Banter Global edition scoping & finale fallback, Banter setup/rules copy, NPAT Classic header, Debate vocabulary & zero-vote neutral stamp, Trivia pluralization, NPAT paused review hint, Nawho aborted-defend rejoin copy, and Banter all-blank voting capability. |
 | `guards` | `C1`, `C2`, `C3`, `C4`, `D2`, `H1` | Rapid double-tap & 8–16px coordinate-drift guards (Taboo, Charades, Imposter, Debate), raw-WS duplicate debounce (`next_speaker`, `gm_skip_round`, `gm_skip_topic`, stale `expectedPhase`), socket-blip/reconnect control recovery (Trivia), pause contracts across games, turn/swap/recycle/disconnect/Clean-Sweep/bet invariants, and 2-tap destructive confirmations. |
+| `regressions` | `P0A`, `P0B`, `P0C`, `P0D`, `H1` | Historical P0-class invariants implemented as generic class auditors: pointer form submit controls (also statically audited on every game screen in `generic`/`layout`), secret reveal gate re-shield on deal/version change, alternate-mode copy lexicon across all surfaces, and min-player victory/rematch gating with role-switch recovery. Registry-driven adapter hooks supply state traversal; assertions are class-generic. |
 | `layout` | `A1`, `A2`, `A3`, `A4`, `A5`, `F1`, `H1` | Worst-case unbroken string stress test (80-char pack titles, 58-char categories, 60-char room names, 28-char team names, 24-char nicknames, 50-char tokens) across Home, Join, Lobby, Sheets, ALL registered SetupPanels, and live in-game + TV Stage (`1280×800`) views in both themes via `qa-scans/games/<id>.mjs` adapters. |
 
 ## Isolation & Cleanup

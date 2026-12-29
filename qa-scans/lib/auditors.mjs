@@ -629,3 +629,273 @@ export async function assertDoubleTapAdvancesOnce(
   );
   return { ok, before, after };
 }
+
+
+/* -------------------------------------------------------------------------- */
+/* P0-class regression auditors (generic across games/forms/actions)          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * P0A class: primary form controls must actually be wired.
+ * Inspects every visible <form> with a text input and flags a primary/submit-looking
+ * button that is type="button" with no click/pointer handler (dead mobile tap target).
+ */
+export async function assertFormActionControls(page, report, label) {
+  const forms = await page.evaluate(() => {
+    const isVisible = (el) => {
+      if (!el || !(el instanceof HTMLElement)) return false;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && cs.display !== "none" && cs.visibility !== "hidden";
+    };
+    const reactProps = (el) => {
+      for (const k of Object.keys(el)) {
+        if (k.startsWith("__reactProps$")) return el[k];
+      }
+      return null;
+    };
+    return [...document.querySelectorAll("form")]
+      .filter(isVisible)
+      .map((form, fi) => {
+        const inputs = [...form.querySelectorAll("input, textarea")].filter((el) => {
+          if (!isVisible(el) || el.disabled || el.readOnly) return false;
+          const type = (el.getAttribute("type") || "text").toLowerCase();
+          return ["text", "search", "email", "tel", "url", "password"].includes(type);
+        });
+        const buttons = [...form.querySelectorAll("button")]
+          .filter(isVisible)
+          .map((b, bi) => {
+            const props = reactProps(b);
+            const text = (b.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 80);
+            return {
+              bi,
+              type: (b.getAttribute("type") || "submit").toLowerCase(),
+              disabled: Boolean(b.disabled),
+              text,
+              className: String(b.className || "").slice(0, 140),
+              hasHandler: Boolean(props && (props.onClick || props.onPointerDown || props.onMouseDown || props.onPointerUp)),
+            };
+          });
+        return { fi, hasTextInput: inputs.length > 0, buttons };
+      });
+  });
+
+  const problems = [];
+  for (const form of forms) {
+    if (!form.hasTextInput) continue;
+    for (const btn of form.buttons) {
+      if (btn.disabled) continue;
+      const looksPrimary =
+        /primary|submit|cta/i.test(btn.className) ||
+        /\b(lock in|submit|save|join|create|start|continue|send|confirm|answer)\b/i.test(btn.text);
+      const looksSecondary = /\b(cancel|clear|reset|back|close|remove|delete|skip)\b/i.test(btn.text);
+      if (looksPrimary && !looksSecondary && btn.type !== "submit" && !btn.hasHandler) {
+        problems.push(btn);
+      }
+    }
+  }
+  report.check(
+    "P1",
+    "P0A",
+    `${label}: form controls are wired (no inert primary buttons inside forms)`,
+    problems.length === 0,
+    problems.length ? JSON.stringify(problems.slice(0, 3)) : `formsWithTextInput=${forms.filter((f) => f.hasTextInput).length}`,
+    problems.length ? problems.slice(0, 3) : undefined,
+  );
+  return { formCount: forms.length, problems };
+}
+
+/**
+ * P0A runtime class: a real pointer tap on the primary button of a text-input form
+ * must fire native form submit (catches type="button" dead buttons / keyboard-only Enter).
+ */
+export async function probePrimaryFormSubmit(
+  page,
+  report,
+  label,
+  { fillText = "QA probe answer", buttonRegex = /submit|lock in|answer|send|continue/i, afterClick = null } = {},
+) {
+  await page.evaluate(() => {
+    window.__qaSubmitEvents = 0;
+    document.querySelectorAll("form").forEach((f) => {
+      if (!f.__qaSubmitListener) {
+        f.__qaSubmitListener = true;
+        f.addEventListener(
+          "submit",
+          () => {
+            window.__qaSubmitEvents = Number(window.__qaSubmitEvents || 0) + 1;
+          },
+          true,
+        );
+      }
+    });
+  });
+  const form = page.locator("form").filter({
+    has: page.locator('input:not([type="hidden"]):not([disabled]), textarea:not([disabled])'),
+  }).first();
+  const visible = await form.isVisible().catch(() => false);
+  if (!visible) {
+    report.finding("P1", "P0A", `${label}: text-input form present for pointer submit probe`, "No visible form with enabled text input found");
+    return { ok: false, submitCount: 0 };
+  }
+  const input = form.locator('input:not([type="hidden"]):not([disabled]), textarea:not([disabled])').first();
+  await input.fill(fillText).catch(() => {});
+  const button = form.locator("button").filter({ hasText: buttonRegex }).first();
+  const btnCount = await button.count();
+  if (btnCount !== 1 || !(await button.isVisible().catch(() => false))) {
+    report.finding("P1", "P0A", `${label}: primary form submit button visible`, `matchingButtons=${btnCount}`);
+    return { ok: false, submitCount: 0 };
+  }
+  const enabled = await button.isEnabled().catch(() => false);
+  if (!enabled) {
+    report.finding("P1", "P0A", `${label}: primary form submit button enabled after filling text input`, "button remained disabled");
+    return { ok: false, submitCount: 0 };
+  }
+  await button.click();
+  await sleep(260);
+  const submitCount = await page.evaluate(() => Number(window.__qaSubmitEvents || 0));
+  let afterOk = true;
+  let afterDetail = "";
+  if (typeof afterClick === "function") {
+    const res = await afterClick();
+    if (typeof res === "object" && res !== null) {
+      afterOk = Boolean(res.ok);
+      afterDetail = res.detail || "";
+    } else {
+      afterOk = Boolean(res);
+    }
+  }
+  const ok = submitCount > 0 && afterOk;
+  report.check(
+    "P1",
+    "P0A",
+    `${label}: pointer tap on primary form button submits the form`,
+    ok,
+    `submitEvents=${submitCount}${afterDetail ? ` ${afterDetail}` : ""}`,
+  );
+  return { ok, submitCount };
+}
+
+/**
+ * P0C class: alternate-mode copy lexicon must be absent from every captured surface
+ * (setup, intro, phone, moderator, TV, etc.) after stripping documented brand chrome.
+ */
+export function assertModeCopyLexiconClean(surfaces, { regex, strip = (t) => t, report, ruleId = "P0C", label }) {
+  const failures = [];
+  for (const { name, text } of surfaces) {
+    const cleaned = strip(String(text || ""));
+    const m = cleaned.match(regex);
+    if (m) failures.push({ surface: name, match: m[0], snippet: cleaned.replace(/\s+/g, " ").slice(0, 140) });
+  }
+  report.check(
+    "P2",
+    ruleId,
+    `${label}: prohibited lexicon absent across all surfaces (${surfaces.length} captured)`,
+    failures.length === 0,
+    failures.length ? JSON.stringify(failures.slice(0, 4)) : "clean",
+    failures.length ? failures.slice(0, 4) : undefined,
+  );
+  return failures;
+}
+
+/**
+ * P0D class: when competing players < game minPlayers, the finished-game victory
+ * actions must not expose a plain enabled Rematch that errors; they must offer a
+ * role-switch recovery or disabled state with an inline reason.
+ */
+export async function assertRematchMinPlayerGate(page, report, label, { minPlayers, competingCount }) {
+  if (competingCount >= minPlayers) {
+    report.pass("P0D", `${label}: rematch gate not applicable (competing=${competingCount} >= min=${minPlayers})`);
+    return { applicable: false };
+  }
+  const info = await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll("button")].filter((b) => {
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    const find = (re) => buttons.filter((b) => re.test((b.innerText || "").replace(/\s+/g, " ").trim()));
+    const body = document.body.innerText || "";
+    return {
+      rematch: find(/^Rematch!?$/i).map((b) => ({ disabled: b.disabled, text: b.innerText })),
+      switchBtn: find(/Switch to Playing/i).map((b) => ({ disabled: b.disabled, text: b.innerText })),
+      reason: /needs at least .* competing|in play right now/i.test(body),
+      errorToast: /NOT_ENOUGH_PLAYERS|needs at least .* competing/i.test(body),
+    };
+  });
+  const enabledPlainRematch = info.rematch.some((b) => !b.disabled);
+  report.check(
+    "P2",
+    "P0D",
+    `${label}: no enabled plain Rematch when competing=${competingCount} < minPlayers=${minPlayers}`,
+    !enabledPlainRematch,
+    JSON.stringify(info),
+  );
+  const recoveryOk =
+    info.switchBtn.some((b) => !b.disabled) || info.reason || info.rematch.every((b) => b.disabled);
+  report.check(
+    "P2",
+    "P0D",
+    `${label}: insufficient-player victory screen offers role-switch recovery or clear disabled reason`,
+    recoveryOk,
+    JSON.stringify(info),
+  );
+  return { applicable: true, ...info };
+}
+
+
+/**
+ * P0B class: secret reveal gate must be armed — secret values absent from DOM,
+ * a reveal/peek control available, and any ready/ack action disabled until reveal.
+ */
+export async function assertSecretGateLocked(
+  page,
+  report,
+  label,
+  { secretMarkers = [], revealRegex = /reveal|peek/i, readyRegex = /ready|ack/i } = {},
+) {
+  const info = await page.evaluate(
+    ({ revealSrc, readySrc }) => {
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && cs.display !== "none" && cs.visibility !== "hidden";
+      };
+      const revealRe = new RegExp(revealSrc, "i");
+      const readyRe = new RegExp(readySrc, "i");
+      const buttons = [...document.querySelectorAll("button")].filter(visible).map((b) => ({
+        text: (b.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim(),
+        disabled: Boolean(b.disabled),
+      }));
+      return {
+        bodyText: document.body.innerText || "",
+        revealButtons: buttons.filter((b) => revealRe.test(b.text) && !b.disabled),
+        enabledReadyButtons: buttons.filter((b) => readyRe.test(b.text) && !b.disabled),
+        readyButtons: buttons.filter((b) => readyRe.test(b.text)),
+      };
+    },
+    { revealSrc: revealRegex.source, readySrc: readyRegex.source },
+  );
+  const leaked = secretMarkers.filter((s) => s && info.bodyText.includes(String(s)));
+  report.check(
+    "P1",
+    "P0B",
+    `${label}: secret values hidden from DOM while gate is armed`,
+    leaked.length === 0,
+    leaked.length ? `visible secret markers=${JSON.stringify(leaked)}` : "hidden",
+  );
+  report.check(
+    "P1",
+    "P0B",
+    `${label}: reveal/peek control available while gate is armed`,
+    info.revealButtons.length > 0,
+    `revealButtons=${info.revealButtons.length}`,
+  );
+  report.check(
+    "P1",
+    "P0B",
+    `${label}: ready/ack action disabled or absent until fresh reveal`,
+    info.enabledReadyButtons.length === 0,
+    `enabledReady=${info.enabledReadyButtons.length} readyButtons=${info.readyButtons.length}`,
+  );
+  return { ...info, leaked };
+}

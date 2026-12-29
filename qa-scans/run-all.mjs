@@ -26,10 +26,11 @@ import * as genericSuite from "./suites/generic.mjs";
 import * as layoutSuite from "./suites/layout.mjs";
 import * as secretsSuite from "./suites/secrets.mjs";
 import * as guardsSuite from "./suites/guards.mjs";
+import * as regressionsSuite from "./suites/regressions.mjs";
 import * as copySuite from "./suites/copy.mjs";
 import * as shellSuite from "./suites/shell.mjs";
 
-const ALL_SUITES = [genericSuite, secretsSuite, shellSuite, copySuite, guardsSuite, layoutSuite];
+const ALL_SUITES = [genericSuite, secretsSuite, shellSuite, copySuite, guardsSuite, regressionsSuite, layoutSuite];
 const SUITE_MAP = new Map(ALL_SUITES.map((s) => [s.META.name, s]));
 const REPORTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "reports");
 
