@@ -1810,6 +1810,38 @@ describe("participant changes & edge cases", () => {
     expect(viewOf(disconnected.state, viewerOf(ADA)).voting?.eligibleVoterCount).toBe(2);
   });
 
+  it("holds a host pause when the last pending writer or voter disconnects", () => {
+    const { ctx, state } = start([ADA, BEN, CY], { packIds: [SINGLE_PACK], voteSeconds: 15 });
+    let current = openWriting(ctx, state);
+    current = noError(act(ctx, current, actorOf(ADA), { type: "submit_caption", text: "ada caption" }));
+    current = noError(act(ctx, current, actorOf(BEN), { type: "submit_caption", text: "ben caption" }));
+    const paused = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    const disconnected = handleParticipantChange(ctx, paused, {
+      type: "disconnected",
+      participantId: "cy",
+    });
+    expect(disconnected.state.phase).toBe("writing");
+    expect(disconnected.state.paused).toBe(true);
+
+    const resumed = noError(act(ctx, disconnected.state, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(resumed.phase).toBe("writing");
+    const voting = noError(act(ctx, resumed, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(voting.phase).toBe("voting");
+    const adaVoting = viewOf(voting, viewerOf(ADA)).voting!;
+    const pick = adaVoting.captions.find((caption) => !caption.isOwn)!;
+    const voted = noError(
+      act(ctx, voting, actorOf(ADA), { type: "vote_caption", captionId: pick.captionId }),
+    );
+    expect(voted.phase).toBe("voting");
+    const pausedVote = noError(act(ctx, voted, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    const voterGone = handleParticipantChange(ctx, pausedVote, {
+      type: "disconnected",
+      participantId: "ben",
+    });
+    expect(voterGone.state.phase).toBe("voting");
+    expect(voterGone.state.paused).toBe(true);
+  });
+
   it("auto-reveals when a pending voter disconnects after everyone else voted", () => {
     const { ctx, state } = start([ADA, BEN, CY, DEE], { packIds: [SINGLE_PACK] });
     let current = openWriting(ctx, state);

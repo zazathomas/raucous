@@ -656,12 +656,18 @@ describe("Round lifecycle", () => {
     let current = noError(act(ctx, clue, actorById(clue, speaker0), { type: "next_speaker" }));
     expect(current.currentSpeakerIndex).toBe(1);
 
-    // A GM can also advance
-    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_speaker" }));
+    // A rapid duplicate GM advance inside the debounce window is ignored (double-tap guard).
+    const duplicate = act(ctx, current, actorOf(MOD_GM), { type: "next_speaker" });
+    expect(duplicate.error).toBeUndefined();
+    expect(duplicate.state.currentSpeakerIndex).toBe(1);
+
+    // A GM can also advance once the debounce window passes
+    const laterCtx = { ...ctx, now: ctx.now + 300 };
+    current = noError(act(laterCtx, current, actorOf(MOD_GM), { type: "next_speaker" }));
     expect(current.currentSpeakerIndex).toBe(2);
 
     // Clamped at last speaker (idempotent)
-    const clamped = act(ctx, current, actorOf(MOD_GM), { type: "next_speaker" });
+    const clamped = act(laterCtx, current, actorOf(MOD_GM), { type: "next_speaker" });
     expect(clamped.error).toBeUndefined();
     expect(clamped.state.currentSpeakerIndex).toBe(2);
 

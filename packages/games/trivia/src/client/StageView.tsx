@@ -658,7 +658,16 @@ export function StageView({
       {view.phase === "reveal" && question ? (
         <div
           className="trivia-fade-up"
-          style={{ flex: 1, display: "grid", gap: "clamp(10px, 1.2vw, 16px)", alignContent: "start" }}
+          style={{
+            flex: 1,
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr)",
+            minWidth: 0,
+            width: "100%",
+            boxSizing: "border-box",
+            gap: "clamp(10px, 1.2vw, 16px)",
+            alignContent: "start",
+          }}
         >
           <div
             style={{
@@ -667,6 +676,10 @@ export function StageView({
               borderRadius: 24,
               padding: "clamp(12px, 1.4vw, 18px) clamp(14px, 1.8vw, 24px)",
               display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr)",
+              minWidth: 0,
+              overflow: "hidden",
+              boxSizing: "border-box",
               gap: 10,
             }}
           >
@@ -756,6 +769,9 @@ export function StageView({
                 question.type === "open_text"
                   ? "minmax(0, 1fr)"
                   : "minmax(0, 1fr) minmax(0, 1fr)",
+              minWidth: 0,
+              width: "100%",
+              boxSizing: "border-box",
               gap: "clamp(10px, 1.2vw, 16px)",
               alignItems: "start",
             }}
@@ -799,6 +815,10 @@ export function StageView({
                     borderRadius: 20,
                     padding: "clamp(10px, 1.2vw, 16px)",
                     display: "grid",
+                    gridTemplateColumns: "minmax(0, 1fr)",
+                    minWidth: 0,
+                    overflow: "hidden",
+                    boxSizing: "border-box",
                     gap: 8,
                   }}
                 >
@@ -817,8 +837,8 @@ export function StageView({
                           color: row.correct ? "#A9E2CC" : STAGE.stone,
                         }}
                       >
-                        <span>{row.label}</span>
-                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{row.count}</span>
+                        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{row.label}</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{row.count}</span>
                       </div>
                       <div
                         style={{
@@ -853,6 +873,10 @@ export function StageView({
                 borderRadius: 20,
                 padding: "clamp(10px, 1.2vw, 16px)",
                 display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr)",
+                minWidth: 0,
+                overflow: "hidden",
+                boxSizing: "border-box",
                 gap: 6,
                 alignContent: "start",
                 ...(question.type === "open_text"
@@ -874,6 +898,10 @@ export function StageView({
                           gap: 10,
                           padding: "6px 10px",
                           borderRadius: 12,
+                          minWidth: 0,
+                          maxWidth: "100%",
+                          overflow: "hidden",
+                          boxSizing: "border-box",
                           background: result.isCorrect
                             ? "rgba(87,174,142,0.14)"
                             : "rgba(247,241,232,0.04)",
@@ -956,6 +984,10 @@ export function StageView({
                           gap: 10,
                           padding: "5px 10px",
                           borderRadius: 12,
+                          minWidth: 0,
+                          maxWidth: "100%",
+                          overflow: "hidden",
+                          boxSizing: "border-box",
                           background: result.isCorrect
                             ? "rgba(87,174,142,0.14)"
                             : "rgba(247,241,232,0.04)",

@@ -1245,6 +1245,8 @@ function removeParticipantFromMatchups(state: BanterState, participantId: string
 }
 
 function maybeAutoAdvanceForPhase(state: BanterState, effects: GameEffect[]): void {
+  // A host pause freezes the round even when players disconnect or leave.
+  if (state.paused) return;
   if (state.phase === "writing") {
     if (allConnectedWritersSubmitted(state)) {
       closeWriting(state, effects);

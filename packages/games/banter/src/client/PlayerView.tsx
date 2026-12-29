@@ -246,8 +246,9 @@ function IntroPhase({
 
         {isFinal ? (
           <NoteBox tone="ochre" icon={<Flame size={15} />}>
-            Grand Finale rules: every vote is worth 200 points (2×), and a 100% Clean Sweep pays a
-            250-point Banter Knockout bonus. Every clash is All-In — no hiding!
+            Grand Finale rules: every vote is worth 200 points (2×), and a Clean Sweep (all votes
+            cast on one punchline, 2+ votes) pays a 250-point Banter Knockout bonus. Every clash
+            is All-In — no hiding!
           </NoteBox>
         ) : null}
 
@@ -1131,7 +1132,7 @@ function RevealPhase({ view, dispatch }: { view: BanterView; dispatch: BanterDis
                 BANTER KNOCKOUT! {sweepEntry.authorName} swept it.
               </span>
               <span style={{ fontSize: 12, fontWeight: 700, color: "#8A6012" }}>
-                100% of the votes ({reveal.totalVotes}) — clean sweep bonus +{sweepEntry.knockoutBonus} pts!
+                100% of the votes cast ({reveal.totalVotes}) — clean sweep bonus +{sweepEntry.knockoutBonus} pts!
               </span>
             </div>
           </div>

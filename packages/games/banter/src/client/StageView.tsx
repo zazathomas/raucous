@@ -227,7 +227,7 @@ function StageIntro({
         }}
       >
         {isFinal
-          ? "Double points. All-In chaos. Every vote is worth 200 points and a 100% Clean Sweep pays a 250-point Banter Knockout bonus."
+          ? "Double points. All-In chaos. Every vote is worth 200 points, and a Clean Sweep (all votes cast on one punchline, 2+ votes) pays +250."
           : view.matchupMode === "all_in"
             ? "One prompt for the whole table — everyone writes one punchline, then the room votes for the funniest caption (never their own)."
             : "1v1 duels — pair off, write your sharpest punchline, then the room votes on each clash one by one."}
@@ -798,7 +798,7 @@ function StageReveal({ view }: { view: BanterView }) {
                   color: PALETTE.feltMuted,
                 }}
               >
-                100% of the votes ({reveal.totalVotes}) — clean sweep bonus +{sweep.knockoutBonus} pts!
+                100% of the votes cast ({reveal.totalVotes}) — clean sweep bonus +{sweep.knockoutBonus} pts!
               </span>
             </div>
           </div>

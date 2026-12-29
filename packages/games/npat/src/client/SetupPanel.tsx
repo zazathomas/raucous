@@ -363,7 +363,7 @@ export function SetupPanel({
             Name · Place · Animal · Thing
           </div>
           <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>
-            Naija notebook race · 10 pts unique · 5 pts shared · Cap! the nonsense
+            Notebook race · 10 pts unique · 5 pts shared · Cap! the nonsense
           </div>
         </div>
         {!isGm ? (

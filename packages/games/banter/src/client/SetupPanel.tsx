@@ -758,7 +758,7 @@ export function SetupPanel({
         >
           <Flame size={14} color="#8A6012" />
           <span>
-            Grand Finale: +200 pts per vote (2×) and +250 for a Clean Sweep knockout.
+            Grand Finale: +200 pts per vote (2×) and +250 when all votes cast land on one punchline (2+ votes).
           </span>
         </div>
       </Card>

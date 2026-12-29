@@ -166,7 +166,7 @@ function ModeratorIntro({
             }}
           >
             <Flame size={15} />
-            Grand Finale: +200 pts per vote (2×) and +250 for a Clean Sweep knockout.
+            Grand Finale: +200 pts per vote (2×) and +250 when all votes cast land on one punchline (2+ votes).
           </div>
         ) : null}
       </ModCard>
@@ -760,7 +760,7 @@ function ModeratorReveal({
                 BANTER KNOCKOUT! {sweep.authorName} swept it.
               </span>
               <span style={{ fontSize: 12, fontWeight: 700, color: "#8A6012" }}>
-                100% of the votes — clean sweep bonus +{sweep.knockoutBonus} pts.
+                100% of the votes cast — clean sweep bonus +{sweep.knockoutBonus} pts.
               </span>
             </div>
           </div>

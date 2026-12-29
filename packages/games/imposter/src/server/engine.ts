@@ -110,6 +110,8 @@ export interface ImposterState {
   previousImposterIds: string[];
   speakerOrder: string[];
   currentSpeakerIndex: number;
+  /** Debounces rapid duplicate next_speaker dispatches (e.g. a double-tap on Next Speaker). */
+  lastSpeakerAdvanceAt?: number;
   readyParticipantIds: string[];
   votes: Record<string, string>;
   roundOutcome: ImposterRoundOutcome | null;
@@ -801,7 +803,7 @@ export function handleAction(
     case "ack_role":
       return handleAckRole(state, actor);
     case "next_speaker":
-      return handleNextSpeaker(state, actor);
+      return handleNextSpeaker(ctx, state, actor);
     case "submit_vote":
       return handleSubmitVote(state, actor, action.targetParticipantId);
     case "gm_next":
@@ -847,6 +849,7 @@ function handleAckRole(
 }
 
 function handleNextSpeaker(
+  ctx: GameContext,
   state: ImposterState,
   actor: GameActor,
 ): TransitionResult<ImposterState> {
@@ -861,11 +864,19 @@ function handleNextSpeaker(
   if (state.currentSpeakerIndex >= state.speakerOrder.length - 1) {
     return { state };
   }
+  // A rapid double-tap on Next Speaker (or duplicate frames) must only move one step.
+  if (
+    state.lastSpeakerAdvanceAt !== undefined &&
+    ctx.now - state.lastSpeakerAdvanceAt < 250
+  ) {
+    return { state };
+  }
   const next = cloneState(state);
   next.currentSpeakerIndex = Math.min(
     next.speakerOrder.length - 1,
     next.currentSpeakerIndex + 1,
   );
+  next.lastSpeakerAdvanceAt = ctx.now;
   return { state: next };
 }
 
