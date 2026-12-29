@@ -80,7 +80,7 @@ function HostHeader({ view }: { view: NpatView }) {
         <div style={{ fontSize: 15, fontWeight: 900, color: PALETTE.sage }}>
           NPAT Host Desk
         </div>
-        <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
           Round {view.roundNumber} of {Math.max(view.totalRounds, view.roundNumber)} ·{" "}
           {npatPhaseLabel(view.phase)} · {view.packTitle} · {view.connectedCompetitorCount}{" "}
           {view.connectedCompetitorCount === 1 ? "player" : "players"}
