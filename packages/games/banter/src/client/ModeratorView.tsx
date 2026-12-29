@@ -107,7 +107,7 @@ function ModeratorIntro({
   const competing = competingParticipants(participants);
   const isFinal = view.roundType === "final";
   const expectedClashes =
-    view.matchupMode === "duel" ? Math.max(1, Math.ceil(competing.length / 2)) : 1;
+    view.matchupMode === "duel" ? Math.max(1, Math.floor(competing.length / 2)) : 1;
   const oddDuel = view.matchupMode === "duel" && competing.length % 2 === 1;
 
   return (

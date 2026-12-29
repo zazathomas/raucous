@@ -1342,7 +1342,8 @@ export function PlayerView({
   const promptActionUnlockTimerRef = useRef<number | null>(null);
   const lastGmNextPhaseRef = useRef<string | null>(null);
   const gmNextUnlockTimerRef = useRef<number | null>(null);
-  const lastGmNextAtRef = useRef(0);
+  const lastPointerDownRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastGmNextPointRef = useRef<{ x: number; y: number; t: number } | null>(null);
 
   if (lastPhaseTurnKeyRef.current !== phaseTurnKey) {
     lastPhaseTurnKeyRef.current = phaseTurnKey;
@@ -1369,7 +1370,12 @@ export function PlayerView({
   }, [view.phase]);
 
   useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      lastPointerDownRef.current = { x: event.clientX, y: event.clientY, t: Date.now() };
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
     return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
       if (actorReadyUnlockTimerRef.current !== null) {
         window.clearTimeout(actorReadyUnlockTimerRef.current);
       }
@@ -1386,8 +1392,18 @@ export function PlayerView({
 
   const guardedDispatch = (action: CharadesAction) => {
     if (action.type === "actor_ready") {
-      // Guard against a double-tap on "Next Turn" landing on the freshly rendered Ready button.
-      if (Date.now() - lastGmNextAtRef.current < 400) return;
+      // Guard against a double-tap on "Next Turn" landing on the freshly rendered Ready button
+      // at the same screen point without blocking a separate deliberate tap on the new CTA.
+      const gmPoint = lastGmNextPointRef.current;
+      const pointer = lastPointerDownRef.current;
+      if (
+        gmPoint &&
+        pointer &&
+        Date.now() - gmPoint.t < 400 &&
+        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 1.5
+      ) {
+        return;
+      }
       if (actorReadyLockTurnRef.current === view.turnNumber) return;
       actorReadyLockTurnRef.current = view.turnNumber;
       if (actorReadyUnlockTimerRef.current !== null) {
@@ -1421,7 +1437,10 @@ export function PlayerView({
     if (action.type === "gm_next" || action.type === "gm_show_leaderboard") {
       if (Date.now() - phaseEnteredAtRef.current < 350) return;
       if (lastGmNextPhaseRef.current === phaseTurnKey) return;
-      lastGmNextAtRef.current = Date.now();
+      const pointer = lastPointerDownRef.current;
+      lastGmNextPointRef.current = pointer
+        ? { x: pointer.x, y: pointer.y, t: Date.now() }
+        : null;
       lastGmNextPhaseRef.current = phaseTurnKey;
       if (gmNextUnlockTimerRef.current !== null) {
         window.clearTimeout(gmNextUnlockTimerRef.current);

@@ -886,6 +886,9 @@ function handleUpdateAnswers(
   if (state.phase !== "writing") {
     return { state, error: "Answers can only be edited during the writing phase." };
   }
+  if (state.paused) {
+    return { state, error: "The round is paused — wait for the host to resume." };
+  }
   const entry = findRosterEntry(state, actor.participantId);
   if (!entry || !entry.competing) {
     return { state, error: "Only competing players can write answers." };
@@ -918,6 +921,9 @@ function handleLockIn(
 ): TransitionResult<NpatState> {
   if (state.phase !== "writing") {
     return { state, error: "You can only lock in during the writing phase." };
+  }
+  if (state.paused) {
+    return { state, error: "The round is paused — wait for the host to resume." };
   }
   const entry = findRosterEntry(state, actor.participantId);
   if (!entry || !entry.competing) {
@@ -1297,6 +1303,7 @@ export function handleTimer(
 
 function maybeAutoAdvanceWriting(next: NpatState, effects: GameEffect[]): void {
   if (next.phase !== "writing") return;
+  if (next.paused) return;
   if (!allConnectedCompetitorsLocked(next)) return;
   openReview(next, effects);
 }
@@ -1573,7 +1580,7 @@ export function projectState(state: NpatState, viewer: StateViewer): NpatView {
 
   const timerActive = activeTimerIdForPhase(state.phase) !== null;
   const canWrite =
-    state.phase === "writing" && isCompeting && myConnected && !myLockedIn;
+    state.phase === "writing" && isCompeting && myConnected && !myLockedIn && !state.paused;
   const canFlag =
     state.phase === "review" && state.config.allowGroupVeto && isCompeting && myConnected;
 

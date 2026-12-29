@@ -427,6 +427,7 @@ export function SetupPanel({
                     fontSize: 12,
                     fontWeight: 800,
                     minHeight: 40,
+                    minWidth: 44,
                     borderRadius: 999,
                     background: active ? PALETTE.sageBtn : PALETTE.card,
                     color: active ? PALETTE.sageBtnText : PALETTE.espresso,

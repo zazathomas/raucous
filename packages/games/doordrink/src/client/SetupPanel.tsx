@@ -410,6 +410,8 @@ export function SetupPanel({
                   padding: "6px 12px",
                   fontSize: 12,
                   fontWeight: 800,
+                  minHeight: 40,
+                  minWidth: 44,
                   background: active ? PALETTE.crimson : PALETTE.card,
                   color: active ? "#FFFFFF" : PALETTE.espresso,
                   border: `1px solid ${active ? PALETTE.crimson : PALETTE.borderStrong}`,

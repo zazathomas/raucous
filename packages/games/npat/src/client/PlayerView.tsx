@@ -701,7 +701,9 @@ function WritingPhase({
           </div>
           {!view.canWrite && !view.myLockedIn ? (
             <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.terracotta }}>
-              You are disconnected — reconnect to keep editing and lock in.
+              {view.paused
+                ? "The round is paused — wait for the host to resume."
+                : "You are disconnected — reconnect to keep editing and lock in."}
             </div>
           ) : null}
         </PlayerCard>

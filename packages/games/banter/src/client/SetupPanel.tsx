@@ -480,6 +480,7 @@ export function SetupPanel({
                       fontSize: 12,
                       fontWeight: 800,
                       minHeight: 40,
+                      minWidth: 44,
                       borderRadius: 999,
                       background: active ? PALETTE.plum : PALETTE.card,
                       color: active ? "#FFFFFF" : PALETTE.espresso,
@@ -503,6 +504,7 @@ export function SetupPanel({
                     padding: "6px 11px",
                     fontSize: 12,
                     minHeight: 40,
+                    minWidth: 44,
                     borderRadius: 999,
                     marginLeft: "auto",
                   }}

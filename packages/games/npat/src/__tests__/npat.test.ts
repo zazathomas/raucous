@@ -836,6 +836,34 @@ describe("Phase flow, timers and GM controls", () => {
     });
   });
 
+  it("honours host pause during writing: edits, lock-ins and auto-advance stay frozen", () => {
+    const { ctx, state } = startWriting([ADA, BEN], { packId: CLASSIC_PACK });
+    const nameCat = categoryId(state, 0);
+    const paused = noError(act(ctx, state, actorOf(MOD_GM), { type: "pause_timer" }));
+    expect(paused.paused).toBe(true);
+    expect(viewOf(paused, viewerOf(ADA)).canWrite).toBe(false);
+    expect(viewOf(paused, viewerOf(ADA)).canLockIn).toBe(false);
+    expect(
+      act(ctx, paused, actorOf(ADA), { type: "update_answers", answers: { [nameCat]: "Ada" } }).error,
+    ).toBeTruthy();
+    expect(
+      act(ctx, paused, actorOf(ADA), { type: "lock_in", answers: { [nameCat]: "Ada" } }).error,
+    ).toBeTruthy();
+    // A disconnect while paused must not auto-open review or clear the pause.
+    const afterDisconnect = noError(
+      handleParticipantChange(ctx, paused, { type: "disconnected", participantId: "ben" }),
+    );
+    expect(afterDisconnect.phase).toBe("writing");
+    expect(afterDisconnect.paused).toBe(true);
+    // Resuming unfreezes writing; locking in the remaining connected competitor opens review.
+    const resumed = noError(act(ctx, afterDisconnect, actorOf(MOD_GM), { type: "resume_timer" }));
+    const reviewed = noError(
+      act(ctx, resumed, actorOf(ADA), { type: "lock_in", answers: { [nameCat]: "Ada" } }),
+    );
+    expect(reviewed.phase).toBe("review");
+    expect(reviewed.paused).toBe(false);
+  });
+
   it("rejects wrong-phase and non-GM timer/advance actions", () => {
     const { ctx, state } = start([ADA, BEN]);
     for (const action of [
