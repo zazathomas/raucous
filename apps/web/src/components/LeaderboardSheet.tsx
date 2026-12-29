@@ -408,11 +408,11 @@ function GameTab({
       <div>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className={cn("font-display text-lg font-bold leading-tight", t.title)}>
+            <p className={cn("font-display text-lg font-bold leading-tight", t.title)} style={{ overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}>
               {leaderboard.title}
             </p>
             {leaderboard.subtitle ? (
-              <p className={cn("mt-0.5 text-xs leading-snug", t.subtitle)}>
+              <p className={cn("mt-0.5 text-xs leading-snug", t.subtitle)} style={{ overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}>
                 {leaderboard.subtitle}
               </p>
             ) : activeGameName ? (

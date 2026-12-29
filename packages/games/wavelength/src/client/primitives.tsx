@@ -582,6 +582,10 @@ export function StandingsBoard({
           fontSize: 18,
           fontWeight: 900,
           color: dark ? PALETTE.feltText : PALETTE.espresso,
+          minWidth: 0,
+          maxWidth: "100%",
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         {leaderboard.title}

@@ -1077,7 +1077,7 @@ export function StageView({
               {isTeams ? "Team Standings" : "Leaderboard"}
             </h2>
             <span style={{ marginLeft: "auto", fontSize: "clamp(14px, 1.6vw, 20px)", color: STAGE.stone }}>
-              {leaderboard?.subtitle ?? "Live standings"}
+              <span style={{ minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word", display: "inline-block" }}>{leaderboard?.subtitle ?? "Live standings"}</span>
             </span>
           </div>
           <div style={{ display: "grid", gap: 12 }}>

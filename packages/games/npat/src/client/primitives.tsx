@@ -700,7 +700,7 @@ export function StandingsBoard({
           flexWrap: "wrap",
         }}
       >
-        <h3 style={{ margin: 0, fontSize: dark ? 22 : 18, fontWeight: 800, color: titleColor }}>
+        <h3 style={{ margin: 0, fontSize: dark ? 22 : 18, fontWeight: 800, color: titleColor, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
           {leaderboard.title}
         </h3>
         {leaderboard.subtitle ? (

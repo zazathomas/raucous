@@ -428,7 +428,10 @@ export function VictoryCeremony({
         >
           {gameName}
         </h1>
-        <p className={cn("mt-1 text-sm font-medium", mutedColor)}>
+        <p
+          className={cn("mt-1 text-sm font-medium", mutedColor)}
+          style={{ overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}
+        >
           {tiedWinners
             ? "Shared crown — top scores are dead level!"
             : leaderboard?.subtitle ?? leaderboard?.title ?? "Final standings are in!"}

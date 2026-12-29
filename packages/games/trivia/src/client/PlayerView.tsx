@@ -1558,7 +1558,7 @@ export function PlayerView({
                 {isTeams ? "Team Standings" : "Leaderboard"}
               </div>
               <div style={{ fontSize: 12.5, color: WARM.stone }}>
-                {leaderboard?.subtitle ?? "Live standings"}
+                <span style={{ minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word", display: "inline-block" }}>{leaderboard?.subtitle ?? "Live standings"}</span>
               </div>
             </div>
           </div>
