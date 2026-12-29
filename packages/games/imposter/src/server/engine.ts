@@ -1110,6 +1110,55 @@ function upsertRosterEntry(state: ImposterState, participant: GameParticipant): 
   }
 }
 
+function reconcileRoundImposters(state: ImposterState): void {
+  if (
+    state.roundOutcome !== null ||
+    state.phase === "reveal" ||
+    state.phase === "leaderboard" ||
+    state.phase === "podium"
+  ) {
+    return;
+  }
+  const entries = inRoundEntries(state);
+  const validIds = new Set(entries.map((entry) => entry.id));
+  const before = [...state.imposterIds];
+  let nextImposters = state.imposterIds.filter((id) => validIds.has(id));
+  const desired = clampImposterCount(state.config.imposterCount, entries.length);
+  state.effectiveImposterCount = desired;
+  if (nextImposters.length > desired) {
+    nextImposters = nextImposters.slice(0, desired);
+  }
+  if (nextImposters.length < desired) {
+    const candidates = entries
+      .filter((entry) => !nextImposters.includes(entry.id))
+      .sort((a, b) => Number(b.connected) - Number(a.connected));
+    while (nextImposters.length < desired && candidates.length > 0) {
+      const picked = candidates.shift();
+      if (picked) nextImposters.push(picked.id);
+    }
+  }
+  const changed =
+    before.length !== nextImposters.length ||
+    before.some((id, index) => nextImposters[index] !== id);
+  if (!changed) return;
+  state.imposterIds = nextImposters;
+  if (state.phase === "roles") {
+    // New imposters must re-open their updated secret card and confirm ready.
+    state.readyParticipantIds = state.readyParticipantIds.filter(
+      (id) => !nextImposters.includes(id),
+    );
+  }
+  state.dealVersion += 1;
+}
+
+function removeParticipantFromRound(state: ImposterState, participantId: string): void {
+  state.speakerOrder = state.speakerOrder.filter((id) => id !== participantId);
+  state.readyParticipantIds = state.readyParticipantIds.filter((id) => id !== participantId);
+  delete state.votes[participantId];
+  clampSpeakerIndex(state);
+  reconcileRoundImposters(state);
+}
+
 function maybeAutoAdvanceRoles(state: ImposterState, effects: GameEffect[]): void {
   if (state.phase === "roles" && allConnectedInRoundReady(state)) {
     enterClueCircle(state, effects);
@@ -1135,7 +1184,13 @@ export function handleParticipantChange(
     case "joined":
     case "profile_updated": {
       const next = cloneState(state);
+      const existing = findRosterEntry(next, event.participant.id);
+      const wasCompeting = existing?.competing ?? false;
       upsertRosterEntry(next, event.participant);
+      const updated = findRosterEntry(next, event.participant.id);
+      if (wasCompeting && updated && !updated.competing) {
+        removeParticipantFromRound(next, updated.id);
+      }
       return { state: next };
     }
 
@@ -1174,10 +1229,7 @@ export function handleParticipantChange(
       });
 
       if (!entry.competing) {
-        next.speakerOrder = next.speakerOrder.filter((id) => id !== entry.id);
-        next.readyParticipantIds = next.readyParticipantIds.filter((id) => id !== entry.id);
-        delete next.votes[entry.id];
-        clampSpeakerIndex(next);
+        removeParticipantFromRound(next, entry.id);
       }
 
       const effects: GameEffect[] = [];
@@ -1192,12 +1244,7 @@ export function handleParticipantChange(
       }
       const next = cloneState(state);
       next.roster = next.roster.filter((p) => p.id !== event.participantId);
-      next.speakerOrder = next.speakerOrder.filter((id) => id !== event.participantId);
-      next.readyParticipantIds = next.readyParticipantIds.filter(
-        (id) => id !== event.participantId,
-      );
-      delete next.votes[event.participantId];
-      clampSpeakerIndex(next);
+      removeParticipantFromRound(next, event.participantId);
 
       const effects: GameEffect[] = [];
       maybeAutoAdvanceRoles(next, effects);

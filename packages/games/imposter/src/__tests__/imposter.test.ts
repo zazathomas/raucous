@@ -1733,6 +1733,52 @@ describe("Late joiners & participant events", () => {
     expect(left.state.roster.some((p) => p.id === "ben")).toBe(false);
   });
 
+  it("reassigns the imposter when the imposter leaves or switches to moderating mid-round", () => {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, DEE],
+      { packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    const imp = state.imposterIds[0] ?? "";
+    const swapped = handleParticipantChange(state, {
+      type: "gm_changed",
+      participantId: imp,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(swapped.imposterIds).toHaveLength(1);
+    expect(swapped.imposterIds).not.toContain(imp);
+    expect(swapped.speakerOrder).toContain(swapped.imposterIds[0]);
+    expect(swapped.readyParticipantIds).not.toContain(swapped.imposterIds[0]);
+
+    const voting = enterVoting(ctx, swapped);
+    const newImp = voting.imposterIds[0] ?? "";
+    const crew = crewOf(voting);
+    const votes: Record<string, string> = {};
+    for (const id of voting.speakerOrder) {
+      votes[id] = id === newImp ? (crew[0] ?? id) : newImp;
+    }
+    const { state: revealed } = castVotes(ctx, voting, votes);
+    expect(revealed.roundOutcome?.outcome).toBe("crew_wins");
+    expect(revealed.roundOutcome?.imposterIds).toEqual([newImp]);
+    expect(revealed.participantScores[newImp] ?? 0).toBe(0);
+    expect(crew.some((id) => (revealed.participantScores[id] ?? 0) === 3)).toBe(true);
+
+    const other = start(
+      [ADA, BEN, CY, DEE],
+      { packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    const leftImp = other.state.imposterIds[0] ?? "";
+    const leftState = handleParticipantChange(other.state, {
+      type: "left",
+      participantId: leftImp,
+    }).state;
+    expect(leftState.imposterIds).toHaveLength(1);
+    expect(leftState.imposterIds).not.toContain(leftImp);
+    expect(leftState.speakerOrder).toContain(leftState.imposterIds[0]);
+  });
+
   it("auto-resolves voting when a disconnected non-voter leaves only voters connected", () => {
     const disconnectedCy = { ...CY, connected: false };
     const { ctx, state } = start(

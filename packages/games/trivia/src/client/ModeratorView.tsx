@@ -282,7 +282,7 @@ export function ModeratorView({
   );
 
   return (
-    <div style={{ display: "grid", gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
       <Keyframes />
 
       {/* Header */}
@@ -723,8 +723,8 @@ export function ModeratorView({
 
       {/* Reveal */}
       {view.phase === "reveal" && question ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
-          <SectionCard style={{ display: "grid", gap: 12, alignContent: "start" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 12, minWidth: 0 }}>
+          <SectionCard style={{ display: "grid", gap: 12, alignContent: "start", minWidth: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <Pill tone="sage">
                 <Sparkles size={12} /> Reveal
@@ -797,12 +797,12 @@ export function ModeratorView({
             ) : null}
           </SectionCard>
 
-          <SectionCard style={{ display: "grid", gap: 9, alignContent: "start" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 9, alignContent: "start", minWidth: 0, overflow: "hidden" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
               <span style={{ fontWeight: 800, fontSize: 14.5 }}>
                 {isTeams ? "Team results" : "Round results"}
               </span>
-              <span style={{ fontSize: 12, color: WARM.stone }}>
+              <span style={{ fontSize: 12, color: WARM.stone, minWidth: 0, overflowWrap: "anywhere" }}>
                 Tap Mark correct / Mark wrong to override
               </span>
             </div>
@@ -816,6 +816,10 @@ export function ModeratorView({
                       gap: 9,
                       padding: "9px 10px",
                       borderRadius: 14,
+                      minWidth: 0,
+                      maxWidth: "100%",
+                      overflow: "hidden",
+                      boxSizing: "border-box",
                       background: teamResult.isCorrect ? WARM.sageSoft : WARM.cream,
                       border: `2px solid ${
                         teamResult.isCorrect ? "#BFE1D5" : WARM.border
@@ -944,6 +948,10 @@ export function ModeratorView({
                       gap: 9,
                       padding: "9px 10px",
                       borderRadius: 14,
+                      minWidth: 0,
+                      maxWidth: "100%",
+                      overflow: "hidden",
+                      boxSizing: "border-box",
                       background: playerResult.isCorrect ? WARM.sageSoft : WARM.cream,
                       border: `1px solid ${playerResult.isCorrect ? "#BFE1D5" : WARM.border}`,
                     }}

@@ -1424,28 +1424,30 @@ function VerdictPhase({
   return (
     <>
       <TopProgress view={view} />
-      <PlayerCard style={{ borderTop: `6px solid ${stampColor}`, gap: 14 }}>
-        <div
-          className="debate-stamp"
-          style={{
-            alignSelf: "center",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "12px 20px",
-            borderRadius: 18,
-            border: `4px solid ${stampColor}`,
-            background: stampBg,
-            color: stampColor,
-            fontSize: 24,
-            fontWeight: 900,
-            letterSpacing: "0.03em",
-            textAlign: "center",
-            boxShadow: "0 4px 0 rgba(31,26,23,0.08)",
-          }}
-        >
-          <StampIcon size={28} strokeWidth={2.5} />
-          {stampLabel}
+      <PlayerCard style={{ borderTop: `6px solid ${stampColor}`, gap: 14, overflow: "hidden" }}>
+        <div className="debate-stamp-frame">
+          <div
+            className="debate-stamp"
+            style={{
+              alignSelf: "center",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "12px 20px",
+              borderRadius: 18,
+              border: `4px solid ${stampColor}`,
+              background: stampBg,
+              color: stampColor,
+              fontSize: 24,
+              fontWeight: 900,
+              letterSpacing: "0.03em",
+              textAlign: "center",
+              boxShadow: "0 4px 0 rgba(31,26,23,0.08)",
+            }}
+          >
+            <StampIcon size={28} strokeWidth={2.5} />
+            {stampLabel}
+          </div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

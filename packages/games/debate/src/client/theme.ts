@@ -155,12 +155,20 @@ export const DEBATE_CSS = `
 .debate-pop { animation: debatePop 0.28s ease-out; }
 
 @keyframes debateStamp {
-  0% { transform: scale(1.7) rotate(-8deg); opacity: 0; }
-  55% { transform: scale(0.94) rotate(-3deg); opacity: 1; }
-  75% { transform: scale(1.03) rotate(-3deg); }
+  0% { transform: scale(1.18) rotate(-7deg); opacity: 0; }
+  55% { transform: scale(0.96) rotate(-3deg); opacity: 1; }
+  75% { transform: scale(1.02) rotate(-3deg); }
   100% { transform: scale(1) rotate(-3deg); opacity: 1; }
 }
 .debate-stamp { animation: debateStamp 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.debate-stamp-frame {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  padding: 2px 0;
+}
 
 @keyframes debateSlideUp {
   from { transform: translateY(24px); opacity: 0; }

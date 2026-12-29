@@ -253,7 +253,7 @@ function IntroPhase({
 
         {view.isCompeting ? (
           <NoteBox tone="sage" icon={<PenLine size={15} />}>
-            You're in! Clear your head and get your sharpest Naija punchline ready.
+            You're in! Clear your head and get your sharpest punchline ready.
           </NoteBox>
         ) : view.isModerating ? (
           <NoteBox tone="plum" icon={<ShieldCheck size={15} />}>

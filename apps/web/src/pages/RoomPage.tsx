@@ -694,16 +694,11 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
     ) {
       const prevRecord = previousDraft as Record<string, unknown>;
       const nextRecord = next as Record<string, unknown>;
-      const baseRecord = base as Record<string, unknown>;
-      const combined: Record<string, unknown> = { ...prevRecord };
-      for (const key of Object.keys(nextRecord)) {
-        const nextValue = nextRecord[key];
-        const baseValue = baseRecord[key];
-        if (JSON.stringify(nextValue) !== JSON.stringify(baseValue)) {
-          combined[key] = nextValue;
-        }
-      }
-      merged = combined;
+      // `next` is always generated from the SetupPanel's newest config (full
+      // config object), while `prevRecord` may lag one render behind a server
+      // broadcast. Overlay `next` on `prevRecord` instead of dropping keys that
+      // happen to match `base` (which could resurrect stale values).
+      merged = { ...prevRecord, ...nextRecord };
     }
     draftConfigGameIdRef.current = gid;
     draftConfigRef.current = merged;

@@ -878,27 +878,31 @@ export function StageView({
             alignItems: "center",
             gap: "clamp(8px, 1.2vw, 16px)",
             textAlign: "center",
+            maxWidth: "100%",
+            overflow: "hidden",
           }}
         >
-          <div
-            className="debate-stamp"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 12,
-              padding: "clamp(8px, 1vw, 14px) clamp(18px, 2.2vw, 34px)",
-              borderRadius: 20,
-              border: `4px solid ${stampColor}`,
-              background: "rgba(28, 24, 21, 0.72)",
-              color: stampColor,
-              fontSize: "clamp(22px, min(3.4vw, 5.4vh), 48px)",
-              fontWeight: 900,
-              letterSpacing: "0.02em",
-              boxShadow: "0 20px 50px rgba(0,0,0,0.45)",
-            }}
-          >
-            <StampIcon size={54} strokeWidth={2.5} />
-            {stampLabel}
+          <div className="debate-stamp-frame">
+            <div
+              className="debate-stamp"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 12,
+                padding: "clamp(8px, 1vw, 14px) clamp(18px, 2.2vw, 34px)",
+                borderRadius: 20,
+                border: `4px solid ${stampColor}`,
+                background: "rgba(28, 24, 21, 0.72)",
+                color: stampColor,
+                fontSize: "clamp(22px, min(3.4vw, 5.4vh), 48px)",
+                fontWeight: 900,
+                letterSpacing: "0.02em",
+                boxShadow: "0 20px 50px rgba(0,0,0,0.45)",
+              }}
+            >
+              <StampIcon size={54} strokeWidth={2.5} />
+              {stampLabel}
+            </div>
           </div>
 
           <div

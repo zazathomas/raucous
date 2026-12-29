@@ -325,7 +325,7 @@ function DistributionBars({ view }: { view: TriviaView }) {
                   color: isCorrect ? WARM.sage : WARM.stone,
                 }}
               >
-                <span>
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   {palette.key}. {option}
                 </span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -559,6 +559,10 @@ function PlayerResultRow({
         gap: 10,
         padding: "9px 10px",
         borderRadius: 14,
+        minWidth: 0,
+        maxWidth: "100%",
+        overflow: "hidden",
+        boxSizing: "border-box",
         background: result.isCorrect ? WARM.sageSoft : WARM.cream,
         border: `1px solid ${result.isCorrect ? "#BFE1D5" : WARM.border}`,
         animationDelay: `${index * 40}ms`,
@@ -671,6 +675,10 @@ function TeamResultRow({
         gap: 10,
         padding: "10px 11px",
         borderRadius: 14,
+        minWidth: 0,
+        maxWidth: "100%",
+        overflow: "hidden",
+        boxSizing: "border-box",
         background: result.isCorrect ? WARM.sageSoft : WARM.cream,
         border: `${isMyTeam ? 2 : 1}px solid ${
           isMyTeam ? result.colorHex : result.isCorrect ? "#BFE1D5" : WARM.border
@@ -1006,7 +1014,7 @@ export function PlayerView({
   /* ------------------------------- Intro -------------------------------- */
   if (view.phase === "intro") {
     return (
-      <div style={{ display: "grid", gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
         <Keyframes />
         {header}
         {teamStrip}
@@ -1168,7 +1176,7 @@ export function PlayerView({
   if (view.phase === "question") {
     const mySubmission = view.mySubmission;
     return (
-      <div style={{ display: "grid", gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
         <Keyframes />
         {header}
         {teamStrip}
@@ -1365,7 +1373,7 @@ export function PlayerView({
     const questionForReveal = view.currentQuestion;
     const hasMore = view.questionIndex + 1 < view.totalQuestions;
     return (
-      <div style={{ display: "grid", gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
         <Keyframes />
         {header}
         {teamStrip}
@@ -1481,7 +1489,7 @@ export function PlayerView({
         )}
 
         {reveal ? (
-          <SectionCard style={{ display: "grid", gap: 12 }}>
+          <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0, overflow: "hidden" }}>
             <div style={{ fontWeight: 800, fontSize: 14, color: WARM.espresso }}>
               {isTeams ? "How the squads answered" : "How the table answered"}
             </div>
@@ -1522,7 +1530,7 @@ export function PlayerView({
   if (view.phase === "leaderboard") {
     const entries = leaderboard?.entries ?? [];
     return (
-      <div style={{ display: "grid", gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
         <Keyframes />
         {header}
         {teamStrip}
@@ -1681,7 +1689,7 @@ export function PlayerView({
   const entries = leaderboard?.entries ?? [];
   const topThree = isTeams ? entries : entries.slice(0, 3);
   return (
-    <div style={{ display: "grid", gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
       <Keyframes />
       {header}
       {teamStrip}

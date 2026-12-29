@@ -782,7 +782,7 @@ export function SetupPanel({
         <span>
           {config.roundCount} {config.roundCount === 1 ? "round" : "rounds"} · {totalClashes}{" "}
           {totalClashes === 1 ? "clash" : "clashes"} · about {estimatedMinutes}{" "}
-          {estimatedMinutes === 1 ? "minute" : "minutes"} of Naija banter
+          {estimatedMinutes === 1 ? "minute" : "minutes"} of party banter
         </span>
       </div>
     </div>

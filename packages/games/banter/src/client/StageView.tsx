@@ -230,7 +230,7 @@ function StageIntro({
           ? "Double points. All-In chaos. Every vote is worth 200 points and a 100% Clean Sweep pays a 250-point Banter Knockout bonus."
           : view.matchupMode === "all_in"
             ? "One prompt for the whole table — everyone writes one punchline, then the room votes for the funniest caption (never their own)."
-            : "1v1 duels — pair off, write your sharpest Naija punchline, then the room votes on each clash one by one."}
+            : "1v1 duels — pair off, write your sharpest punchline, then the room votes on each clash one by one."}
       </div>
 
       {competing.length > 0 ? (
@@ -332,7 +332,7 @@ function StageWriting({ view, timer }: { view: BanterView; timer: GameTimerState
               lineHeight: 1.42,
             }}
           >
-            Everybody is cooking up a Naija punchline. Prompts and captions stay secret until the
+            Everybody is cooking up a punchline. Prompts and captions stay secret until the
             reveal!
           </div>
         </div>
