@@ -86,16 +86,3 @@ export function computeCoverage(manifests, adapters) {
     return row;
   });
 }
-
-export function coverageGaps(rows) {
-  const gaps = [];
-  for (const row of rows) {
-    if (!row.adapter) {
-      gaps.push({ gameId: row.id, missing: ["adapter", ...DEEP_SUITES.filter((s) => !row.suites[s])] });
-      continue;
-    }
-    const missing = DEEP_SUITES.filter((s) => !row.suites[s]);
-    if (missing.length) gaps.push({ gameId: row.id, missing });
-  }
-  return gaps;
-}

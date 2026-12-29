@@ -438,15 +438,30 @@ export async function run() {
     await returnToLobby(host, all.filter((c) => !c.closed));
 
     // Tier-2 adapter hooks for games not covered by the inline copy blocks.
+    // Use a fresh live table so future adapters never inherit sockets closed by the inline checks above.
     const copyManifests = await discoverGames();
     const copyAdapters = await loadAdapters();
-    for (const m of copyManifests) {
-      const adapter = copyAdapters.get(m.id);
-      if (typeof adapter?.copy === "function") {
-        await adapter.copy({
-          roomCode, seats, host, guests, stage, all, tracker, browser, report, hostPhone, guestPhone, tvPage, returnToLobby, sleep, manifest: m,
+    const copyHookGames = copyManifests.filter((m) => typeof copyAdapters.get(m.id)?.copy === "function");
+    if (copyHookGames.length > 0) {
+      const hookTable = await setupRoomTable(tracker, {
+        tag: "C",
+        roomName: "QA Scan Copy Hooks",
+        names: ["CopyHookHost", "CopyHookP2", "CopyHookP3", "CopyHookP4", "CopyHookP5"],
+        stage: true,
+      });
+      const hookHostPhone = await openPhone(browser, tracker, { path: `/room/${hookTable.roomCode}`, session: hookTable.seats[0], theme: "riso", label: "copy-hook-host", bag });
+      const hookGuestPhone = await openPhone(browser, tracker, { path: `/room/${hookTable.roomCode}`, session: hookTable.seats[1], theme: "clubhouse", label: "copy-hook-guest", bag });
+      const hookTvPage = await openStage(browser, tracker, { roomCode: hookTable.roomCode, theme: "riso", label: "copy-hook-stage", bag });
+      await hookHostPhone.page.waitForSelector("text=At the Table", { timeout: 10000 }).catch(() => {});
+      for (const m of copyHookGames) {
+        await copyAdapters.get(m.id).copy({
+          roomCode: hookTable.roomCode, seats: hookTable.seats, host: hookTable.host, guests: hookTable.guests, stage: hookTable.stage, all: hookTable.all,
+          tracker, browser, report, hostPhone: hookHostPhone, guestPhone: hookGuestPhone, tvPage: hookTvPage, returnToLobby, sleep, manifest: m,
         });
       }
+      await hookHostPhone.ctx.close().catch(() => {});
+      await hookGuestPhone.ctx.close().catch(() => {});
+      await hookTvPage.ctx.close().catch(() => {});
     }
 
     reportPageHygiene(bag, report, "H1");

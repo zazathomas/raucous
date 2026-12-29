@@ -72,10 +72,14 @@ export async function run() {
       `games=${manifests.length} invalid=${manifests.filter((m) => !(m.id && m.name && Array.isArray(m.rules) && m.rules.length >= 3)).map((m) => m.id).join(",") || "none"}`,
     );
 
+    // Size the generic room dynamically: at least 5 seats, or the largest minPlayers in the registry.
+    const requiredSeats = Math.max(5, ...manifests.map((m) => Number(m.minPlayers) || 2));
+    const seatNames = [NICK_24_A, NICK_24_B, "GenericModHost", "GenericP4", "GenericP5"];
+    for (let i = 6; i <= requiredSeats; i += 1) seatNames.push(`GenericP${i}`);
     const table = await setupRoomTable(tracker, {
       tag: "N",
       roomName: ROOM_NAME_60,
-      names: [NICK_24_A, NICK_24_B, "GenericModHost", "GenericP4", "GenericP5"],
+      names: seatNames.slice(0, requiredSeats),
       stage: true,
     });
     const { roomCode, seats, host, guests, stage, all } = table;

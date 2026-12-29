@@ -848,16 +848,34 @@ export async function run() {
     }
 
     // Tier-2 adapter hooks for games not covered by the inline guard/invariant blocks.
+    // Use a fresh live table so future adapters never inherit sockets closed by the inline checks above.
     const guardManifests = await discoverGames();
     const guardAdapters = await loadAdapters();
-    for (const m of guardManifests) {
-      const adapter = guardAdapters.get(m.id);
-      if (typeof adapter?.guards === "function") {
-        await adapter.guards({
-          roomCode, seats, host, guests: [p2, p3, p4], p2, p3, p4, stage, all, byId,
-          tracker, browser, report, hostPhone, returnToLobby, sleep, manifest: m,
+    const guardHookGames = guardManifests.filter((m) => typeof guardAdapters.get(m.id)?.guards === "function");
+    if (guardHookGames.length > 0) {
+      const hookTable = await setupRoomTable(tracker, {
+        tag: "V",
+        roomName: "QA Scan Guard Hooks",
+        names: ["HookHost", "HookP2", "HookP3", "HookP4"],
+        stage: true,
+      });
+      const hookHostPhone = await openPhone(browser, tracker, {
+        path: `/room/${hookTable.roomCode}`,
+        session: hookTable.seats[0],
+        theme: "riso",
+        label: "guards-hook-host",
+        bag,
+      });
+      await hookHostPhone.page.waitForSelector("text=At the Table", { timeout: 10000 }).catch(() => {});
+      const [g2, g3, g4] = hookTable.guests;
+      for (const m of guardHookGames) {
+        await guardAdapters.get(m.id).guards({
+          roomCode: hookTable.roomCode, seats: hookTable.seats, host: hookTable.host,
+          guests: hookTable.guests, p2: g2, p3: g3, p4: g4, stage: hookTable.stage, all: hookTable.all, byId: hookTable.byId,
+          tracker, browser, report, hostPhone: hookHostPhone, returnToLobby, sleep, manifest: m,
         });
       }
+      await hookHostPhone.ctx.close().catch(() => {});
     }
 
     reportPageHygiene(bag, report, "H1");

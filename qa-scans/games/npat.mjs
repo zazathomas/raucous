@@ -1,5 +1,3 @@
-import { PACK_CAT_58 } from "../lib/stress.mjs";
-
 export default {
   id: "npat",
   inlineCoverage: ["secrets", "guards", "copy"],
