@@ -1338,17 +1338,38 @@ export function PlayerView({
   const lastPromptActionKeyRef = useRef<string | null>(null);
   const lastScoringAtRef = useRef(0);
   const actorReadyLockTurnRef = useRef<number | null>(null);
+  const actorReadyUnlockTimerRef = useRef<number | null>(null);
+  const promptActionUnlockTimerRef = useRef<number | null>(null);
 
   if (lastPhaseTurnKeyRef.current !== phaseTurnKey) {
     lastPhaseTurnKeyRef.current = phaseTurnKey;
     phaseEnteredAtRef.current = Date.now();
     lastPromptActionKeyRef.current = null;
     lastScoringAtRef.current = 0;
+    if (promptActionUnlockTimerRef.current !== null) {
+      window.clearTimeout(promptActionUnlockTimerRef.current);
+      promptActionUnlockTimerRef.current = null;
+    }
+    if (actorReadyUnlockTimerRef.current !== null) {
+      window.clearTimeout(actorReadyUnlockTimerRef.current);
+      actorReadyUnlockTimerRef.current = null;
+    }
   }
 
   useEffect(() => {
     if (view.phase !== "ready") actorReadyLockTurnRef.current = null;
   }, [view.phase]);
+
+  useEffect(() => {
+    return () => {
+      if (actorReadyUnlockTimerRef.current !== null) {
+        window.clearTimeout(actorReadyUnlockTimerRef.current);
+      }
+      if (promptActionUnlockTimerRef.current !== null) {
+        window.clearTimeout(promptActionUnlockTimerRef.current);
+      }
+    };
+  }, []);
 
   const isActingFresh = () => Date.now() - phaseEnteredAtRef.current < 350;
 
@@ -1356,6 +1377,14 @@ export function PlayerView({
     if (action.type === "actor_ready") {
       if (actorReadyLockTurnRef.current === view.turnNumber) return;
       actorReadyLockTurnRef.current = view.turnNumber;
+      if (actorReadyUnlockTimerRef.current !== null) {
+        window.clearTimeout(actorReadyUnlockTimerRef.current);
+      }
+      // Release the optimistic lock if the tap never reached the server (e.g. socket blip).
+      actorReadyUnlockTimerRef.current = window.setTimeout(() => {
+        actorReadyLockTurnRef.current = null;
+        actorReadyUnlockTimerRef.current = null;
+      }, 1200);
       dispatch(action);
       return;
     }
@@ -1366,6 +1395,13 @@ export function PlayerView({
       if (lastPromptActionKeyRef.current === promptActionKey) return;
       lastPromptActionKeyRef.current = promptActionKey;
       lastScoringAtRef.current = nowMs;
+      if (promptActionUnlockTimerRef.current !== null) {
+        window.clearTimeout(promptActionUnlockTimerRef.current);
+      }
+      promptActionUnlockTimerRef.current = window.setTimeout(() => {
+        lastPromptActionKeyRef.current = null;
+        promptActionUnlockTimerRef.current = null;
+      }, 1200);
       dispatch(action);
       return;
     }

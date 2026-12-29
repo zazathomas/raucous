@@ -566,7 +566,7 @@ function SoloActivePhase({
               </div>
               <div style={{ fontSize: 15, fontWeight: 800 }}>
                 {spotlight
-                  ? `Waiting on ${spotlight.nickname} to do the dare or take the penalty…`
+                  ? `Waiting on ${spotlight.nickname} to do the dare or take ${view.config.nonAlcoholMode ? "the penalty" : "the shot"}…`
                   : "Waiting for a player to take the hot seat…"}
               </div>
             </div>

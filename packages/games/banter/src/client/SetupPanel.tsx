@@ -320,7 +320,7 @@ export function SetupPanel({
   const resolvedKind = banterResolveMatchupKind(config.matchupMode, competingCount, "standard");
   const standardRounds = Math.max(0, config.roundCount - 1);
   const duelsPerRound =
-    resolvedKind === "duel" ? Math.max(1, Math.ceil(competingCount / 2)) : 1;
+    resolvedKind === "duel" ? Math.max(1, Math.floor(competingCount / 2)) : 1;
   const totalClashes = standardRounds * duelsPerRound + 1;
   const totalSeconds =
     config.roundCount * (config.writeSeconds + 10) +

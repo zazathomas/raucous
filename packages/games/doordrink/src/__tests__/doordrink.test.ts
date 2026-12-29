@@ -1618,6 +1618,25 @@ describe("Do or Drink GM controls & participant events", () => {
     ]);
   });
 
+  it("rotates the solo hot seat when the spotlight player disconnects", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo-timer"], turnSeconds: 0 },
+      { packs: [soloPack("custom-solo-timer", 1)] },
+    );
+    const spotlightId = state.spotlightPlayerId;
+    expect(spotlightId).toBeTruthy();
+    const disconnected = noError(
+      handleParticipantChange(ctx, state, {
+        type: "disconnected",
+        participantId: spotlightId ?? "",
+      }),
+    );
+    expect(disconnected.phase).toBe("card_active");
+    expect(disconnected.spotlightPlayerId).not.toBe(spotlightId);
+    expect(disconnected.spotlightPlayerId).toBeTruthy();
+  });
+
   it("updates reconnection state without leaking or losing progress", () => {
     const { ctx, state } = startActive(
       CORE,

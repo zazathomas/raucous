@@ -28,6 +28,7 @@ import {
   GameIcon,
   QrCodeCard,
   RaucousLogo,
+  RaucousMark,
   ToastStack,
 } from "../components/ui";
 import { useClubAuth } from "../context/ClubAuthContext";
@@ -140,8 +141,8 @@ export function StagePage() {
   if (errorCode === "ROOM_NOT_FOUND" || errorCode === "INVALID_TOKEN") {
     return (
       <div className="bg-stage-felt flex min-h-dvh flex-col items-center justify-center gap-5 px-6 py-12 text-[#FAF6EF]">
-        <div className="font-display flex h-16 w-16 items-center justify-center rounded-3xl bg-terracotta text-3xl font-black text-white">
-          G
+        <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-terracotta text-white">
+          <RaucousMark className="h-10 w-10" />
         </div>
         <div className="max-w-md text-center">
           <h1 className="font-display text-4xl font-black">Room not found</h1>

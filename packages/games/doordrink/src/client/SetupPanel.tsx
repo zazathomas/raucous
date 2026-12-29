@@ -114,6 +114,9 @@ function SegmentedButton<T extends string | number>({
       disabled={disabled}
       style={{
         flex: 1,
+        width: "100%",
+        minWidth: 40,
+        minHeight: 40,
         padding: "10px 12px",
         fontSize: 14,
         background: active ? accent : PALETTE.card,

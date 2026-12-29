@@ -14,7 +14,7 @@ import {
   Trophy,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type {
   TabooAction,
@@ -213,6 +213,37 @@ export function ModeratorView({
   const isLastTurn = view.turnNumber >= view.totalTurns;
 
   const [confirmEnd, setConfirmEnd] = useState(false);
+
+  // Guard card-resolving buttons against accidental rapid double-taps so one
+  // gesture never resolves two consecutive cards (mirrors PlayerView).
+  const cardActionLockRef = useRef(false);
+  const [cardActionLocked, setCardActionLocked] = useState(false);
+  const cardLockTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cardLockTimerRef.current !== null) {
+        window.clearTimeout(cardLockTimerRef.current);
+      }
+    };
+  }, []);
+
+  const guardedDispatch = (action: TabooAction) => {
+    if (action.type === "got_it" || action.type === "buzz_taboo" || action.type === "pass") {
+      if (cardActionLockRef.current) return;
+      cardActionLockRef.current = true;
+      setCardActionLocked(true);
+      if (cardLockTimerRef.current !== null) {
+        window.clearTimeout(cardLockTimerRef.current);
+      }
+      cardLockTimerRef.current = window.setTimeout(() => {
+        cardActionLockRef.current = false;
+        setCardActionLocked(false);
+        cardLockTimerRef.current = null;
+      }, 300);
+    }
+    dispatch(action);
+  };
 
   // Any phase or turn change cancels a pending "tap again to end" confirmation.
   useEffect(() => {
@@ -606,8 +637,8 @@ export function ModeratorView({
           <button
             type="button"
             className="taboo-btn taboo-btn-sage"
-            onClick={() => dispatch({ type: "got_it" })}
-            disabled={!view.canAwardGotIt || view.paused}
+            onClick={() => guardedDispatch({ type: "got_it" })}
+            disabled={!view.canAwardGotIt || view.paused || cardActionLocked}
             style={{ minHeight: 60, fontSize: 15 }}
           >
             Got It (+1)
@@ -615,8 +646,8 @@ export function ModeratorView({
           <button
             type="button"
             className="taboo-btn taboo-btn-danger"
-            onClick={() => dispatch({ type: "buzz_taboo" })}
-            disabled={!view.canBuzzTaboo || view.paused}
+            onClick={() => guardedDispatch({ type: "buzz_taboo" })}
+            disabled={!view.canBuzzTaboo || view.paused || cardActionLocked}
             style={{ minHeight: 60, fontSize: 15 }}
           >
             TABOO!
@@ -624,8 +655,8 @@ export function ModeratorView({
           <button
             type="button"
             className="taboo-btn taboo-btn-ochre"
-            onClick={() => dispatch({ type: "pass" })}
-            disabled={!view.canPass || view.paused}
+            onClick={() => guardedDispatch({ type: "pass" })}
+            disabled={!view.canPass || view.paused || cardActionLocked}
             style={{ minHeight: 60, fontSize: 15 }}
           >
             Pass

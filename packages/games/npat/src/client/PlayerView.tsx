@@ -486,11 +486,16 @@ function WritingPhase({
     }));
   };
 
+  const lockInRef = useRef(false);
   const handleLockIn = () => {
-    if (!view.canLockIn || locking) return;
+    if (!view.canLockIn || locking || lockInRef.current) return;
+    lockInRef.current = true;
     setLocking(true);
     lastSentRef.current = draftsStr;
     dispatch({ type: "lock_in", answers: drafts });
+    window.setTimeout(() => {
+      lockInRef.current = false;
+    }, 400);
   };
 
   const filledCount = view.categories.filter(

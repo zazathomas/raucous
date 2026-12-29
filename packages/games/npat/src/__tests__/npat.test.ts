@@ -1355,6 +1355,64 @@ describe("Group veto & GM strike controls", () => {
     expect(struckRow?.keeps).toBe(0);
   });
 
+  it("freezes challenge voter eligibility so later disconnects cannot overturn votes", () => {
+    const { ctx, review, nameCat } = reviewScenario([ADA, BEN, CY, DEE]);
+    const flagged = noError(
+      act(ctx, review, actorOf(ADA), {
+        type: "flag_answer",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+      }),
+    );
+    const tiedKept = noError(
+      act(ctx, flagged, actorOf(CY), {
+        type: "vote_veto",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+        vote: "keep",
+      }),
+    );
+    // Two bystanders drop after the votes were cast: 1 Cap vs 1 Keep must stay kept.
+    let afterDisconnect = noError(
+      handleParticipantChange(ctx, tiedKept, { type: "disconnected", participantId: "ada" }),
+    );
+    afterDisconnect = noError(
+      handleParticipantChange(ctx, afterDisconnect, { type: "disconnected", participantId: "dee" }),
+    );
+    const row = viewOf(afterDisconnect, viewerOf(BEN)).reviewBoard?.categories[0]?.answers.find(
+      (r) => r.participantId === "ben",
+    );
+    expect(row?.strikes).toBe(1);
+    expect(row?.keeps).toBe(1);
+    expect(row?.vetoStruck).toBe(false);
+    expect(row?.struck).toBe(false);
+    expect(row?.points).toBe(10);
+  });
+
+  it("does not auto-strike a 2-player challenge from a lone challenger", () => {
+    const started = startWriting([ADA, BEN], { packId: CLASSIC_PACK });
+    const letter = (started.state.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(started.state, 0);
+    let state = writeAnswers(started.ctx, started.state, ADA, { [nameCat]: `${letter}da` });
+    state = writeAnswers(started.ctx, state, BEN, { [nameCat]: `${letter}mara` });
+    const review = advance(started.ctx, state);
+
+    const flagged = noError(
+      act(started.ctx, review, actorOf(ADA), {
+        type: "flag_answer",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+      }),
+    );
+    const row = viewOf(flagged, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (r) => r.participantId === "ben",
+    );
+    expect(row?.strikes).toBe(1);
+    expect(row?.vetoStruck).toBe(false);
+    expect(row?.struck).toBe(false);
+    expect(row?.points).toBe(NPAT_UNIQUE_POINTS);
+  });
+
   it("turns a duplicate pair into a unique 10 when the other duplicate gets struck", () => {
     const { ctx, review, placeCat } = reviewScenario();
     let state = noError(

@@ -106,12 +106,25 @@ export function ModeratorView({
   const lastPhaseKeyRef = useRef(phaseKey);
   const phaseEnteredAtRef = useRef(0);
   const pendingAdvanceKeyRef = useRef<string | null>(null);
+  const pendingAdvanceTimeoutRef = useRef<number | null>(null);
 
   if (lastPhaseKeyRef.current !== phaseKey) {
     lastPhaseKeyRef.current = phaseKey;
     phaseEnteredAtRef.current = Date.now();
     pendingAdvanceKeyRef.current = null;
+    if (pendingAdvanceTimeoutRef.current !== null) {
+      window.clearTimeout(pendingAdvanceTimeoutRef.current);
+      pendingAdvanceTimeoutRef.current = null;
+    }
   }
+
+  useEffect(() => {
+    return () => {
+      if (pendingAdvanceTimeoutRef.current !== null) {
+        window.clearTimeout(pendingAdvanceTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const isPhaseTransitionFresh = () => Date.now() - phaseEnteredAtRef.current < 350;
 
@@ -119,6 +132,14 @@ export function ModeratorView({
     if (isPhaseTransitionFresh()) return;
     if (pendingAdvanceKeyRef.current === phaseKey) return;
     pendingAdvanceKeyRef.current = phaseKey;
+    if (pendingAdvanceTimeoutRef.current !== null) {
+      window.clearTimeout(pendingAdvanceTimeoutRef.current);
+    }
+    // Release the optimistic lock if the tap never reached the server (e.g. socket blip).
+    pendingAdvanceTimeoutRef.current = window.setTimeout(() => {
+      pendingAdvanceKeyRef.current = null;
+      pendingAdvanceTimeoutRef.current = null;
+    }, 1200);
     dispatch(action);
   };
 

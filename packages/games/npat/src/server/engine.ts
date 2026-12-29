@@ -94,6 +94,8 @@ export interface NpatAnswerVetoState {
   flaggedBy: string[];
   votes: Record<string, NpatVetoVote>;
   gmOverride: NpatGmOverride;
+  /** Eligible non-target voters captured when the challenge opened, so later disconnects cannot flip the majority threshold. */
+  eligibleVoterCount?: number;
 }
 
 export interface NpatState {
@@ -177,6 +179,9 @@ function cloneVetoState(veto: NpatAnswerVetoState): NpatAnswerVetoState {
     flaggedBy: [...veto.flaggedBy],
     votes: { ...veto.votes },
     gmOverride: veto.gmOverride,
+    ...(veto.eligibleVoterCount !== undefined
+      ? { eligibleVoterCount: veto.eligibleVoterCount }
+      : {}),
   };
 }
 
@@ -349,9 +354,6 @@ export function evaluateCategory(
     flaggedByNames: string[];
   }
 
-  const connectedCompetingCount = competitors.filter((entry) => entry.connected).length;
-  const eligibleVoters = Math.max(1, connectedCompetingCount - 1);
-
   const baseRows: BaseRow[] = competitors.map((entry) => {
     const raw = state.answersByParticipant[entry.id]?.[categoryId] ?? "";
     const normalized = normalizeAnswer(raw);
@@ -359,6 +361,10 @@ export function evaluateCategory(
     const startsWithLetter =
       hasAnswer && lowerLetter.length > 0 && normalized.charAt(0) === lowerLetter;
     const veto = state.vetoes[answerKey(entry.id, categoryId)];
+    const currentEligibleVoters = competitors.filter(
+      (candidate) => candidate.connected && candidate.id !== entry.id,
+    ).length;
+    const eligibleVoters = veto?.eligibleVoterCount ?? currentEligibleVoters;
     const flaggedBy = veto ? [...veto.flaggedBy] : [];
     const flaggedByNames = flaggedBy.map(
       (id) => findRosterEntry(state, id)?.nickname ?? id,
@@ -381,9 +387,11 @@ export function evaluateCategory(
       else keeps += 1;
     }
     const gmOverride: NpatGmOverride = veto?.gmOverride ?? "none";
-    // Challenger's own Cap! counts as a strike; strict majority of all eligible
-    // non-target connected voters is required to strike (ties keep the answer).
-    const vetoStruck = strikes > Math.floor(eligibleVoters / 2);
+    // Challenger's own Cap! counts as a strike; a strict majority of eligible
+    // non-target voters captured when the challenge opened is required to strike
+    // (ties keep the answer). With fewer than 2 eligible voters (e.g. a 2-player
+    // table), a lone challenger cannot auto-strike without a GM override.
+    const vetoStruck = eligibleVoters >= 2 && strikes > Math.floor(eligibleVoters / 2);
     const gmStruck = gmOverride === "strike";
     const struck = gmStruck ? true : gmOverride === "keep" ? false : vetoStruck;
 
@@ -984,13 +992,20 @@ function handleFlagAnswer(
   }
 
   const next = cloneState(state);
+  const eligibleVoterCount = state.roster.filter(
+    (entry) => entry.competing && entry.connected && entry.id !== targetParticipantId,
+  ).length;
   const record: NpatAnswerVetoState = next.vetoes[key] ?? {
     targetParticipantId,
     categoryId,
     flaggedBy: [],
     votes: {},
     gmOverride: "none",
+    eligibleVoterCount,
   };
+  if (record.eligibleVoterCount === undefined) {
+    record.eligibleVoterCount = eligibleVoterCount;
+  }
   record.flaggedBy = [...record.flaggedBy, actor.participantId];
   // Calling Cap! immediately registers the challenger's own strike vote.
   if (record.votes[actor.participantId] === undefined) {
@@ -1047,6 +1062,11 @@ function handleVoteVeto(
   const nextRecord = next.vetoes[key];
   if (!nextRecord) {
     return { state, error: "That answer has not been challenged yet." };
+  }
+  if (nextRecord.eligibleVoterCount === undefined) {
+    nextRecord.eligibleVoterCount = state.roster.filter(
+      (entry) => entry.competing && entry.connected && entry.id !== targetParticipantId,
+    ).length;
   }
   nextRecord.votes = { ...nextRecord.votes, [actor.participantId]: vote };
 

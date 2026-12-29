@@ -1282,6 +1282,9 @@ export function handleParticipantChange(
       if (!entry) return { state: next };
       entry.connected = event.type === "reconnected";
       const effects: GameEffect[] = [];
+      if (event.type === "disconnected") {
+        dropPlayerFromCurrentRound(next, event.participantId, effects);
+      }
       maybeAutoCloseTable(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
