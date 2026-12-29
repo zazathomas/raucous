@@ -704,7 +704,7 @@ export function StandingsBoard({
           {leaderboard.title}
         </h3>
         {leaderboard.subtitle ? (
-          <span style={{ fontSize: 12, fontWeight: 600, color: mutedColor }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: mutedColor, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
             {leaderboard.subtitle}
           </span>
         ) : null}
