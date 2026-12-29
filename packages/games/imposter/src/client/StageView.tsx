@@ -114,7 +114,7 @@ function StageShell({
             style={{
               color: PALETTE.feltMuted,
               fontWeight: 700,
-              fontSize: "clamp(12px, 1.3vw, 18px)",
+              fontSize: "clamp(12px, 1.3vw, 18px)", minWidth: 0, maxWidth: "45vw", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
             }}
           >
             {view.packTitles[0] ?? "Club Edition"}

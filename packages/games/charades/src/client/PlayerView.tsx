@@ -139,7 +139,7 @@ function TopProgress({ view }: { view: CharadesView }) {
         <Users size={14} />
         Turn {view.turnNumber} of {Math.max(view.totalTurns, view.turnNumber)}
       </span>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, maxWidth: "50%" }}>
         {view.packTitles.join(" · ") || "Charades"}
       </span>
     </div>

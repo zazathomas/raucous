@@ -306,6 +306,7 @@ export function ModeratorView({
           <div
             style={{
               maxWidth: "100%",
+              minWidth: 0,
               fontSize: 11,
               fontWeight: 700,
               color: PALETTE.muted,

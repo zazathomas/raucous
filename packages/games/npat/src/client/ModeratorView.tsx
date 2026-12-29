@@ -312,8 +312,8 @@ export function ModeratorView({
             >
               <ListChecks size={21} />
             </span>
-            <div>
-              <div className="npat-display" style={{ fontSize: 20, fontWeight: 900 }}>
+            <div style={{ flex: 1, minWidth: 0, maxWidth: "100%" }}>
+              <div className="npat-display" style={{ fontSize: 20, fontWeight: 900, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                 {view.packTitle}
               </div>
               <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>

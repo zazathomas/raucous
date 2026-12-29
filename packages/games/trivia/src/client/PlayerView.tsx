@@ -1050,7 +1050,7 @@ export function PlayerView({
             <Brain size={34} />
           </div>
           <h2 style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: 25 }}>Trivia Night</h2>
-          <p style={{ margin: "6px 0 0", color: WARM.stone, fontSize: 13.5, lineHeight: 1.45 }}>
+          <p style={{ margin: "6px 0 0", color: WARM.stone, fontSize: 13.5, lineHeight: 1.45, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
             {view.selectedSubcategories.length > 0
               ? `${view.totalQuestions} questions across ${view.selectedSubcategories.length} ${view.selectedSubcategories.length === 1 ? "subcategory" : "subcategories"}`
               : view.packTitles.length > 0

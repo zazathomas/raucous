@@ -212,10 +212,14 @@ function ModeratorIntro({
               fontSize: 11,
               fontWeight: 700,
               color: PALETTE.muted,
+              minWidth: 0,
+              maxWidth: "100%",
             }}
           >
-            <Layers size={13} />
-            {view.packTitles.join(" · ")}
+            <Layers size={13} style={{ flexShrink: 0 }} />
+            <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
+              {view.packTitles.join(" · ")}
+            </span>
           </div>
         ) : null}
       </ModCard>
@@ -989,9 +993,9 @@ export function ModeratorView({
           >
             <ShieldCheck size={18} />
           </span>
-          <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, flex: 1 }}>
             <span style={{ fontSize: 14, fontWeight: 800 }}>Banter Battle · Moderator</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               Round {view.roundNumber} of {Math.max(view.totalRounds, view.roundNumber)} ·{" "}
               {view.packTitles[0] ?? "Banter Battle"}
             </span>

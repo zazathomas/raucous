@@ -296,7 +296,7 @@ export function ModeratorView({
               {view.isModerating ? "Moderating GM" : "Playing GM"}
             </Pill>
           </div>
-          <div style={{ fontSize: 12.5, color: WARM.stone, marginTop: 2 }}>
+          <div style={{ fontSize: 12.5, color: WARM.stone, marginTop: 2, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
             {view.packTitles.length > 0 ? view.packTitles.join(" · ") : "Clubhouse Classics"}
           </div>
         </div>

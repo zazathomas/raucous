@@ -102,6 +102,8 @@ function StageShell({
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
+              minWidth: 0,
+              maxWidth: "45vw",
             }}
           >
             {view.packTitles[0] ?? "Taboo"}

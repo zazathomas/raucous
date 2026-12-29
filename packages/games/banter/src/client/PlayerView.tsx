@@ -166,8 +166,8 @@ function TopProgress({
         Round {view.roundNumber} of {Math.max(view.totalRounds, view.roundNumber)} ·{" "}
         {view.roundType === "final" ? "Grand Finale" : "Standard"}
       </span>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0, maxWidth: "100%" }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, maxWidth: "min(52vw, 360px)" }}>
           {view.packTitles[0] ?? "Banter Battle"}
         </span>
         {onOpenLeaderboard ? (
@@ -268,7 +268,7 @@ function IntroPhase({
         )}
 
         {view.packTitles.length > 0 ? (
-          <div style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
             Packs in play: {view.packTitles.join(" · ")}
           </div>
         ) : null}

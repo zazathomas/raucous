@@ -113,7 +113,7 @@ function TopProgress({ view }: { view: ImposterView }) {
         Round {view.roundNumber} of {Math.max(view.totalRounds, view.roundNumber)} ·{" "}
         {phaseLabel[view.phase]}
       </span>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, maxWidth: "50%" }}>
         {view.packTitles.join(" · ") || "Imposter"}
       </span>
     </div>

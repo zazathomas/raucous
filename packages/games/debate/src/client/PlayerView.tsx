@@ -113,7 +113,7 @@ function TopProgress({ view }: { view: DebateView }) {
         <Scale size={14} color={PALETTE.cobalt} />
         Round {view.roundNumber} of {Math.max(view.totalRounds, view.roundNumber)} · {modeLabel}
       </span>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, maxWidth: "50%" }}>
         {view.packTitles[0] ?? "Debate Night"}
       </span>
     </div>

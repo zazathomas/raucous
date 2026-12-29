@@ -576,6 +576,10 @@ function IntroPhase({
               letterSpacing: "0.06em",
               color: PALETTE.muted,
               textAlign: "center",
+              minWidth: 0,
+              maxWidth: "100%",
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
             }}
           >
             {view.packTitles.join(" · ")}
@@ -1917,6 +1921,10 @@ export function PlayerView({
           fontWeight: 700,
           color: PALETTE.muted,
           paddingBottom: 2,
+          minWidth: 0,
+          maxWidth: "100%",
+          overflowWrap: "anywhere",
+          wordBreak: "break-word",
         }}
       >
         <Crown size={11} style={{ display: "inline", verticalAlign: "-1px" }} />{" "}

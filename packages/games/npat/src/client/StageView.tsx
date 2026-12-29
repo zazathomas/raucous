@@ -108,6 +108,11 @@ function StageShell({
               color: PALETTE.feltMuted,
               fontWeight: 700,
               fontSize: "clamp(12px, 1.25vw, 18px)",
+              minWidth: 0,
+              maxWidth: "45vw",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
             }}
           >
             {view.packTitle}

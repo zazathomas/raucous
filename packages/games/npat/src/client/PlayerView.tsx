@@ -220,7 +220,7 @@ function IntroPhase({ view, dispatch }: { view: NpatView; dispatch: (a: NpatActi
             <PenLine size={24} />
           </span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="npat-display" style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.1 }}>
+            <div className="npat-display" style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.1, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {view.packTitle}
             </div>
             <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted, marginTop: 2 }}>

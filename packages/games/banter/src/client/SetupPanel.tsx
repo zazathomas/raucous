@@ -514,7 +514,7 @@ export function SetupPanel({
               ) : null}
             </div>
             {activeEdition !== ALL_EDITIONS ? (
-              <span style={{ fontSize: 11, fontWeight: 600, color: PALETTE.muted }}>
+              <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: PALETTE.muted, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                 {visiblePackOptions.length}{" "}
                 {visiblePackOptions.length === 1 ? "pack" : "packs"} in {activeEdition}
                 {editionPackIds.length > 0 &&

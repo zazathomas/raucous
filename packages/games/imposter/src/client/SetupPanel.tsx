@@ -105,6 +105,7 @@ function OptionChip({
       style={{
         flex: "1 1 70px",
         padding: "9px 10px",
+        minHeight: 40,
         fontSize: 13,
         background: active ? accent : PALETTE.card,
         color: active ? "#FFFFFF" : PALETTE.espresso,
