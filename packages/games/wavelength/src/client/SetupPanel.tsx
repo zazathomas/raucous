@@ -645,7 +645,7 @@ export function SetupPanel({
               type="button"
               className="wl-btn wl-btn-ghost"
               onClick={() => onOpenPackEditor(WAVELENGTH_GAME_ID)}
-              style={{ padding: "8px 12px", fontSize: 12, minHeight: 40 }}
+              style={{ padding: "8px 12px", fontSize: 12, minHeight: 40, flexShrink: 0, whiteSpace: "nowrap" }}
             >
               Pack Workshop
             </button>

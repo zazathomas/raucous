@@ -343,7 +343,7 @@ export function SetupPanel({
                 type="button"
                 className="doordrink-btn doordrink-btn-ghost"
                 onClick={() => onOpenPackEditor(DOORDRINK_GAME_ID)}
-                style={{ padding: "8px 12px", fontSize: 12, minHeight: 40 }}
+                style={{ padding: "8px 12px", fontSize: 12, minHeight: 40, flexShrink: 0, whiteSpace: "nowrap" }}
               >
                 Pack Workshop
               </button>

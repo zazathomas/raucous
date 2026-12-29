@@ -7,6 +7,7 @@ import {
   Crown,
   Dices,
   ExternalLink,
+  FastForward,
   Flame,
   Loader2,
   LogOut,
@@ -769,6 +770,19 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
     }
   };
 
+  const handleSkipSetup = () => {
+    if (!canStart || !selectedGameId) return;
+    if (optimisticConfigTimerRef.current !== null) {
+      window.clearTimeout(optimisticConfigTimerRef.current);
+      optimisticConfigTimerRef.current = null;
+    }
+    setOptimisticConfig(null);
+    draftConfigRef.current = null;
+    // Empty config instructs the server to reset to fresh defaults while
+    // preserving active Room-Wide Teams on team-capable games.
+    send({ type: "room:start_game", gameId: selectedGameId, config: {} });
+  };
+
   const inDedicatedSetup =
     room.status === "lobby" && isGm && setupOpen && selectedManifest !== null;
 
@@ -1019,6 +1033,23 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                 <Pill tone="neutral" className="shrink-0 tabular-nums">
                   {competingCount} {competingCount === 1 ? "player" : "players"}
                 </Pill>
+              </div>
+
+              <div className="flex items-center justify-between gap-2.5 border-t border-line/70 pt-2.5">
+                <p className="min-w-0 flex-1 text-xs font-semibold leading-snug text-stone">
+                  {startHint ?? "Play right away with default settings."}
+                </p>
+                <button
+                  type="button"
+                  data-setup-skip="true"
+                  disabled={!canStart}
+                  onClick={handleSkipSetup}
+                  aria-label={`Skip setup and start ${selectedManifest.name} with defaults`}
+                  className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-terracotta/40 bg-terracotta-soft px-3.5 py-1.5 text-xs font-extrabold text-terracotta transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FastForward size={14} aria-hidden="true" />
+                  Skip Setup
+                </button>
               </div>
             </Card>
 

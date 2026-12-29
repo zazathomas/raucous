@@ -271,6 +271,43 @@ export async function run() {
     await assertNoOverflow(closedPage.page, report, "JoinPage closed room");
     await closedPage.ctx.close();
 
+    // D4: Dedicated Setup Flow "Skip Setup" resets custom edits to defaults while preserving Room-Wide Teams
+    authHost.send({ type: "room:select_game", gameId: "trivia" });
+    await authHost.waitFor((c) => c.room?.selectedGameId === "trivia", 4000);
+    authHost.send({
+      type: "room:update_game_config",
+      config: { mode: "solo", questionCount: 30, timePerQuestionSec: 45, useRoomTeams: false },
+    });
+    await authHost.waitFor((c) => c.room?.selectedGameConfig?.questionCount === 30, 4000);
+    const skipPhone = await openPhone(browser, tracker, {
+      path: `/room/${authCode}`,
+      session: authSeats[0],
+      theme: "clubhouse",
+      label: "skip-setup-host",
+      bag,
+    });
+    await skipPhone.page.waitForSelector("text=At the Table", { timeout: 8000 });
+    await skipPhone.page.locator("button[aria-pressed]").filter({ hasText: "Trivia" }).first().click();
+    await skipPhone.page.waitForSelector('[data-setup-skip="true"]', { timeout: 6000 });
+    await skipPhone.page.locator('[data-setup-skip="true"]').first().click();
+    const skippedStarted = await authHost.waitPhase("intro", 6000);
+    const skippedTeams = (authHost.view?.teams || []).map((t) => t.name);
+    report.check(
+      "P2",
+      "D4",
+      "Skip Setup launches immediately with default settings while keeping Room-Wide Teams",
+      skippedStarted &&
+        authHost.room?.selectedGameConfig?.questionCount === 10 &&
+        authHost.room?.selectedGameConfig?.timePerQuestionSec === 20 &&
+        authHost.view?.config?.mode === "teams" &&
+        skippedTeams.includes("AlphaSquad") &&
+        skippedTeams.includes("BetaSquad"),
+      `started=${skippedStarted} q=${authHost.room?.selectedGameConfig?.questionCount} t=${authHost.room?.selectedGameConfig?.timePerQuestionSec} mode=${authHost.view?.config?.mode} teams=${skippedTeams.join(",")}`,
+    );
+    authHost.send({ type: "room:end_game", returnToLobby: true });
+    await authHost.waitFor((c) => c.activeGame === null, 5000);
+    await skipPhone.ctx.close();
+
     // D3: Invalid saved seat on live room -> shows expired seat screen with rejoin CTA
     const badSeat = await openPhone(browser, tracker, {
       path: `/room/${authCode}`,

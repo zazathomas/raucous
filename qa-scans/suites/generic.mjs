@@ -119,6 +119,14 @@ export async function run() {
         stepCount >= 2,
         `stepCount=${stepCount}`,
       );
+      const skipBtnCount = await hostPhone.page.locator('[data-setup-skip="true"]').count();
+      report.check(
+        "P2",
+        "D0",
+        `Dedicated Setup Flow offers Skip Setup action for "${m.id}"`,
+        skipBtnCount > 0,
+        `skipButtons=${skipBtnCount}`,
+      );
 
       for (const theme of THEMES) {
         await setPageTheme(hostPhone.page, theme);

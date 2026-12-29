@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { createApp } from "../app.js";
+import { createDefaultServerRegistry, DEFAULT_BUILTIN_PACKS } from "../registry.js";
 
 /* -------------------------------------------------------------------------- */
 /* Mock game module with a secret field to verify per-viewer projection       */
@@ -3399,6 +3400,93 @@ describe("Player join chime routing (player_join)", () => {
       expect(gmRejoinCues).toHaveLength(0);
     } finally {
       for (const s of [gmSocket, guestSocket, stageSocket]) {
+        if (s) closeSockets(s);
+      }
+      await app.close();
+    }
+  });
+});
+
+describe("Skip Setup default launch (config: {})", () => {
+  it("resets edited game config to defaults while preserving active Room-Wide Teams", async () => {
+    const { app } = await createApp({
+      dbPath: ":memory:",
+      secret: "test-secret",
+      registry: createDefaultServerRegistry(),
+      builtinPacks: DEFAULT_BUILTIN_PACKS,
+      logger: false,
+    });
+    let gmSocket: TestSocket | undefined;
+    let p2Socket: TestSocket | undefined;
+    try {
+      const created = await injectJson<CreateRoomResponse>(app, {
+        method: "POST",
+        url: "/api/rooms",
+        payload: { nickname: "Host", roomName: "Skip Setup Test" },
+      });
+      const room = created.body;
+      const p2 = await injectJson<JoinRoomResponse>(app, {
+        method: "POST",
+        url: `/api/rooms/${room.roomCode}/join`,
+        payload: { nickname: "Guest" },
+      });
+
+      const { wsUrl } = await listen(app);
+      gmSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(room.deviceToken)}`,
+      );
+      p2Socket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(p2.body.deviceToken)}`,
+      );
+      await gmSocket.waitFor((m) => m.type === "room:snapshot");
+      await p2Socket.waitFor((m) => m.type === "room:snapshot");
+
+      // Enable Room-Wide Teams with custom squad names
+      gmSocket.send({
+        type: "room:update_teams",
+        enabled: true,
+        teamCount: 2,
+        teamNames: ["Lagos Lions", "Abuja Aces"],
+      });
+      await gmSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.roomTeams?.enabled === true,
+      );
+
+      // Select Trivia and mutate custom settings (solo + 30 questions + 45s timer)
+      gmSocket.send({ type: "room:select_game", gameId: "trivia" });
+      await gmSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.selectedGameId === "trivia",
+      );
+      gmSocket.send({
+        type: "room:update_game_config",
+        config: { mode: "solo", questionCount: 30, timePerQuestionSec: 45, useRoomTeams: false },
+      });
+      await gmSocket.waitFor(
+        (m) =>
+          m.type === "room:snapshot" &&
+          m.room.selectedGameConfig?.questionCount === 30 &&
+          m.room.selectedGameConfig?.mode === "solo",
+      );
+
+      // Trigger Skip Setup payload: room:start_game with empty config object {}
+      const startMark = gmSocket.mark();
+      gmSocket.send({ type: "room:start_game", gameId: "trivia", config: {} });
+      const started = await gmSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.activeGame !== null,
+        { fromIndex: startMark },
+      );
+
+      // Must reset questionCount/timePerQuestionSec back to defaults AND keep Room-Wide Teams
+      expect(started.room.selectedGameConfig.questionCount).toBe(10);
+      expect(started.room.selectedGameConfig.timePerQuestionSec).toBe(20);
+      expect(started.room.selectedGameConfig.mode).toBe("teams");
+      expect(started.activeGame.view.config.mode).toBe("teams");
+      expect(started.activeGame.view.teams.map((t: { name: string }) => t.name)).toEqual([
+        "Lagos Lions",
+        "Abuja Aces",
+      ]);
+    } finally {
+      for (const s of [gmSocket, p2Socket]) {
         if (s) closeSockets(s);
       }
       await app.close();
