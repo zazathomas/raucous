@@ -1505,7 +1505,8 @@ function PlayingGmControls({
     (view.phase === "clue" || view.phase === "guess" || view.phase === "bet") &&
     view.canSkipPsychic;
   const canReveal =
-    (view.phase === "guess" || view.phase === "bet") && view.canForceReveal;
+    (view.phase === "clue" || view.phase === "guess" || view.phase === "bet") &&
+    view.canForceReveal;
   if (!canSkip && !canReveal) return null;
 
   return (

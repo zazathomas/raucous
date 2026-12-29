@@ -124,12 +124,16 @@ export function ModeratorView({
   const actorReadyLockTurnRef = useRef<number | null>(null);
   const actorReadyUnlockTimerRef = useRef<number | null>(null);
   const promptActionUnlockTimerRef = useRef<number | null>(null);
+  const lastGmNextPhaseRef = useRef<string | null>(null);
+  const gmNextUnlockTimerRef = useRef<number | null>(null);
+  const lastGmNextAtRef = useRef(0);
 
   if (lastPhaseTurnKeyRef.current !== phaseTurnKey) {
     lastPhaseTurnKeyRef.current = phaseTurnKey;
     phaseEnteredAtRef.current = Date.now();
     lastPromptActionKeyRef.current = null;
     lastScoringAtRef.current = 0;
+    lastGmNextPhaseRef.current = null;
     if (promptActionUnlockTimerRef.current !== null) {
       window.clearTimeout(promptActionUnlockTimerRef.current);
       promptActionUnlockTimerRef.current = null;
@@ -137,6 +141,10 @@ export function ModeratorView({
     if (actorReadyUnlockTimerRef.current !== null) {
       window.clearTimeout(actorReadyUnlockTimerRef.current);
       actorReadyUnlockTimerRef.current = null;
+    }
+    if (gmNextUnlockTimerRef.current !== null) {
+      window.clearTimeout(gmNextUnlockTimerRef.current);
+      gmNextUnlockTimerRef.current = null;
     }
   }
 
@@ -152,6 +160,9 @@ export function ModeratorView({
       if (promptActionUnlockTimerRef.current !== null) {
         window.clearTimeout(promptActionUnlockTimerRef.current);
       }
+      if (gmNextUnlockTimerRef.current !== null) {
+        window.clearTimeout(gmNextUnlockTimerRef.current);
+      }
     };
   }, []);
 
@@ -159,6 +170,8 @@ export function ModeratorView({
 
   const guardedDispatch = (action: CharadesAction) => {
     if (action.type === "actor_ready") {
+      // Guard against a double-tap on "Next Turn" landing on the freshly rendered Ready button.
+      if (Date.now() - lastGmNextAtRef.current < 400) return;
       if (actorReadyLockTurnRef.current === view.turnNumber) return;
       actorReadyLockTurnRef.current = view.turnNumber;
       if (actorReadyUnlockTimerRef.current !== null) {
@@ -185,6 +198,21 @@ export function ModeratorView({
       promptActionUnlockTimerRef.current = window.setTimeout(() => {
         lastPromptActionKeyRef.current = null;
         promptActionUnlockTimerRef.current = null;
+      }, 1200);
+      dispatch(action);
+      return;
+    }
+    if (action.type === "gm_next" || action.type === "gm_show_leaderboard") {
+      if (Date.now() - phaseEnteredAtRef.current < 350) return;
+      if (lastGmNextPhaseRef.current === phaseTurnKey) return;
+      lastGmNextAtRef.current = Date.now();
+      lastGmNextPhaseRef.current = phaseTurnKey;
+      if (gmNextUnlockTimerRef.current !== null) {
+        window.clearTimeout(gmNextUnlockTimerRef.current);
+      }
+      gmNextUnlockTimerRef.current = window.setTimeout(() => {
+        lastGmNextPhaseRef.current = null;
+        gmNextUnlockTimerRef.current = null;
       }, 1200);
       dispatch(action);
       return;
@@ -358,7 +386,7 @@ export function ModeratorView({
           <button
             type="button"
             className="charades-btn charades-btn-ghost"
-            onClick={() => dispatch({ type: "gm_next", expectedPhase: view.phase })}
+            onClick={() => guardedDispatch({ type: "gm_next", expectedPhase: view.phase })}
             style={{
               minHeight: 50,
               fontSize: 14,
