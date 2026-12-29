@@ -236,6 +236,21 @@ export function ModeratorView({
       dispatch(action);
       return;
     }
+    if (action.type === "gm_swap_actor") {
+      // Guard against a double-tap on Next Turn landing on a freshly rendered Swap Actor chip.
+      const gmPoint = lastGmNextPointRef.current;
+      const pointer = lastPointerDownRef.current;
+      if (
+        gmPoint &&
+        pointer &&
+        Date.now() - gmPoint.t < 400 &&
+        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 1.5
+      ) {
+        return;
+      }
+      dispatch(action);
+      return;
+    }
     if (action.type === "gm_toggle_word_result") {
       // Guard against a double-tap on End Turn landing on the freshly rendered Dispute Desk row.
       const gmPoint = lastGmNextPointRef.current;

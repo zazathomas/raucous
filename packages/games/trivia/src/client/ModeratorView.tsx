@@ -317,7 +317,7 @@ export function ModeratorView({
 
       {/* Intro */}
       {view.phase === "intro" ? (
-        <SectionCard style={{ display: "grid", gap: 12 }}>
+        <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0, overflow: "hidden" }}>
           <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700 }}>
             Everyone looking at the screen?
           </div>
@@ -379,7 +379,7 @@ export function ModeratorView({
       {/* Question */}
       {view.phase === "question" && question ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12 }}>
-          <SectionCard style={{ display: "grid", gap: 12, alignContent: "start" }}>
+          <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, alignContent: "start", minWidth: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {question.subcategory ? <Pill tone="accent">{question.subcategory}</Pill> : null}
               {question.category &&
@@ -519,7 +519,7 @@ export function ModeratorView({
             </div>
           </SectionCard>
 
-          <SectionCard style={{ display: "grid", gap: 10, alignContent: "start" }}>
+          <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, alignContent: "start", minWidth: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <span style={{ fontWeight: 800, fontSize: 14.5 }}>
                 {isTeams
@@ -564,6 +564,10 @@ export function ModeratorView({
                         gap: 9,
                         padding: "8px 10px",
                         borderRadius: 14,
+                        minWidth: 0,
+                        maxWidth: "100%",
+                        overflow: "hidden",
+                        boxSizing: "border-box",
                         background: locked ? WARM.sageSoft : WARM.cream,
                         border: `1px solid ${locked ? "#BFE1D5" : WARM.border}`,
                       }}
@@ -650,6 +654,10 @@ export function ModeratorView({
                         gap: 9,
                         padding: "8px 10px",
                         borderRadius: 14,
+                        minWidth: 0,
+                        maxWidth: "100%",
+                        overflow: "hidden",
+                        boxSizing: "border-box",
                         background: answered ? WARM.sageSoft : WARM.cream,
                         border: `1px solid ${answered ? "#BFE1D5" : WARM.border}`,
                         opacity: participant.connected ? 1 : 0.55,
@@ -1263,21 +1271,24 @@ export function ModeratorView({
           </div>
 
           {(view.podium?.highlights ?? []).length > 0 ? (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", gap: 8, minWidth: 0 }}>
               {(view.podium?.highlights ?? []).map((highlight) => (
                 <div
                   key={highlight.label}
                   style={{
                     padding: "10px 12px",
                     borderRadius: 14,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    boxSizing: "border-box",
                     background: WARM.cream,
                     border: `1px solid ${WARM.border}`,
                   }}
                 >
-                  <div style={{ fontSize: 11.5, color: WARM.stone, fontWeight: 700 }}>
+                  <div style={{ fontSize: 11.5, color: WARM.stone, fontWeight: 700, overflowWrap: "anywhere" }}>
                     {highlight.label}
                   </div>
-                  <div style={{ fontSize: 13.5, fontWeight: 800 }}>{highlight.value}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 800, overflowWrap: "anywhere" }}>{highlight.value}</div>
                 </div>
               ))}
             </div>
