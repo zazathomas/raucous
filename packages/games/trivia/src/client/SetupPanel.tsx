@@ -538,7 +538,7 @@ function RoomTeamsPreview({
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
         gap: 10,
       }}
     >
@@ -572,7 +572,7 @@ function RoomTeamsPreview({
                   flexShrink: 0,
                 }}
               />
-              <span style={{ fontSize: 14, fontWeight: 800 }}>{team.name}</span>
+              <span style={{ fontSize: 14, fontWeight: 800, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{team.name}</span>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {members.length === 0 ? (
@@ -977,7 +977,7 @@ export function SetupPanel({
         </div>
       ) : null}
 
-      <div style={{ display: "grid", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
         {/* Play mode */}
         <div style={cardStyle}>
           <SectionTitle
@@ -1158,7 +1158,7 @@ export function SetupPanel({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
                     gap: 10,
                   }}
                 >
@@ -1344,7 +1344,7 @@ export function SetupPanel({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 195px), 1fr))",
               gap: 10,
             }}
           >
@@ -1483,6 +1483,7 @@ export function SetupPanel({
                 style={{
                   marginTop: 10,
                   display: "grid",
+                  gridTemplateColumns: "minmax(0, 1fr)",
                   gap: 10,
                   padding: 12,
                   borderRadius: 16,
@@ -1491,7 +1492,7 @@ export function SetupPanel({
                 }}
               >
                 {groups.map((group) => (
-                  <div key={`fine-${group.key}`} style={{ display: "grid", gap: 6 }}>
+                  <div key={`fine-${group.key}`} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
                     <div
                       style={{
                         fontSize: 11.5,
@@ -1499,11 +1500,13 @@ export function SetupPanel({
                         letterSpacing: 0.4,
                         textTransform: "uppercase",
                         color: WARM.stone,
+                        overflowWrap: "anywhere",
+                        wordBreak: "break-word",
                       }}
                     >
                       {group.name}
                     </div>
-                    <div style={{ display: "grid", gap: 6 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
                       {group.packs.map((pack) => {
                         const selected = isPackSelected(pack, group);
                         return (
@@ -1567,7 +1570,7 @@ export function SetupPanel({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
             gap: 14,
           }}
         >
@@ -1612,7 +1615,7 @@ export function SetupPanel({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
               gap: 10,
             }}
           >
@@ -1664,7 +1667,7 @@ export function SetupPanel({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
             gap: 10,
           }}
         >

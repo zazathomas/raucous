@@ -291,7 +291,7 @@ function RoomTeamsPreview({
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
         gap: 10,
       }}
     >
@@ -325,7 +325,7 @@ function RoomTeamsPreview({
                   flexShrink: 0,
                 }}
               />
-              <span style={{ fontSize: 14, fontWeight: 800 }}>{team.name}</span>
+              <span style={{ fontSize: 14, fontWeight: 800, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{team.name}</span>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {members.length === 0 ? (
@@ -744,7 +744,7 @@ export function SetupPanel({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 170px), 1fr))",
             gap: 10,
           }}
         >
@@ -912,7 +912,7 @@ export function SetupPanel({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
               gap: 10,
             }}
           >
@@ -1035,7 +1035,7 @@ export function SetupPanel({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
               gap: 12,
             }}
           >

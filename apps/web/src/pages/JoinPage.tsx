@@ -386,7 +386,12 @@ export function JoinPage() {
             ) : null}
           </div>
           <div>
-            <h1 className="font-display text-3xl font-black leading-tight text-ink">{roomName}</h1>
+            <h1
+              className="font-display text-3xl font-black leading-tight text-ink"
+              style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+            >
+              {roomName}
+            </h1>
             <p className="mt-1 text-sm font-medium text-stone">
               {isClosed
                 ? "This game night has wrapped up — ask the host for a fresh room code."

@@ -111,6 +111,8 @@ function SegmentedButton<T extends string | number>({
       disabled={disabled}
       style={{
         flex: 1,
+        width: "100%",
+        minWidth: 40,
         padding: "10px 12px",
         fontSize: 14,
         background: active ? accent : PALETTE.card,
@@ -522,7 +524,7 @@ export function SetupPanel({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 180px), 1fr))",
               gap: 10,
             }}
           >

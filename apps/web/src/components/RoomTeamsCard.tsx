@@ -159,13 +159,13 @@ export function RoomTeamsCard({
             </div>
           ) : null}
 
-          <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {roomTeams.teams.map((team, idx) => {
               const swatch = getAvatarColor(team.color);
               return (
                 <div
                   key={team.id}
-                  className="space-y-2 rounded-2xl border border-line bg-card-alt/65 p-3"
+                  className="min-w-0 space-y-2 rounded-2xl border border-line bg-card-alt/65 p-3"
                   style={{ borderTop: `4px solid ${swatch.hex}` }}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -194,7 +194,7 @@ export function RoomTeamsCard({
                         className="font-display h-10 min-h-[40px] min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-sm font-bold text-ink focus:border-line-strong focus:bg-card focus:outline-none"
                       />
                     ) : (
-                      <span className="font-display truncate text-sm font-bold text-ink">
+                      <span className="font-display block min-w-0 flex-1 truncate text-sm font-bold text-ink">
                         {team.name}
                       </span>
                     )}

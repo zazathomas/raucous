@@ -717,6 +717,43 @@ html[data-theme="riso"] .wl-range::-moz-range-thumb {
 
 /* Respect users who prefer reduced motion (WCAG 2.3.3): disable animations,
    transitions and looping pulse effects without breaking layout or visibility. */
+
+/* Long unbroken pack titles / edition categories must wrap inside setup pills and cards */
+.trivia-touch-btn,
+.charades-btn,
+.imposter-btn,
+.debate-btn,
+.npat-btn,
+.taboo-btn,
+.nawho-btn,
+.banter-btn,
+.doordrink-btn,
+.wl-btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.nawho-btn {
+  min-width: 40px;
+}
+.doordrink-input {
+  min-height: 40px;
+}
+.npat-chip,
+.banter-chip,
+.charades-chip,
+.debate-chip,
+.doordrink-chip,
+.imposter-chip,
+.nawho-chip,
+.taboo-chip,
+.wl-chip {
+  max-width: 100%;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

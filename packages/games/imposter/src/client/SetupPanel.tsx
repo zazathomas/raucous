@@ -352,7 +352,7 @@ export function SetupPanel({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 170px), 1fr))",
             gap: 10,
           }}
         >
