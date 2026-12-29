@@ -661,9 +661,9 @@ export function PromptBanner({
       <div
         className="banter-display"
         style={{
-          fontSize: big ? "clamp(24px, 2.8vw, 42px)" : compact ? 18 : 25,
+          fontSize: big ? "clamp(20px, min(2.5vw, 3.8vh), 36px)" : compact ? 18 : 25,
           fontWeight: 800,
-          lineHeight: 1.2,
+          lineHeight: 1.14,
           color: textColor,
           maxWidth: 980,
         }}

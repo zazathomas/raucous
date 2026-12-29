@@ -1161,6 +1161,22 @@ describe("judging & verdict scoring", () => {
     expect(closed.state.roundResults[0]?.pointsAwarded).toBe(1100);
   });
 
+  it("rejects verdicts and hides canVote while judging is paused", () => {
+    const base = twoPlayerJudging();
+    const paused = noError(act(base.ctx, base.judging, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    const voter = base.judging.currentSpeakerEntityId === "ada" ? BEN : ADA;
+    expect(viewOf(paused, viewerOf(voter)).canVote).toBe(false);
+    const rejected = act(base.ctx, paused, actorOf(voter), { type: "submit_verdict", vote: "valid" });
+    expect(rejected.error).toBeTruthy();
+    expect(rejected.state).toBe(paused);
+    const resumed = noError(act(base.ctx, paused, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(viewOf(resumed, viewerOf(voter)).canVote).toBe(true);
+    const accepted = noError(
+      act(base.ctx, resumed, actorOf(voter), { type: "submit_verdict", vote: "valid" }),
+    );
+    expect(accepted.currentVotes[voter.id]).toBe("valid");
+  });
+
   it("closes judging on the judging timer and respects pause", () => {
     const base = twoPlayerJudging();
     const paused = act(base.ctx, base.judging, actorOf(MOD_GM), { type: "gm_pause_toggle" });

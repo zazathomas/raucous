@@ -426,11 +426,17 @@ function drawPromptFrom(
 ): { prompt: CharadesDeckPrompt; deck: CharadesDeckPrompt[]; discard: CharadesDeckPrompt[] } | null {
   let deck = [...state.deck];
   let discard = [...state.discard];
+  let recycledActive = false;
 
   if (deck.length === 0) {
     if (discard.length > 0) {
       deck = shuffleArray(discard, ctx.random);
       discard = [];
+    } else if (state.activePrompt) {
+      // Single-prompt custom deck: recycle the active card instead of falling back to built-in packs.
+      deck = [state.activePrompt];
+      discard = [];
+      recycledActive = true;
     } else {
       // Guarantee a game never crashes when the deck runs dry.
       deck = shuffleArray(builtinFallbackPrompts(state.config.packIds[0]), ctx.random);
@@ -441,7 +447,7 @@ function drawPromptFrom(
   if (!prompt) return null;
 
   deck = deck.slice(1);
-  if (state.activePrompt) {
+  if (state.activePrompt && !recycledActive) {
     discard = [...discard, state.activePrompt];
   }
   return { prompt, deck, discard };

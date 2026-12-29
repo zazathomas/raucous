@@ -418,7 +418,7 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
     question.category !== undefined &&
     question.category.trim().toLowerCase() !== (question.subcategory ?? "").trim().toLowerCase();
   return (
-    <div style={{ display: "grid", gap: 10 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 10 }}>
       {question.subcategory || showCategoryTag ? (
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           {question.subcategory ? <Pill tone="accent">{question.subcategory}</Pill> : null}
@@ -504,7 +504,7 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
               }}
             >
               {option.active ? <Check size={18} strokeWidth={3} /> : null}
-              {option.label}
+              <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{option.label}</span>
             </div>
           ))}
         </div>
@@ -520,6 +520,9 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
             color: WARM.sage,
             fontWeight: 800,
             fontSize: 15,
+            minWidth: 0,
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
           }}
         >
           Accepted: {correctAnswerLabel(question)}
@@ -542,7 +545,7 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
           }}
         >
           <Sparkles size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-          <span>{question.explanation}</span>
+          <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{question.explanation}</span>
         </div>
       ) : null}
     </div>
@@ -1224,7 +1227,7 @@ export function PlayerView({
         </SectionCard>
 
         {question ? (
-          <SectionCard style={{ display: "grid", gap: 14 }}>
+          <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, minWidth: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               {question.subcategory ? <Pill tone="accent">{question.subcategory}</Pill> : null}
               {question.category &&
@@ -1322,7 +1325,7 @@ export function PlayerView({
                     Locked in by {mySubmission.submittedByNickname}!
                   </div>
                 ) : null}
-                <div style={{ fontSize: 14.5, fontWeight: 700, color: WARM.espresso }}>
+                <div style={{ fontSize: 14.5, fontWeight: 700, color: WARM.espresso, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                   {submissionDisplay(question, mySubmission)}
                 </div>
                 <div style={{ fontSize: 12.5, color: WARM.stone }}>
@@ -1547,7 +1550,7 @@ export function PlayerView({
         <Keyframes />
         {header}
         {teamStrip}
-        <SectionCard style={{ display: "grid", gap: 10 }}>
+        <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, minWidth: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Trophy size={20} color={WARM.ochre} />
             <div>
@@ -1580,6 +1583,9 @@ export function PlayerView({
                       gap: 10,
                       padding: "10px 12px",
                       borderRadius: 16,
+                      minWidth: 0,
+                      maxWidth: "100%",
+                      boxSizing: "border-box",
                       border: `1.5px solid ${isSelf ? WARM.terracotta : WARM.border}`,
                       background: isSelf ? WARM.terracottaSoft : WARM.cream,
                       animationDelay: `${index * 50}ms`,
@@ -1623,7 +1629,7 @@ export function PlayerView({
                       <AvatarBadge colorId={entry.avatarColor} iconId={entry.avatarIcon} size={34} />
                     ) : null}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, fontSize: 14.5 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14.5, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                         {entry.label}
                         {isSelf ? (
                           <span style={{ color: WARM.terracotta, fontSize: 12 }}>
@@ -1706,7 +1712,7 @@ export function PlayerView({
       <Keyframes />
       {header}
       {teamStrip}
-      <SectionCard style={{ display: "grid", gap: 14, textAlign: "center" }}>
+      <SectionCard style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, textAlign: "center", minWidth: 0, overflow: "hidden" }}>
         <div
           className="trivia-pop"
           style={{
@@ -1724,9 +1730,9 @@ export function PlayerView({
         >
           <Crown size={34} />
         </div>
-        <div>
-          <h2 style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24 }}>That's a wrap!</h2>
-          <p style={{ margin: "6px 0 0", fontSize: 14, color: WARM.stone, lineHeight: 1.45 }}>
+        <div style={{ minWidth: 0 }}>
+          <h2 style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, overflowWrap: "anywhere", wordBreak: "break-word" }}>That's a wrap!</h2>
+          <p style={{ margin: "6px 0 0", fontSize: 14, color: WARM.stone, lineHeight: 1.45, overflowWrap: "anywhere", wordBreak: "break-word" }}>
             {view.podium?.summary ?? "Trivia night complete."}
           </p>
         </div>
@@ -1748,6 +1754,9 @@ export function PlayerView({
                     gap: 10,
                     padding: "12px 14px",
                     borderRadius: 16,
+                    minWidth: 0,
+                    maxWidth: "100%",
+                    boxSizing: "border-box",
                     border: `${isMySquad ? 2 : 1.5}px solid ${
                       isMySquad
                         ? entry.teamColor ?? WARM.terracotta
@@ -1790,7 +1799,7 @@ export function PlayerView({
                   ) : entry.avatarColor && entry.avatarIcon ? (
                     <AvatarBadge colorId={entry.avatarColor} iconId={entry.avatarIcon} size={38} />
                   ) : null}
-                  <span style={{ flex: 1, fontWeight: 800, fontSize: 15.5 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 15.5, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                     {entry.label}
                     {isMySquad ? (
                       <span style={{ color: WARM.terracotta, fontSize: 12 }}> · your squad</span>
@@ -1801,6 +1810,7 @@ export function PlayerView({
                       fontWeight: 900,
                       fontSize: 17,
                       fontVariantNumeric: "tabular-nums",
+                      flexShrink: 0,
                     }}
                   >
                     {entry.score} pts
@@ -1815,9 +1825,10 @@ export function PlayerView({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))",
               gap: 8,
               textAlign: "left",
+              minWidth: 0,
             }}
           >
             {(view.podium?.highlights ?? []).map((highlight) => (
@@ -1826,14 +1837,17 @@ export function PlayerView({
                 style={{
                   padding: "10px 12px",
                   borderRadius: 14,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  boxSizing: "border-box",
                   background: WARM.cream,
                   border: `1px solid ${WARM.border}`,
                 }}
               >
-                <div style={{ fontSize: 11.5, color: WARM.stone, fontWeight: 700 }}>
+                <div style={{ fontSize: 11.5, color: WARM.stone, fontWeight: 700, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                   {highlight.label}
                 </div>
-                <div style={{ fontSize: 13.5, fontWeight: 800 }}>{highlight.value}</div>
+                <div style={{ fontSize: 13.5, fontWeight: 800, overflowWrap: "anywhere", wordBreak: "break-word" }}>{highlight.value}</div>
               </div>
             ))}
           </div>

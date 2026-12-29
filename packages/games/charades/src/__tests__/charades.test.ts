@@ -874,6 +874,22 @@ describe("turn lifecycle & scoring", () => {
     expect(seenPromptIds.every((id) => id.startsWith("mini-"))).toBe(true);
   });
 
+  it("recycles a single-prompt custom pack instead of falling back to built-in prompts", () => {
+    const pack = customPack("single-custom", [{ text: "Only Long Word" }]);
+    const { ctx, state } = start(
+      [ADA, BEN],
+      { packIds: ["single-custom"], turnsPerPlayer: 1 },
+      { packs: [pack] },
+    );
+    let current = beginTurn(ctx, state, actorOf(ADA)).state;
+    for (let i = 0; i < 4; i += 1) {
+      expect(current.activePrompt?.id.startsWith("single-custom-")).toBe(true);
+      const result = act(ctx, current, actorOf(ADA), { type: "mark_got_it" });
+      expect(result.error).toBeUndefined();
+      current = result.state;
+    }
+  });
+
   it("restricts gm_next and gm_swap_actor to GMs and enforces phase rules", () => {
     const { ctx, state } = start([ADA, BEN, CY, DEE, MOD_GM]);
     expect(act(ctx, state, actorOf(ADA), { type: "gm_next" }).error).toBeTruthy();

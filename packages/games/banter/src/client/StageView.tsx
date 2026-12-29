@@ -438,12 +438,15 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
     );
   }
 
+  const maxCaptionLen = Math.max(0, ...voting.captions.map((c) => c.text.length));
+  const denseCaptions = voting.captions.length >= 5 || maxCaptionLen > 80;
+
   return (
     <div
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(8px, 0.9vw, 12px)",
+        gap: "clamp(6px, 0.75vw, 10px)",
         maxHeight: "100%",
         overflow: "hidden",
         minHeight: 0,
@@ -452,8 +455,8 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
     >
       <StageCard
         style={{
-          gap: "clamp(6px, 0.8vw, 10px)",
-          padding: "clamp(8px, 1vw, 14px) clamp(12px, 1.4vw, 20px)",
+          gap: "clamp(4px, 0.6vw, 8px)",
+          padding: "clamp(6px, 0.8vw, 10px) clamp(10px, 1.2vw, 16px)",
           flexShrink: 0,
         }}
       >
@@ -462,19 +465,19 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 12,
+            gap: 10,
             flexWrap: "wrap",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span
               className="banter-chip"
               style={{
                 background: "rgba(87, 174, 142, 0.22)",
                 color: "#A8E7CD",
                 border: "1px solid rgba(87, 174, 142, 0.55)",
-                fontSize: "clamp(11px, 1.2vw, 17px)",
-                padding: "6px 14px",
+                fontSize: "clamp(11px, 1.05vw, 15px)",
+                padding: "4px 10px",
               }}
             >
               <Swords size={15} /> CLASH {voting.matchupIndex + 1} OF {voting.matchupCount}
@@ -485,8 +488,8 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
                 background: "rgba(255,255,255,0.06)",
                 color: PALETTE.feltMuted,
                 border: `1px solid ${PALETTE.feltBorder}`,
-                fontSize: "clamp(11px, 1.2vw, 17px)",
-                padding: "6px 14px",
+                fontSize: "clamp(11px, 1.05vw, 15px)",
+                padding: "4px 10px",
               }}
             >
               {banterMatchupKindLabel(voting.kind)}
@@ -498,12 +501,12 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
                   background: PALETTE.stageOchre,
                   color: "#1C1714",
                   border: "none",
-                  fontSize: "clamp(11px, 1.2vw, 17px)",
-                  padding: "6px 14px",
+                  fontSize: "clamp(11px, 1.05vw, 15px)",
+                  padding: "4px 10px",
                   fontWeight: 800,
                 }}
               >
-                <Flame size={15} /> 2× · {voting.perVotePoints} PTS/VOTE
+                <Flame size={14} /> 2× · {voting.perVotePoints} PTS/VOTE
               </span>
             ) : null}
           </div>
@@ -515,7 +518,7 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
               paused={timer.paused || view.paused}
               dark
               accent={PALETTE.stageOchre}
-              size={44}
+              size={34}
             />
           </div>
         </div>
@@ -566,11 +569,13 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
               key={caption.captionId}
               className="banter-felt-card banter-pop"
               style={{
-                padding: "clamp(12px, 1.4vw, 20px)",
+                padding: denseCaptions ? "clamp(7px, 0.8vw, 11px)" : "clamp(12px, 1.4vw, 20px)",
                 display: "flex",
                 flexDirection: "column",
-                gap: "clamp(6px, 0.9vw, 12px)",
+                gap: denseCaptions ? "clamp(4px, 0.5vw, 7px)" : "clamp(6px, 0.9vw, 12px)",
                 opacity: caption.isBlank ? 0.72 : 1,
+                minWidth: 0,
+                overflow: "hidden",
               }}
             >
               <div
@@ -584,9 +589,9 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
                 <span
                   className="banter-display"
                   style={{
-                    width: "clamp(36px, 3.4vw, 54px)",
-                    height: "clamp(36px, 3.4vw, 54px)",
-                    borderRadius: 14,
+                    width: denseCaptions ? "clamp(28px, 2.6vw, 40px)" : "clamp(36px, 3.4vw, 54px)",
+                    height: denseCaptions ? "clamp(28px, 2.6vw, 40px)" : "clamp(36px, 3.4vw, 54px)",
+                    borderRadius: denseCaptions ? 10 : 14,
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -615,15 +620,18 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
                 className={caption.isBlank ? undefined : "banter-display"}
                 style={{
                   fontSize: caption.isBlank
-                    ? "clamp(15px, 1.6vw, 22px)"
-                    : voting.captions.length > 2
-                      ? "clamp(17px, 1.8vw, 28px)"
-                      : "clamp(22px, 2.6vw, 42px)",
+                    ? "clamp(13px, min(1.3vw, 1.9vh), 18px)"
+                    : denseCaptions
+                      ? "clamp(13px, min(1.45vw, 2.05vh), 20px)"
+                      : voting.captions.length > 2
+                        ? "clamp(17px, 1.8vw, 28px)"
+                        : "clamp(22px, 2.6vw, 42px)",
                   fontWeight: caption.isBlank ? 600 : 700,
                   fontStyle: caption.isBlank ? "italic" : "normal",
-                  lineHeight: 1.24,
+                  lineHeight: denseCaptions ? 1.16 : 1.24,
                   color: caption.isBlank ? PALETTE.feltMuted : PALETTE.feltText,
                   wordBreak: "break-word",
+                  overflowWrap: "anywhere",
                 }}
               >
                 {caption.text}
@@ -872,7 +880,7 @@ function StageRoundScores({ view }: { view: BanterView }) {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(8px, 0.9vw, 12px)",
+        gap: "clamp(6px, 0.7vw, 8px)",
         maxHeight: "100%",
         overflow: "hidden",
         minHeight: 0,
@@ -881,8 +889,8 @@ function StageRoundScores({ view }: { view: BanterView }) {
     >
       <StageCard
         style={{
-          gap: "clamp(6px, 0.8vw, 10px)",
-          padding: "clamp(8px, 1vw, 14px) clamp(12px, 1.4vw, 20px)",
+          gap: "clamp(4px, 0.6vw, 8px)",
+          padding: "clamp(6px, 0.8vw, 10px) clamp(10px, 1.2vw, 16px)",
           flexShrink: 0,
         }}
       >
@@ -924,7 +932,7 @@ function StageRoundScores({ view }: { view: BanterView }) {
               display: "flex",
               alignItems: "center",
               gap: 12,
-              padding: "clamp(8px, 1vw, 12px) clamp(12px, 1.4vw, 18px)",
+              padding: "clamp(5px, 0.7vw, 9px) clamp(10px, 1.2vw, 15px)",
               borderRadius: 18,
               background: "rgba(231, 180, 78, 0.14)",
               border: "1.5px solid rgba(231, 180, 78, 0.5)",
@@ -960,10 +968,10 @@ function StageRoundScores({ view }: { view: BanterView }) {
               <span
                 className="banter-display"
                 style={{
-                  fontSize: "clamp(22px, 2.6vw, 40px)",
+                  fontSize: "clamp(19px, min(2.3vw, 3.6vh), 34px)",
                   fontWeight: 900,
                   color: PALETTE.feltText,
-                  lineHeight: 1.06,
+                  lineHeight: 1.05,
                 }}
               >
                 {topRows.map((row) => row.nickname).join(" & ")}

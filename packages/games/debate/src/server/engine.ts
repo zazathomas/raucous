@@ -1265,6 +1265,9 @@ function handleSubmitVerdict(
   if (state.phase !== "judging") {
     return { state, error: "Voting is not open right now." };
   }
+  if (state.paused) {
+    return { state, error: "The round is paused — wait for the host to resume." };
+  }
   const actorEntry = findRosterEntry(state, actor.participantId);
   if (!actorEntry || !actorEntry.competing) {
     return { state, error: "Only competing players can judge arguments." };
@@ -2034,6 +2037,7 @@ export function projectState(state: DebateState, viewer: StateViewer): DebateVie
       : null;
   const canVote =
     state.phase === "judging" &&
+    !state.paused &&
     isParticipant &&
     eligibleVoterIds.includes(viewer.participantId) &&
     state.currentVotes[viewer.participantId] === undefined;
