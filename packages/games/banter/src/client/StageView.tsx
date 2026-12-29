@@ -62,10 +62,10 @@ function StageShell({
         minHeight: 0,
         width: "100%",
         boxSizing: "border-box",
-        padding: "clamp(8px, 1vw, 16px) clamp(14px, 2.2vw, 32px)",
+        padding: "clamp(6px, 0.65vw, 9px) clamp(14px, 2.2vw, 32px)",
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(6px, 0.8vw, 10px)",
+        gap: "clamp(4px, 0.55vw, 7px)",
         overflow: "hidden",
       }}
     >
@@ -880,7 +880,7 @@ function StageRoundScores({ view }: { view: BanterView }) {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: "clamp(6px, 0.7vw, 8px)",
+        gap: "clamp(4px, 0.5vw, 6px)",
         maxHeight: "100%",
         overflow: "hidden",
         minHeight: 0,
@@ -889,8 +889,8 @@ function StageRoundScores({ view }: { view: BanterView }) {
     >
       <StageCard
         style={{
-          gap: "clamp(4px, 0.6vw, 8px)",
-          padding: "clamp(6px, 0.8vw, 10px) clamp(10px, 1.2vw, 16px)",
+          gap: "clamp(4px, 0.55vw, 7px)",
+          padding: "clamp(5px, 0.7vw, 8px) clamp(10px, 1.2vw, 16px)",
           flexShrink: 0,
         }}
       >
@@ -1002,7 +1002,7 @@ function StageRoundScores({ view }: { view: BanterView }) {
       >
         <StageCard
           style={{
-            padding: "clamp(10px, 1.2vw, 16px)",
+            padding: "clamp(8px, 0.9vw, 12px)",
             overflowY: "auto",
             minHeight: 0,
           }}
@@ -1016,7 +1016,7 @@ function StageRoundScores({ view }: { view: BanterView }) {
         {summary.matchups.length > 0 ? (
           <StageCard
             style={{
-              padding: "clamp(10px, 1.2vw, 16px)",
+              padding: "clamp(8px, 0.9vw, 12px)",
               overflowY: "auto",
               minHeight: 0,
             }}
@@ -1034,13 +1034,15 @@ function StageRoundScores({ view }: { view: BanterView }) {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          gap: 8,
-          fontSize: "clamp(12px, 1.3vw, 18px)",
+          gap: 6,
+          fontSize: "clamp(11px, 1.05vw, 14px)",
           fontWeight: 700,
+          lineHeight: 1.1,
           color: PALETTE.feltMuted,
+          flexShrink: 0,
         }}
       >
-        <ArrowRight size={16} />
+        <ArrowRight size={14} />
         {view.roundNumber < view.totalRounds
           ? "Next round coming up…"
           : "Final results coming up…"}

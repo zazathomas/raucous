@@ -693,26 +693,27 @@ export function RevealBoard({
   const gridMode = big && reveal.entries.length >= 2;
   const denseGrid = big && reveal.entries.length >= 3;
   const scrollableBoard = gridMode && reveal.entries.length >= 5;
+  const revealColumns = big && reveal.entries.length >= 5 ? 3 : 2;
 
   return (
     <div
       style={{
         display: gridMode ? "grid" : "flex",
-        gridTemplateColumns: gridMode ? "repeat(2, minmax(0, 1fr))" : undefined,
+        gridTemplateColumns: gridMode ? `repeat(${revealColumns}, minmax(0, 1fr))` : undefined,
         flexDirection: gridMode ? undefined : "column",
-        gap: gridMode ? (denseGrid ? 10 : 12) : big ? 10 : compact ? 8 : 12,
+        gap: gridMode ? (denseGrid ? 8 : 12) : big ? 10 : compact ? 8 : 12,
         ...(big
           ? {
-              maxHeight: "calc(100dvh - 68px)",
+              maxHeight: "100%",
               overflow: "hidden" as const,
             }
           : {}),
         ...(scrollableBoard
           ? {
-              maxHeight: "max(200px, calc(100dvh - 68px - 400px))",
               overflowY: "auto" as const,
               paddingRight: 4,
               minHeight: 0,
+              flex: 1,
             }
           : {}),
       }}
@@ -856,9 +857,9 @@ export function RevealBoard({
             <div
               className={entry.isBlank ? undefined : "banter-display"}
               style={{
-                fontSize: denseGrid ? 15 : big ? 27 : compact ? 16 : 18,
+                fontSize: denseGrid ? (reveal.entries.length >= 5 ? 13 : 15) : big ? 27 : compact ? 16 : 18,
                 fontWeight: entry.isBlank ? 600 : 700,
-                lineHeight: denseGrid ? 1.25 : 1.3,
+                lineHeight: denseGrid ? 1.2 : 1.3,
                 fontStyle: entry.isBlank ? "italic" : "normal",
                 color: entry.isBlank ? mutedColor : textColor,
                 wordBreak: "break-word",
