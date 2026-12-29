@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Check,
+  ChevronRight,
   CircleHelp,
   Copy,
   Crown,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Settings,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Trophy,
   Tv,
@@ -159,6 +161,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   const [packs, setPacks] = useState<ContentPackMeta[]>([]);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [kickConfirmId, setKickConfirmId] = useState<string | null>(null);
   const [endGameArmed, setEndGameArmed] = useState(false);
   const [closeRoomArmed, setCloseRoomArmed] = useState(false);
@@ -392,7 +395,14 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   useEffect(() => {
     if (room?.status === "lobby") return;
     setOptimisticConfig(null);
+    setSetupOpen(false);
   }, [room?.status]);
+
+  useEffect(() => {
+    if (!isGm) {
+      setSetupOpen(false);
+    }
+  }, [isGm]);
 
   useEffect(() => {
     return () => {
@@ -738,6 +748,30 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
     }
   }
 
+  const openGameSetup = (gameId?: string) => {
+    if (gameId && gameId !== selectedGameId) {
+      send({ type: "room:select_game", gameId });
+    }
+    setSetupOpen(true);
+    try {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const closeGameSetup = () => {
+    setSetupOpen(false);
+    try {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const inDedicatedSetup =
+    room.status === "lobby" && isGm && setupOpen && selectedManifest !== null;
+
   const standingsPreview = [...sessionLeaderboard]
     .sort((a, b) => a.rank - b.rank)
     .slice(0, 5);
@@ -930,8 +964,102 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
           </div>
         ) : null}
 
+        {/* ----------------------- DEDICATED GAME SETUP ------------------------ */}
+        {inDedicatedSetup && selectedManifest ? (
+          <div data-dedicated-setup="true" className="space-y-3">
+            <Card className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-setup-back-lobby="true"
+                  onClick={closeGameSetup}
+                  className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-xs font-bold text-ink shadow-sm"
+                >
+                  <ArrowLeft size={14} aria-hidden="true" /> Lobby
+                </button>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-sage-soft px-2.5 py-1 text-[10px] font-bold text-sage">
+                    GM editable
+                  </span>
+                  {(selectedCopy?.rules ?? []).length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setRulesOpen(true)}
+                      aria-label={`? Rules for ${selectedManifest.name}`}
+                      className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-xs font-bold text-ink shadow-sm"
+                    >
+                      <CircleHelp size={14} className="text-terracotta" aria-hidden="true" />
+                      ? Rules
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+                  style={{
+                    backgroundColor: `${selectedManifest.accentColor}22`,
+                    color: selectedManifest.accentColor,
+                  }}
+                  aria-hidden="true"
+                >
+                  <GameIcon icon={selectedManifest.icon} className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-display text-lg font-black leading-tight text-ink">
+                    {selectedManifest.name} Setup
+                  </h2>
+                  {selectedCopy?.tagline ? (
+                    <p className="mt-0.5 text-xs font-semibold leading-snug text-stone">
+                      {selectedCopy.tagline}
+                    </p>
+                  ) : null}
+                </div>
+                <Pill tone="neutral" className="shrink-0 tabular-nums">
+                  {competingCount} {competingCount === 1 ? "player" : "players"}
+                </Pill>
+              </div>
+            </Card>
+
+            {selectedModuleLoading ? (
+              <Card className="flex items-center gap-2.5 text-sm font-semibold text-stone">
+                <Loader2 className="animate-spin text-terracotta" size={16} />
+                Loading {selectedManifest.name} setup…
+              </Card>
+            ) : SetupPanel && selectedModule ? (
+              <ErrorBoundary resetKey={`${selectedModule.manifest.id}:setup`}>
+                <SetupPanel
+                  key={selectedModule.manifest.id}
+                  config={selectedConfig}
+                  onChange={handleGameConfigChange}
+                  participants={room.participants}
+                  packs={packsForGame}
+                  isGm={isGm}
+                  roomTeams={room.roomTeams}
+                  onOpenPackEditor={(gameId: string) => {
+                    setPackWorkshopGameId(
+                      WORKSHOP_GAME_IDS.includes(gameId)
+                        ? (gameId as WorkshopGameId)
+                        : "trivia",
+                    );
+                    setPackWorkshopOpen(true);
+                  }}
+                  onBackToLobby={closeGameSetup}
+                  onStartGame={() =>
+                    send({ type: "room:start_game", gameId: selectedGameId ?? undefined })
+                  }
+                  canStart={canStart}
+                  startHint={startHint}
+                  startLabel={`Start ${selectedManifest.name}`}
+                />
+              </ErrorBoundary>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* ------------------------------- LOBBY ------------------------------- */}
-        {room.status === "lobby" ? (
+        {room.status === "lobby" && !inDedicatedSetup ? (
           <>
             {isGm ? (
               <>
@@ -1254,7 +1382,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                           Pick a Game
                         </h2>
                         <p className="text-[11px] font-medium text-stone">
-                          Choose the box and tune the rules.
+                          Tap any game to set up categories, rules &amp; launch.
                         </p>
                       </div>
                     </div>
@@ -1276,10 +1404,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                           key={manifest.id}
                           type="button"
                           aria-pressed={selected}
-                          onClick={() => {
-                            if (selected) return;
-                            send({ type: "room:select_game", gameId: manifest.id });
-                          }}
+                          onClick={() => openGameSetup(manifest.id)}
                           className={`relative flex items-center gap-2 rounded-2xl border-2 p-2.5 text-left transition-colors ${
                             selected
                               ? "border-terracotta bg-terracotta-soft"
@@ -1320,60 +1445,44 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                   </div>
 
                   {selectedManifest && selectedCopy ? (
-                    <div className="flex items-start justify-between gap-2 rounded-2xl bg-card-alt/70 px-3 py-2.5">
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-xs font-bold leading-snug text-ink">
-                          {selectedCopy.tagline}
-                        </p>
-                        <p className="text-[11px] font-medium leading-relaxed text-stone">
-                          {selectedCopy.description}
-                        </p>
-                      </div>
-                      {(selectedCopy.rules ?? []).length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => setRulesOpen(true)}
-                          aria-label={`? Rules for ${selectedManifest.name}`}
-                          className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-xs font-bold text-ink shadow-sm"
-                        >
-                          <CircleHelp size={14} className="text-terracotta" aria-hidden="true" />
-                          ? Rules
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {selectedModuleLoading ? (
-                    <div className="flex items-center gap-2 rounded-2xl border border-line bg-card-alt/60 px-3 py-3 text-xs font-semibold text-stone">
-                      <Loader2 className="animate-spin text-terracotta" size={15} />
-                      Loading {selectedManifest?.name ?? "game"} setup…
-                    </div>
-                  ) : SetupPanel && selectedModule ? (
-                    <div className="space-y-3 border-t border-line pt-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-bold uppercase tracking-wider text-stone">
-                          {selectedModule.manifest.name} Setup
+                    <div className="space-y-2.5 rounded-2xl bg-card-alt/70 px-3 py-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-xs font-bold leading-snug text-ink">
+                            {selectedCopy.tagline}
+                          </p>
+                          <p className="text-[11px] font-medium leading-relaxed text-stone">
+                            {selectedCopy.description}
+                          </p>
                         </div>
-                        <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[10px] font-bold text-sage">
-                          GM editable
-                        </span>
+                        {(selectedCopy.rules ?? []).length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setRulesOpen(true)}
+                            aria-label={`? Rules for ${selectedManifest.name}`}
+                            className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-xs font-bold text-ink shadow-sm"
+                          >
+                            <CircleHelp size={14} className="text-terracotta" aria-hidden="true" />
+                            ? Rules
+                          </button>
+                        ) : null}
                       </div>
-                      <SetupPanel
-                        config={selectedConfig}
-                        onChange={handleGameConfigChange}
-                        participants={room.participants}
-                        packs={packsForGame}
-                        isGm={isGm}
-                        roomTeams={room.roomTeams}
-                        onOpenPackEditor={(gameId: string) => {
-                          setPackWorkshopGameId(
-                            WORKSHOP_GAME_IDS.includes(gameId)
-                              ? (gameId as WorkshopGameId)
-                              : "trivia",
-                          );
-                          setPackWorkshopOpen(true);
-                        }}
-                      />
+
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        fullWidth
+                        data-open-setup="true"
+                        onClick={() => openGameSetup()}
+                        className="min-h-[44px] justify-between"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <SlidersHorizontal size={15} className="text-terracotta" aria-hidden="true" />
+                          Set Up {selectedManifest.name}
+                        </span>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </Button>
                     </div>
                   ) : null}
                 </Card>
@@ -1663,8 +1772,8 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
         ) : null}
       </main>
 
-      {/* Sticky bottom action bar (lobby) */}
-      {room.status === "lobby" ? (
+      {/* Sticky bottom action bar (lobby — hidden inside Dedicated Setup Flow, where SetupWizard owns the bar) */}
+      {room.status === "lobby" && !inDedicatedSetup ? (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line/80 bg-cream/95 backdrop-blur">
           <div className="mx-auto w-full max-w-2xl px-4 pt-3 safe-pb">
             {isGm ? (
@@ -1672,19 +1781,31 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                 {startHint ? (
                   <p className="mb-2 text-center text-xs font-semibold text-stone">{startHint}</p>
                 ) : null}
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  disabled={!canStart}
-                  onClick={() =>
-                    send({ type: "room:start_game", gameId: selectedGameId ?? undefined })
-                  }
-                  className="min-h-14 text-base"
-                >
-                  <Play size={18} /> Start {selectedManifest?.name ?? "Game"}
-                </Button>
+                <div className="flex items-stretch gap-2.5">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    onClick={() => openGameSetup()}
+                    aria-label={`Set up ${selectedManifest?.name ?? "game"}`}
+                    className="min-h-14 shrink-0 px-4 text-sm"
+                  >
+                    <SlidersHorizontal size={17} aria-hidden="true" /> Setup
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    disabled={!canStart}
+                    onClick={() =>
+                      send({ type: "room:start_game", gameId: selectedGameId ?? undefined })
+                    }
+                    className="min-h-14 min-w-0 flex-1 text-sm sm:text-base"
+                  >
+                    <Play size={18} /> Start {selectedManifest?.name ?? "Game"}
+                  </Button>
+                </div>
               </>
             ) : (
               <div className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-card px-4 py-3 text-sm font-semibold text-stone">
@@ -2533,6 +2654,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
         onPlayWinner={() => {
           setWheelOpen(false);
           dismissWheelSpin();
+          if (isGm) openGameSetup();
         }}
         onClose={() => {
           setWheelOpen(false);

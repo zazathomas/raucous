@@ -17,6 +17,11 @@ export interface GameSetupProps<TConfig> {
   isGm: boolean;
   roomTeams?: RoomTeamsState;
   onOpenPackEditor?: (gameId: string) => void;
+  onBackToLobby?: () => void;
+  onStartGame?: () => void;
+  canStart?: boolean;
+  startHint?: string | null;
+  startLabel?: string;
 }
 
 export interface GameViewProps<TView, TAction> {
@@ -88,3 +93,8 @@ export class ClientGameRegistry {
 }
 
 export { OperativeAvatarSvg, type OperativeAvatarSvgProps } from "./operativeAvatars.js";
+export {
+  SetupWizard,
+  type SetupWizardProps,
+  type SetupWizardStep,
+} from "./setupWizard.js";

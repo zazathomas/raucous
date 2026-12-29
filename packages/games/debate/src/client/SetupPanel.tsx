@@ -1,6 +1,7 @@
 import type { ParticipantPublic, RoomTeam, TeamPreset } from "@raucous/shared";
 import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import {
   Check,
   Clock,
@@ -8,8 +9,6 @@ import {
   Layers,
   Mic,
   RotateCcw,
-  Scale,
-  Settings2,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
@@ -389,9 +388,13 @@ export function SetupPanel({
   onChange,
   participants,
   packs,
-  isGm,
   roomTeams,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<DebateConfig>) {
   const competing: ParticipantPublic[] = participants.filter(
     (p) => !(p.isGm && p.gmMode === "moderating"),
@@ -411,6 +414,32 @@ export function SetupPanel({
           isBuiltin: p.isBuiltin,
         }))
       : BUILTIN_DECK_FALLBACK;
+
+  // Editions are derived from the live pack list so custom regional decks get
+  // their own edition pill automatically.
+  const editionNameOf = (deck: { category: string }) => deck.category.trim() || "Other";
+  const editionOptions: Array<{ name: string; packIds: string[]; itemCount: number }> = [];
+  const seenEditions = new Set<string>();
+  for (const deck of deckOptions) {
+    const name = editionNameOf(deck);
+    if (seenEditions.has(name)) continue;
+    seenEditions.add(name);
+    const decks = deckOptions.filter((d) => editionNameOf(d) === name);
+    editionOptions.push({
+      name,
+      packIds: decks.map((d) => d.id),
+      itemCount: decks.reduce((sum, d) => sum + d.itemCount, 0),
+    });
+  }
+
+  const selectedEditionNames = new Set(
+    deckOptions
+      .filter((deck) => config.packIds.includes(deck.id))
+      .map((deck) => editionNameOf(deck)),
+  );
+  const activeEdition =
+    selectedEditionNames.size === 1 ? ([...selectedEditionNames][0] ?? "All") : "All";
+  const activeEditionOption = editionOptions.find((edition) => edition.name === activeEdition);
 
   const maxTeams = Math.max(1, Math.min(TEAM_PRESETS.length, Math.max(1, competing.length)));
   const effectiveTeamCount = Math.max(1, Math.min(config.teamCount, maxTeams));
@@ -462,6 +491,17 @@ export function SetupPanel({
       update({ packIds: current.packIds.filter((id) => id !== packId) });
     } else {
       update({ packIds: [...current.packIds, packId] });
+    }
+  };
+
+  const selectEdition = (editionName: string) => {
+    if (editionName === "All") {
+      update({ packIds: deckOptions.map((deck) => deck.id) });
+      return;
+    }
+    const edition = editionOptions.find((option) => option.name === editionName);
+    if (edition && edition.packIds.length > 0) {
+      update({ packIds: [...edition.packIds] });
     }
   };
 
@@ -521,47 +561,7 @@ export function SetupPanel({
     (config.speakDurationSec > 0 ? config.speakDurationSec : 60) + config.judgeDurationSec + 12;
   const estimatedMinutes = Math.max(1, Math.round((totalSpeeches * secondsPerSpeech) / 60));
 
-  return (
-    <div
-      className="debate-scope"
-      style={{
-        background: PALETTE.cream,
-        borderRadius: 24,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-      }}
-    >
-      <DebateStyles />
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 4px" }}>
-        <span
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 12,
-            background: PALETTE.cobaltSoft,
-            color: PALETTE.cobalt,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Scale size={19} />
-        </span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 18, fontWeight: 800 }}>Debate Setup</div>
-          <div style={{ fontSize: 12, color: PALETTE.muted }}>
-            {isGm
-              ? "Pick your decks, sides, and mic rules for the hot-take showdown."
-              : "Only the GM can change game settings."}
-          </div>
-        </div>
-        <Settings2 size={18} color={PALETTE.muted} />
-      </div>
-
-      {/* Mode */}
+  const modeCard = (
       <Card>
         <SectionTitle hint="Teams share a side and rotate who steps up to the mic.">
           Play Mode
@@ -615,8 +615,9 @@ export function SetupPanel({
           </button>
         </div>
       </Card>
+  );
 
-      {/* Decks */}
+  const decksCard = (
       <Card>
         <div
           style={{
@@ -649,6 +650,103 @@ export function SetupPanel({
               <Layers size={14} /> Pack Workshop
             </button>
           ) : null}
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 800,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              color: PALETTE.muted,
+            }}
+          >
+            Subcategory / Edition
+          </div>
+          {activeEdition !== "All" && activeEditionOption ? (
+            <button
+              type="button"
+              className="debate-btn debate-btn-ghost"
+              onClick={() => selectEdition(activeEditionOption.name)}
+              title={`Use every deck in ${activeEditionOption.name}`}
+              style={{
+                padding: "6px 10px",
+                fontSize: 12,
+                minHeight: 40,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+              }}
+            >
+              <Check size={13} /> Use this edition
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="debate-btn debate-btn-ghost"
+              onClick={() => selectEdition("All")}
+              title="Use every deck from every edition"
+              style={{
+                padding: "6px 10px",
+                fontSize: 12,
+                minHeight: 40,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+              }}
+            >
+              <Check size={13} /> Use all editions
+            </button>
+          )}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Subcategory or edition"
+          style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+        >
+          {[
+            {
+              name: "All",
+              packIds: deckOptions.map((deck) => deck.id),
+              itemCount: deckOptions.reduce((sum, deck) => sum + deck.itemCount, 0),
+            },
+            ...editionOptions,
+          ].map((edition) => {
+            const active = activeEdition === edition.name;
+            return (
+              <button
+                key={edition.name}
+                type="button"
+                className="debate-btn"
+                aria-pressed={active}
+                onClick={() => selectEdition(edition.name)}
+                title={`${edition.packIds.length} ${
+                  edition.packIds.length === 1 ? "deck" : "decks"
+                } · ${edition.itemCount} motions`}
+                style={{
+                  padding: "8px 14px",
+                  fontSize: 12,
+                  minHeight: 40,
+                  borderRadius: 999,
+                  background: active ? PALETTE.cobalt : PALETTE.card,
+                  color: active ? "#FFFFFF" : PALETTE.espresso,
+                  border: `1px solid ${active ? PALETTE.cobalt : PALETTE.borderStrong}`,
+                }}
+              >
+                {edition.name}
+              </button>
+            );
+          })}
         </div>
 
         <div
@@ -732,9 +830,10 @@ export function SetupPanel({
           })}
         </div>
       </Card>
+  );
 
-      {/* Teams roster */}
-      {config.mode === "teams" ? (
+  const teamsCard =
+    config.mode === "teams" ? (
         <Card>
           {roomTeamsAvailable ? (
             <TeamSourceToggle
@@ -916,9 +1015,9 @@ export function SetupPanel({
             </>
           )}
         </Card>
-      ) : null}
+      ) : null;
 
-      {/* Debate rules */}
+  const rulesCard = (
       <Card>
         <SectionTitle hint="Timers keep the room moving; silent speakers can be cut off by the GM.">
           Debate Rules
@@ -1109,29 +1208,77 @@ export function SetupPanel({
           </div>
         </div>
       </Card>
+  );
 
-      {/* Estimate */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          background: PALETTE.cardAlt,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
-        }}
-      >
-        <Clock size={16} color={PALETTE.cobalt} />
-        <span>
-          {config.roundCount} {config.roundCount === 1 ? "round" : "rounds"} · {totalSpeeches}{" "}
-          {totalSpeeches === 1 ? "speech" : "speeches"} · about {estimatedMinutes}{" "}
-          {estimatedMinutes === 1 ? "minute" : "minutes"} of hot takes
-        </span>
-      </div>
+  const steps: SetupWizardStep[] = [
+    {
+      id: "decks",
+      shortLabel: "Decks",
+      title: "Motion Decks & Editions",
+      subtitle: "Pick hot-take decks for the topic shuffle.",
+      content: decksCard,
+    },
+    {
+      id: "teams",
+      shortLabel: "Teams",
+      title: "Play Mode & Teams",
+      subtitle: "Debate solo or rotate speakers on teams.",
+      content: (
+        <>
+          {modeCard}
+          {teamsCard}
+        </>
+      ),
+    },
+    {
+      id: "rules",
+      shortLabel: "Rules",
+      title: "Debate Rules & Timers",
+      subtitle: "Tune rounds, speaking & judging timers, difficulty, and auto-advance.",
+      content: rulesCard,
+    },
+  ];
+
+  const summary = (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        background: PALETTE.cardAlt,
+        border: `1px solid ${PALETTE.border}`,
+        borderRadius: 16,
+        padding: "12px 14px",
+        fontSize: 13,
+        fontWeight: 600,
+        color: PALETTE.espresso,
+      }}
+    >
+      <Clock size={16} color={PALETTE.cobalt} />
+      <span>
+        {config.roundCount} {config.roundCount === 1 ? "round" : "rounds"} · {totalSpeeches}{" "}
+        {totalSpeeches === 1 ? "speech" : "speeches"} · about {estimatedMinutes}{" "}
+        {estimatedMinutes === 1 ? "minute" : "minutes"} of hot takes
+      </span>
+    </div>
+  );
+
+  return (
+    <div
+      className="debate-scope"
+      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      <DebateStyles />
+      <SetupWizard
+        accentColor={PALETTE.cobalt}
+        steps={steps}
+        summary={summary}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

@@ -1,18 +1,17 @@
 import type { ContentPackMeta, ParticipantPublic } from "@raucous/shared";
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import {
   Check,
   Clock,
   Flame,
   Layers,
   MessageSquareText,
-  Settings2,
   Shuffle,
   Sparkles,
   Swords,
   Timer,
   Users,
-  Zap,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
@@ -261,8 +260,12 @@ export function SetupPanel({
   onChange,
   participants,
   packs,
-  isGm,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<BanterConfig>) {
   const competing: ParticipantPublic[] = participants.filter(
     (p) => !(p.isGm && p.gmMode === "moderating"),
@@ -335,95 +338,12 @@ export function SetupPanel({
         ? `1v1 Duels needs at least 4 players — with ${playerCountLabel} players, every standard round runs as one All-In clash.`
         : `With ${playerCountLabel} players, every standard round runs as one All-In clash.`;
 
-  return (
-    <div
-      className="banter-scope"
-      style={{
-        background: PALETTE.cream,
-        borderRadius: 24,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-      }}
-    >
-      <BanterStyles />
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 4px" }}>
-        <span
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 12,
-            background: PALETTE.plumSoft,
-            color: PALETTE.plum,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Zap size={19} />
-        </span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 18, fontWeight: 800 }}>Banter Battle Setup</div>
-          <div style={{ fontSize: 12, color: PALETTE.muted }}>
-            {isGm
-              ? "Pick your packs, match format, and punchline timers."
-              : "Only the GM can change game settings."}
-          </div>
-        </div>
-        <Settings2 size={18} color={PALETTE.muted} />
-      </div>
-
-      {/* Match format */}
-      <Card>
-        <SectionTitle hint="Auto runs All-In for 3–4 players and 1v1 duels for 5+, or force 1v1 Duels at 4+. The Finale is always All-In.">
-          Clash Format
-        </SectionTitle>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <ModeCard
-            active={config.matchupMode === "auto"}
-            onClick={() => update({ matchupMode: "auto" })}
-            icon={<Shuffle size={16} />}
-            title="Auto Pairing"
-            badge="Recommended"
-            description="All-In for up to 4 players, 1v1 duels for 5+ players. The Finale goes All-In for everyone."
-          />
-          <ModeCard
-            active={config.matchupMode === "duels"}
-            onClick={() => update({ matchupMode: "duels" })}
-            icon={<Swords size={16} />}
-            title="1v1 Duels"
-            description="Quiplash-style: pair off, write on your own prompt, and the rest of the room votes on each clash one by one. Needs 4+ players."
-          />
-          <ModeCard
-            active={config.matchupMode === "all_in"}
-            onClick={() => update({ matchupMode: "all_in" })}
-            icon={<Users size={16} />}
-            title="All-In Table"
-            description="Everyone gets the same prompt, writes one punchline, and votes for their favourite caption (never their own)."
-          />
-        </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: 12,
-            fontWeight: 600,
-            color: PALETTE.muted,
-            background: PALETTE.cardAlt,
-            border: `1px solid ${PALETTE.border}`,
-            borderRadius: 12,
-            padding: "9px 11px",
-          }}
-        >
-          <MessageSquareText size={14} color={PALETTE.plum} />
-          <span>{formatHint}</span>
-        </div>
-      </Card>
-
-      {/* Packs */}
+  const packsStep: SetupWizardStep = {
+    id: "packs",
+    shortLabel: "Packs",
+    title: "Prompt Packs & Editions",
+    subtitle: "Pick prompt packs for the comedy shuffle.",
+    content: (
       <Card>
         <div
           style={{
@@ -641,8 +561,70 @@ export function SetupPanel({
           })}
         </div>
       </Card>
+    ),
+  };
 
-      {/* Rounds & timers */}
+  const formatStep: SetupWizardStep = {
+    id: "format",
+    shortLabel: "Format",
+    title: "Match Format",
+    subtitle: "Choose Auto Pairing, 1v1 Duels, or All-In Table.",
+    content: (
+      <Card>
+        <SectionTitle hint="Auto runs All-In for 3–4 players and 1v1 duels for 5+, or force 1v1 Duels at 4+. The Finale is always All-In.">
+          Clash Format
+        </SectionTitle>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <ModeCard
+            active={config.matchupMode === "auto"}
+            onClick={() => update({ matchupMode: "auto" })}
+            icon={<Shuffle size={16} />}
+            title="Auto Pairing"
+            badge="Recommended"
+            description="All-In for up to 4 players, 1v1 duels for 5+ players. The Finale goes All-In for everyone."
+          />
+          <ModeCard
+            active={config.matchupMode === "duels"}
+            onClick={() => update({ matchupMode: "duels" })}
+            icon={<Swords size={16} />}
+            title="1v1 Duels"
+            description="Quiplash-style: pair off, write on your own prompt, and the rest of the room votes on each clash one by one. Needs 4+ players."
+          />
+          <ModeCard
+            active={config.matchupMode === "all_in"}
+            onClick={() => update({ matchupMode: "all_in" })}
+            icon={<Users size={16} />}
+            title="All-In Table"
+            description="Everyone gets the same prompt, writes one punchline, and votes for their favourite caption (never their own)."
+          />
+        </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 12,
+            fontWeight: 600,
+            color: PALETTE.muted,
+            background: PALETTE.cardAlt,
+            border: `1px solid ${PALETTE.border}`,
+            borderRadius: 12,
+            padding: "9px 11px",
+          }}
+        >
+          <MessageSquareText size={14} color={PALETTE.plum} />
+          <span>{formatHint}</span>
+        </div>
+      </Card>
+    ),
+  };
+
+  const timersStep: SetupWizardStep = {
+    id: "timers",
+    shortLabel: "Timers",
+    title: "Rounds & Timers",
+    subtitle: "Tune rounds, writing clock, and voting clock.",
+    content: (
       <Card>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Timer size={18} color={PALETTE.plum} />
@@ -762,29 +744,49 @@ export function SetupPanel({
           </span>
         </div>
       </Card>
+    ),
+  };
 
-      {/* Estimate */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          background: PALETTE.cardAlt,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
-        }}
-      >
-        <Clock size={16} color={PALETTE.plum} />
-        <span>
-          {config.roundCount} {config.roundCount === 1 ? "round" : "rounds"} · {totalClashes}{" "}
-          {totalClashes === 1 ? "clash" : "clashes"} · about {estimatedMinutes}{" "}
-          {estimatedMinutes === 1 ? "minute" : "minutes"} of party banter
-        </span>
-      </div>
+  const summary = (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        background: PALETTE.cardAlt,
+        border: `1px solid ${PALETTE.border}`,
+        borderRadius: 16,
+        padding: "12px 14px",
+        fontSize: 13,
+        fontWeight: 600,
+        color: PALETTE.espresso,
+      }}
+    >
+      <Clock size={16} color={PALETTE.plum} />
+      <span>
+        {config.roundCount} {config.roundCount === 1 ? "round" : "rounds"} · {totalClashes}{" "}
+        {totalClashes === 1 ? "clash" : "clashes"} · about {estimatedMinutes}{" "}
+        {estimatedMinutes === 1 ? "minute" : "minutes"} of party banter
+      </span>
+    </div>
+  );
+
+  return (
+    <div
+      className="banter-scope"
+      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      <BanterStyles />
+      <SetupWizard
+        steps={[packsStep, formatStep, timersStep]}
+        accentColor={PALETTE.plum}
+        summary={summary}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

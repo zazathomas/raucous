@@ -1,12 +1,12 @@
 import type { ParticipantPublic } from "@raucous/shared";
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import {
   Check,
   Clock,
   Eye,
   EyeOff,
   Layers,
-  Settings2,
   Shield,
   Sparkles,
   Timer,
@@ -214,8 +214,12 @@ export function SetupPanel({
   onChange,
   participants,
   packs,
-  isGm,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<ImposterConfig>) {
   const competing: ParticipantPublic[] = participants.filter(
     (p) => !(p.isGm && p.gmMode === "moderating"),
@@ -276,46 +280,12 @@ export function SetupPanel({
   );
   const estimatedMinutes = Math.max(1, Math.round((config.roundCount * Math.max(45, perRoundMinutes * 60)) / 60));
 
-  return (
-    <div
-      className="imposter-scope"
-      style={{
-        background: PALETTE.cream,
-        borderRadius: 24,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-      }}
-    >
-      <ImposterStyles />
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 4px" }}>
-        <span
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 12,
-            background: PALETTE.plumSoft,
-            color: PALETTE.plum,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Settings2 size={19} />
-        </span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 18, fontWeight: 800 }}>Imposter Setup</div>
-          <div style={{ fontSize: 12, color: PALETTE.muted }}>
-            {isGm
-              ? "Pick your secret-word decks, bluffing rules and timers."
-              : "Only the GM can change game settings."}
-          </div>
-        </div>
-      </div>
-
-      {/* Decks */}
+  const decksStep: SetupWizardStep = {
+    id: "decks",
+    shortLabel: "Decks",
+    title: "Word Decks & Editions",
+    subtitle: "Pick secret-word decks for the room.",
+    content: (
       <Card>
         <div
           style={{
@@ -432,8 +402,15 @@ export function SetupPanel({
           })}
         </div>
       </Card>
+    ),
+  };
 
-      {/* Round & imposter rules */}
+  const rolesStep: SetupWizardStep = {
+    id: "roles",
+    shortLabel: "Roles",
+    title: "Rounds & Imposter Rules",
+    subtitle: "Set round count, imposters, difficulty, and hints.",
+    content: (
       <Card>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <VenetianMask size={18} color={PALETTE.plum} />
@@ -518,10 +495,40 @@ export function SetupPanel({
               accent={PALETTE.terracotta}
             />
           ) : null}
+
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Difficulty</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {(
+                [
+                  { value: "all", label: "All" },
+                  { value: "easy", label: "Easy" },
+                  { value: "medium", label: "Medium" },
+                  { value: "hard", label: "Hard" },
+                ] as const
+              ).map((option) => (
+                <OptionChip
+                  key={option.value}
+                  active={config.difficultyFilter === option.value}
+                  onClick={() => update({ difficultyFilter: option.value })}
+                  accent={option.value === "hard" ? PALETTE.terracotta : PALETTE.plum}
+                >
+                  {option.label}
+                </OptionChip>
+              ))}
+            </div>
+          </div>
         </div>
       </Card>
+    ),
+  };
 
-      {/* Timers & pacing */}
+  const timersStep: SetupWizardStep = {
+    id: "timers",
+    shortLabel: "Timers",
+    title: "Timers & Pacing",
+    subtitle: "Set discussion clock, vote timer, and auto-reveal.",
+    content: (
       <Card>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Timer size={18} color={PALETTE.plum} />
@@ -590,65 +597,62 @@ export function SetupPanel({
             onChange={(next) => update({ autoRevealOnAllVoted: next })}
             icon={<Sparkles size={17} />}
           />
-
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Difficulty</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {(
-                [
-                  { value: "all", label: "All" },
-                  { value: "easy", label: "Easy" },
-                  { value: "medium", label: "Medium" },
-                  { value: "hard", label: "Hard" },
-                ] as const
-              ).map((option) => (
-                <OptionChip
-                  key={option.value}
-                  active={config.difficultyFilter === option.value}
-                  onClick={() => update({ difficultyFilter: option.value })}
-                  accent={option.value === "hard" ? PALETTE.terracotta : PALETTE.plum}
-                >
-                  {option.label}
-                </OptionChip>
-              ))}
-            </div>
-          </div>
         </div>
       </Card>
+    ),
+  };
 
-      {/* Estimate */}
-      <div
+  const summary = (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        background: PALETTE.cardAlt,
+        border: `1px solid ${PALETTE.border}`,
+        borderRadius: 16,
+        padding: "12px 14px",
+        fontSize: 13,
+        fontWeight: 600,
+        color: PALETTE.espresso,
+      }}
+    >
+      <Clock size={16} color={PALETTE.plum} />
+      <span>
+        {config.roundCount} {config.roundCount === 1 ? "round" : "rounds"} · about{" "}
+        {estimatedMinutes} {estimatedMinutes === 1 ? "minute" : "minutes"} of bluffing
+      </span>
+      <span
+        className="imposter-chip"
         style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          background: PALETTE.cardAlt,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
+          marginLeft: "auto",
+          background: PALETTE.plumSoft,
+          color: PALETTE.plum,
+          border: "1px solid #DFC2D3",
+          fontSize: 11,
         }}
       >
-        <Clock size={16} color={PALETTE.plum} />
-        <span>
-          {config.roundCount} {config.roundCount === 1 ? "round" : "rounds"} · about{" "}
-          {estimatedMinutes} {estimatedMinutes === 1 ? "minute" : "minutes"} of bluffing
-        </span>
-        <span
-          className="imposter-chip"
-          style={{
-            marginLeft: "auto",
-            background: PALETTE.plumSoft,
-            color: PALETTE.plum,
-            border: "1px solid #DFC2D3",
-            fontSize: 11,
-          }}
-        >
-          {effectiveImposters} {effectiveImposters === 1 ? "imposter" : "imposters"}
-        </span>
-      </div>
+        {effectiveImposters} {effectiveImposters === 1 ? "imposter" : "imposters"}
+      </span>
+    </div>
+  );
+
+  return (
+    <div
+      className="imposter-scope"
+      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      <ImposterStyles />
+      <SetupWizard
+        steps={[decksStep, rolesStep, timersStep]}
+        accentColor={PALETTE.plum}
+        summary={summary}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

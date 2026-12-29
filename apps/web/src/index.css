@@ -343,6 +343,41 @@ html[data-theme="riso"] .g-sheet {
   box-shadow: 6px 6px 0 #111111;
 }
 
+/* Dedicated Setup Wizard — Clubhouse cardstock vs. Riso zine print */
+.g-setup-wizard-step {
+  transition: transform 90ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.g-setup-wizard-step:active {
+  transform: translateY(1px);
+}
+
+html[data-theme="riso"] .g-setup-wizard-header {
+  border: 2px solid #111111 !important;
+  border-radius: 12px !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .g-setup-wizard-step {
+  border: 2px solid #111111 !important;
+  border-radius: 10px !important;
+}
+
+html[data-theme="riso"] .g-setup-wizard-step[data-active="true"] {
+  background-color: #FFE3D9 !important;
+  color: #111111 !important;
+  box-shadow: 2px 2px 0 #111111;
+}
+
+html[data-theme="riso"] .g-setup-wizard-step[data-complete="true"] {
+  background-color: #E5FAD0 !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .g-setup-wizard-footer-fixed {
+  border-top: 2px solid #111111 !important;
+}
+
 /* Club / Section Ticket-Stub Divider (Sunlit Clubhouse signature) */
 .g-ticket-divider {
   display: flex;

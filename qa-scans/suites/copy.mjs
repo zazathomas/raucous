@@ -169,11 +169,18 @@ export async function run() {
     await hostPhone.page.waitForSelector("text=GM editable", { timeout: 8000 });
     await sleep(500);
 
-    // Click Global edition filter pill in Banter SetupPanel
+    // Click Global edition filter pill in Banter SetupPanel (Step 1), then step through to final summary step
     const globalPill = hostPhone.page.locator("button").filter({ hasText: /^Global/i }).first();
     if (await globalPill.count()) {
       await globalPill.click();
-      await sleep(400);
+      await sleep(300);
+      // Advance to the final step so the summary estimate strip renders
+      for (let i = 0; i < 4; i += 1) {
+        const nextBtn = hostPhone.page.locator('[data-setup-nav="next"]').first();
+        if (!(await nextBtn.count())) break;
+        await nextBtn.click();
+        await sleep(200);
+      }
       const setupTxt = await hostPhone.page.evaluate(() => document.body.innerText);
       // Verify estimate/copy does not say "Naija banter" when Global-only is selected (Pass 5)
       report.check(
@@ -183,13 +190,13 @@ export async function run() {
         !/minutes of naija banter/i.test(setupTxt),
         (setupTxt.match(/.{0,30}naija.{0,30}/i) || ["clean"])[0],
       );
-      // With 5 players in Duels/Auto mode, summary must say 3 clashes (2 duels + finale), not 4 clashes (Pass 2)
+      // With 5 players & default 3 rounds in Auto/Duels mode, summary must say 5 clashes (2×2 + 1 finale), never stale '4 clashes'
       report.check(
         "P2",
         "E2",
-        "Banter 5-player setup summary does not show incorrect '4 clashes'",
-        !/\b4 clashes\b/i.test(setupTxt),
-        (setupTxt.match(/.{0,30}clash.{0,30}/i) || ["none"])[0],
+        "Banter 5-player 3-round setup summary shows '5 clashes' (never incorrect '4 clashes')",
+        /\b5 clashes\b/i.test(setupTxt) && !/\b4 clashes\b/i.test(setupTxt),
+        (setupTxt.match(/.{0,30}\d+\s+clash.{0,30}/i) || ["none"])[0],
       );
     }
 
@@ -274,8 +281,20 @@ export async function run() {
     if (await classicPill.count()) {
       await classicPill.click();
       await sleep(300);
-      const npatSetupTxt = await hostPhone.page.evaluate(() => document.body.innerText);
+      const step1Txt = await hostPhone.page.evaluate(() => document.body.innerText);
+      const nextBtn = hostPhone.page.locator('[data-setup-nav="next"]').first();
+      if (await nextBtn.count()) {
+        await nextBtn.click();
+        await sleep(250);
+      }
+      const step2Txt = await hostPhone.page.evaluate(() => document.body.innerText);
+      const npatSetupTxt = `${step1Txt}\n${step2Txt}`;
       report.check("P2", "E2", "NPAT Classic edition setup header does not hardcode 'Naija notebook race'", !/naija notebook race/i.test(npatSetupTxt));
+    }
+    const npatBackBtn = hostPhone.page.locator('[data-setup-back-lobby="true"]').first();
+    if (await npatBackBtn.count()) {
+      await npatBackBtn.click();
+      await hostPhone.page.waitForSelector("text=At the Table", { timeout: 5000 }).catch(() => {});
     }
 
     /* ================================================================== */

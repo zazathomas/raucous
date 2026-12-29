@@ -1,13 +1,12 @@
 import type { ParticipantPublic, RoomTeam, TeamPreset } from "@raucous/shared";
 import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import {
-  Ban,
   Check,
   Clock,
   Layers,
   RotateCcw,
-  Settings2,
   Shuffle,
   SlidersHorizontal,
   Siren,
@@ -403,9 +402,13 @@ export function SetupPanel({
   onChange,
   participants,
   packs,
-  isGm,
   roomTeams,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<TabooConfig>) {
   const competing: ParticipantPublic[] = participants.filter(
     (p) => !(p.isGm && p.gmMode === "moderating"),
@@ -546,72 +549,7 @@ export function SetupPanel({
   const totalTurns = Math.max(1, effectiveTeamCount) * config.roundsPerTeam;
   const estimatedMinutes = Math.max(1, Math.round((totalTurns * (config.turnSeconds + 15)) / 60));
 
-  return (
-    <div
-      className="taboo-scope"
-      style={{
-        background: PALETTE.cream,
-        borderRadius: 24,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-      }}
-    >
-      <TabooStyles />
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 4px" }}>
-        <span
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 12,
-            background: PALETTE.terracottaSoft,
-            color: PALETTE.terracotta,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Settings2 size={19} />
-        </span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 18, fontWeight: 800, display: "flex", alignItems: "center", gap: 6 }}>
-            <Ban size={17} color={PALETTE.terracotta} /> Taboo Setup
-          </div>
-          <div style={{ fontSize: 12, color: PALETTE.muted }}>
-            {isGm
-              ? "Pick your decks, teams, timer and Buzzer Police rules."
-              : "Only the GM can change game settings."}
-          </div>
-        </div>
-      </div>
-
-      {/* How it works */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 10,
-          background: PALETTE.terracottaSoft,
-          border: `1px solid ${PALETTE.terracottaBorder}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
-          lineHeight: 1.45,
-        }}
-      >
-        <Siren size={17} color={PALETTE.terracotta} style={{ flexShrink: 0, marginTop: 1 }} />
-        <span>
-          Clue-Giver sees the word and the forbidden list. Their team guesses out loud, while every
-          opposing team plays <strong>Buzzer Police</strong> on their phones — first buzz bans the
-          card.
-        </span>
-      </div>
-
-      {/* Decks */}
+  const decksCard = (
       <Card>
         <div
           style={{
@@ -788,8 +726,9 @@ export function SetupPanel({
           })}
         </div>
       </Card>
+  );
 
-      {/* Teams */}
+  const teamsCard = (
       <Card>
           {roomTeamsAvailable ? (
             <TeamSourceToggle
@@ -972,8 +911,9 @@ export function SetupPanel({
             </>
           )}
       </Card>
+  );
 
-      {/* Turn rules */}
+  const rulesCard = (
       <Card>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Timer size={18} color={PALETTE.terracotta} />
@@ -1094,31 +1034,73 @@ export function SetupPanel({
           </div>
         </div>
       </Card>
+  );
 
-      {/* Estimate */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          background: PALETTE.cardAlt,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
-        }}
-      >
-        <Clock size={16} color={PALETTE.terracotta} />
-        <span>
-          {effectiveTeamCount} {effectiveTeamCount === 1 ? "team" : "teams"} · {totalTurns}{" "}
-          {totalTurns === 1 ? "turn" : "turns"} · about {estimatedMinutes}{" "}
-          {estimatedMinutes === 1 ? "minute" : "minutes"}
-        </span>
-        <Sparkles size={14} color={PALETTE.muted} style={{ marginLeft: "auto" }} />
-        <RotateCcw size={14} color={PALETTE.muted} />
-      </div>
+  const steps: SetupWizardStep[] = [
+    {
+      id: "decks",
+      shortLabel: "Decks",
+      title: "Word Decks & Editions",
+      subtitle: "Choose editions and forbidden-word decks.",
+      content: decksCard,
+    },
+    {
+      id: "teams",
+      shortLabel: "Teams",
+      title: "Teams & Squads",
+      subtitle: "Use Room-Wide Teams or build custom squads.",
+      content: teamsCard,
+    },
+    {
+      id: "rules",
+      shortLabel: "Rules",
+      title: "Turn Rules & Timers",
+      subtitle: "Set turn timer, rounds per team, buzzer penalty, and passes.",
+      content: rulesCard,
+    },
+  ];
+
+  const summary = (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        background: PALETTE.cardAlt,
+        border: `1px solid ${PALETTE.border}`,
+        borderRadius: 16,
+        padding: "12px 14px",
+        fontSize: 13,
+        fontWeight: 600,
+        color: PALETTE.espresso,
+      }}
+    >
+      <Clock size={16} color={PALETTE.terracotta} />
+      <span>
+        {effectiveTeamCount} {effectiveTeamCount === 1 ? "team" : "teams"} · {totalTurns}{" "}
+        {totalTurns === 1 ? "turn" : "turns"} · about {estimatedMinutes}{" "}
+        {estimatedMinutes === 1 ? "minute" : "minutes"}
+      </span>
+      <Sparkles size={14} color={PALETTE.muted} style={{ marginLeft: "auto" }} />
+      <RotateCcw size={14} color={PALETTE.muted} />
+    </div>
+  );
+
+  return (
+    <div
+      className="taboo-scope"
+      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      <TabooStyles />
+      <SetupWizard
+        steps={steps}
+        summary={summary}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

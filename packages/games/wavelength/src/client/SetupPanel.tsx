@@ -1,17 +1,16 @@
 import type { ParticipantPublic, RoomTeam, TeamPreset } from "@raucous/shared";
 import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import {
   Check,
   Clock,
   Gauge,
   Layers,
   RotateCcw,
-  Settings2,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
-  Target,
   Timer,
   Users,
   UsersRound,
@@ -411,6 +410,11 @@ export function SetupPanel({
   isGm,
   roomTeams,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<WavelengthConfig>) {
   const competing: ParticipantPublic[] = participants.filter(
     (p) => !(p.isGm && p.gmMode === "moderating"),
@@ -594,92 +598,7 @@ export function SetupPanel({
   const resolvedPill =
     pillOptions.find((edition) => edition.name === activeEditionPill)?.name ?? "All";
 
-  return (
-    <div
-      className="wl-scope"
-      style={{
-        background: PALETTE.cream,
-        borderRadius: 24,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-      }}
-    >
-      <WavelengthStyles />
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 4px" }}>
-        <span
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 12,
-            background: PALETTE.terracottaSoft,
-            color: PALETTE.accent,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          <Gauge size={19} />
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: 18,
-              fontWeight: 800,
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            On The Dial Setup
-          </div>
-          <div style={{ fontSize: 12, color: PALETTE.muted }}>
-            {isGm
-              ? "Pick a mode, spectrum packs, rounds and steal-bet rules."
-              : "Only the GM can change game settings."}
-          </div>
-        </div>
-        <button
-          type="button"
-          className="wl-btn wl-btn-ghost"
-          onClick={resetDefaults}
-          title="Reset to default settings"
-          style={{ padding: "8px 10px", fontSize: 12, minHeight: 40 }}
-        >
-          <RotateCcw size={13} />
-          Reset
-        </button>
-        <Settings2 size={18} color={PALETTE.muted} />
-      </div>
-
-      {/* How it works */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 10,
-          background: PALETTE.terracottaSoft,
-          border: `1px solid ${PALETTE.terracottaBorder}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
-          lineHeight: 1.45,
-        }}
-      >
-        <Target size={17} color={PALETTE.accent} style={{ flexShrink: 0, marginTop: 1 }} />
-        <span>
-          One <strong>Psychic</strong> sees the hidden target on a spectrum and gives a single
-          clue. Everyone else slides their dial needle — then the shutter sweeps open for
-          Bullseye glory!
-        </span>
-      </div>
-
-      {/* Mode */}
+  const modeCard = (
       <Card>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Users size={18} color={PALETTE.accent} />
@@ -703,8 +622,9 @@ export function SetupPanel({
           </SegmentedButton>
         </div>
       </Card>
+  );
 
-      {/* Spectrum packs */}
+  const packsCard = (
       <Card>
         <div
           style={{
@@ -894,9 +814,10 @@ export function SetupPanel({
           {config.packIds.length === 1 ? "pack" : "packs"} selected
         </div>
       </Card>
+  );
 
-      {/* Teams */}
-      {isTeams ? (
+  const teamsCard =
+    isTeams ? (
         <Card>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <UsersRound size={18} color={PALETTE.cobalt} />
@@ -1094,9 +1015,9 @@ export function SetupPanel({
             accent={PALETTE.cobalt}
           />
         </Card>
-      ) : null}
+      ) : null;
 
-      {/* Rounds & pacing */}
+  const roundsCard = (
       <Card>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Timer size={18} color={PALETTE.accent} />
@@ -1244,28 +1165,87 @@ export function SetupPanel({
             : "team squads share one needle."}
         </div>
       </Card>
+  );
 
-      {/* Summary */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          background: PALETTE.cardAlt,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
-        }}
-      >
-        <Sparkles size={16} color={PALETTE.accent} />
-        <span>
-          {isTeams ? "Team Showdown" : "Solo Psychics"} · {config.totalRounds} rounds · about{" "}
-          {estimatedMinutes} {estimatedMinutes === 1 ? "minute" : "minutes"}
-        </span>
-      </div>
+  const steps: SetupWizardStep[] = [
+    {
+      id: "packs",
+      shortLabel: "Packs",
+      title: "Spectrum Packs",
+      subtitle: "Mix editions and spectrum packs for the dial.",
+      content: packsCard,
+    },
+    {
+      id: "teams",
+      shortLabel: "Mode",
+      title: "Play Mode & Teams",
+      subtitle: "Solo psychics or shared team dials.",
+      content: (
+        <>
+          {modeCard}
+          {teamsCard}
+        </>
+      ),
+    },
+    {
+      id: "rules",
+      shortLabel: "Timers",
+      title: "Rounds & Timers",
+      subtitle: "Set total rounds and clue, guess, and bet timers.",
+      content: roundsCard,
+    },
+  ];
+
+  const summary = (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        background: PALETTE.cardAlt,
+        border: `1px solid ${PALETTE.border}`,
+        borderRadius: 16,
+        padding: "12px 14px",
+        fontSize: 13,
+        fontWeight: 600,
+        color: PALETTE.espresso,
+      }}
+    >
+      <Sparkles size={16} color={PALETTE.accent} />
+      <span>
+        {isTeams ? "Team Showdown" : "Solo Psychics"} · {config.totalRounds} rounds · about{" "}
+        {estimatedMinutes} {estimatedMinutes === 1 ? "minute" : "minutes"}
+      </span>
+    </div>
+  );
+
+  const headerAction = isGm ? (
+    <button
+      type="button"
+      className="wl-btn wl-btn-ghost"
+      onClick={resetDefaults}
+      title="Reset to default settings"
+      style={{ padding: "8px 10px", fontSize: 12, minHeight: 40 }}
+    >
+      <RotateCcw size={13} />
+      Reset
+    </button>
+  ) : undefined;
+
+  return (
+    <div className="wl-scope" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <WavelengthStyles />
+      <SetupWizard
+        accentColor={PALETTE.accent}
+        steps={steps}
+        summary={summary}
+        headerAction={headerAction}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

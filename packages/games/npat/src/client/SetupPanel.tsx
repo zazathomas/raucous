@@ -1,5 +1,6 @@
 import type { ContentPackMeta, ParticipantPublic } from "@raucous/shared";
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import {
   Check,
   Clock,
@@ -7,7 +8,6 @@ import {
   Layers,
   ListChecks,
   RotateCcw,
-  Settings2,
   Sparkles,
   Timer,
   Users,
@@ -269,6 +269,11 @@ export function SetupPanel({
   packs,
   isGm,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<NpatConfig>) {
   const competingCount = participants.filter(
     (p: ParticipantPublic) => !(p.isGm && p.gmMode === "moderating"),
@@ -317,70 +322,12 @@ export function SetupPanel({
     config.roundCount * (3 + config.writeSeconds + config.reviewSeconds);
   const estimatedMinutes = Math.round(totalSeconds / 60);
 
-  return (
-    <div
-      className="npat-scope"
-      style={{
-        background: PALETTE.cream,
-        borderRadius: 24,
-        padding: 14,
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-      }}
-    >
-      <NpatStyles />
-
-      {/* Header */}
-      <div
-        className="npat-card"
-        style={{
-          padding: "14px 16px",
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          borderTop: `5px solid ${PALETTE.sage}`,
-        }}
-      >
-        <span
-          aria-hidden="true"
-          style={{
-            width: 42,
-            height: 42,
-            borderRadius: 14,
-            background: PALETTE.sageBtn,
-            color: PALETTE.sageBtnText,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          <ListChecks size={22} />
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: "-0.01em" }}>
-            Name · Place · Animal · Thing
-          </div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>
-            Notebook race · 10 pts unique · 5 pts shared · Cap! the nonsense
-          </div>
-        </div>
-        {!isGm ? (
-          <span
-            className="npat-chip"
-            style={{
-              background: PALETTE.cardAlt,
-              color: PALETTE.muted,
-              border: `1px solid ${PALETTE.border}`,
-            }}
-          >
-            <Settings2 size={12} /> Host sets rules
-          </span>
-        ) : null}
-      </div>
-
-      {/* Pack selector */}
+  const sheetStep: SetupWizardStep = {
+    id: "sheet",
+    shortLabel: "Sheet",
+    title: "Category Sheet & Editions",
+    subtitle: "Pick the column sheet everyone races to fill.",
+    content: (
       <SetupCard>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <SectionTitle hint="Pick the column sheet everyone races to fill.">
@@ -563,167 +510,194 @@ export function SetupPanel({
           </div>
         ) : null}
       </SetupCard>
+    ),
+  };
 
-      {/* Rounds */}
-      <SetupCard>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <ListChecks size={16} color={PALETTE.sage} />
-          <SectionTitle hint="How many letters the room will spin before the podium.">
-            Rounds
-          </SectionTitle>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {roundOptions.map((count) => (
-            <div key={count} style={{ flex: "1 1 64px", display: "flex" }}>
-              <SegmentedButton
-                active={config.roundCount === count}
-                disabled={!isGm}
-                onClick={() => update({ roundCount: count })}
-              >
-                <span className="npat-tabular">{count}</span>
-              </SegmentedButton>
+  const rulesStep: SetupWizardStep = {
+    id: "rules",
+    shortLabel: "Rules",
+    title: "Rounds, Timers & Veto",
+    subtitle: "Set rounds, writing & review clocks, and Cap! veto rules.",
+    content: (
+      <>
+        <SetupCard>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <ListChecks size={16} color={PALETTE.sage} />
+            <SectionTitle hint="How many letters the room will spin before the podium.">
+              Rounds
+            </SectionTitle>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {roundOptions.map((count) => (
+              <div key={count} style={{ flex: "1 1 64px", display: "flex" }}>
+                <SegmentedButton
+                  active={config.roundCount === count}
+                  disabled={!isGm}
+                  onClick={() => update({ roundCount: count })}
+                >
+                  <span className="npat-tabular">{count}</span>
+                </SegmentedButton>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>
+            Any round count from 3 to 10 works; 5 rounds hits the sweet spot for a full room.
+          </div>
+        </SetupCard>
+
+        <SetupCard>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Timer size={16} color={PALETTE.sage} />
+            <SectionTitle hint="Writing is for filling columns; review is for Cap! challenges and GM rulings.">
+              Timers
+            </SectionTitle>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 800, color: PALETTE.muted }}>
+              <Clock size={13} /> Writing time (30–90s)
             </div>
-          ))}
-        </div>
-        <div style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>
-          Any round count from 3 to 10 works; 5 rounds hits the sweet spot for a full room.
-        </div>
-      </SetupCard>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {writeOptions.map((seconds) => (
+                <div key={seconds} style={{ flex: "1 1 56px", display: "flex" }}>
+                  <SegmentedButton
+                    active={config.writeSeconds === seconds}
+                    disabled={!isGm}
+                    onClick={() => update({ writeSeconds: seconds })}
+                  >
+                    <span className="npat-tabular">{seconds}s</span>
+                  </SegmentedButton>
+                </div>
+              ))}
+            </div>
+          </div>
 
-      {/* Timers */}
-      <SetupCard>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Timer size={16} color={PALETTE.sage} />
-          <SectionTitle hint="Writing is for filling columns; review is for Cap! challenges and GM rulings.">
-            Timers
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 800, color: PALETTE.muted }}>
+              <Flag size={13} /> Review &amp; Cap! time (30–90s)
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {reviewOptions.map((seconds) => (
+                <div key={seconds} style={{ flex: "1 1 56px", display: "flex" }}>
+                  <SegmentedButton
+                    active={config.reviewSeconds === seconds}
+                    disabled={!isGm}
+                    onClick={() => update({ reviewSeconds: seconds })}
+                  >
+                    <span className="npat-tabular">{seconds}s</span>
+                  </SegmentedButton>
+                </div>
+              ))}
+            </div>
+          </div>
+        </SetupCard>
+
+        <SetupCard>
+          <SectionTitle hint="Let the room police bogus answers during the review phase.">
+            Group Veto
           </SectionTitle>
-        </div>
+          <ToggleRow
+            title="Cap! challenges & player votes"
+            description="Any player can flag another player's answer; a strike majority turns it to 0 pts and recalculates the column."
+            checked={config.allowGroupVeto}
+            disabled={!isGm}
+            onChange={(next) => update({ allowGroupVeto: next })}
+          />
+        </SetupCard>
+      </>
+    ),
+  };
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 800, color: PALETTE.muted }}>
-            <Clock size={13} /> Writing time (30–90s)
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {writeOptions.map((seconds) => (
-              <div key={seconds} style={{ flex: "1 1 56px", display: "flex" }}>
-                <SegmentedButton
-                  active={config.writeSeconds === seconds}
-                  disabled={!isGm}
-                  onClick={() => update({ writeSeconds: seconds })}
-                >
-                  <span className="npat-tabular">{seconds}s</span>
-                </SegmentedButton>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 800, color: PALETTE.muted }}>
-            <Flag size={13} /> Review &amp; Cap! time (30–90s)
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {reviewOptions.map((seconds) => (
-              <div key={seconds} style={{ flex: "1 1 56px", display: "flex" }}>
-                <SegmentedButton
-                  active={config.reviewSeconds === seconds}
-                  disabled={!isGm}
-                  onClick={() => update({ reviewSeconds: seconds })}
-                >
-                  <span className="npat-tabular">{seconds}s</span>
-                </SegmentedButton>
-              </div>
-            ))}
-          </div>
-        </div>
-      </SetupCard>
-
-      {/* Group veto */}
-      <SetupCard>
-        <SectionTitle hint="Let the room police bogus answers during the review phase.">
-          Group Veto
-        </SectionTitle>
-        <ToggleRow
-          title="Cap! challenges & player votes"
-          description="Any player can flag another player's answer; a strike majority turns it to 0 pts and recalculates the column."
-          checked={config.allowGroupVeto}
-          disabled={!isGm}
-          onChange={(next) => update({ allowGroupVeto: next })}
-        />
-      </SetupCard>
-
-      {/* Summary */}
-      <div
-        className="npat-card"
-        style={{
-          padding: 14,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-          background: PALETTE.sageSoft,
-          borderColor: PALETTE.sageBorder,
-        }}
-      >
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <span
-            className="npat-chip"
-            style={{
-              background: PALETTE.card,
-              color: PALETTE.espresso,
-              border: `1px solid ${PALETTE.sageBorder}`,
-            }}
-          >
-            <ListChecks size={13} /> {config.roundCount} rounds
-          </span>
-          <span
-            className="npat-chip"
-            style={{
-              background: PALETTE.card,
-              color: PALETTE.espresso,
-              border: `1px solid ${PALETTE.sageBorder}`,
-            }}
-          >
-            <Timer size={13} /> {config.writeSeconds}s write · {config.reviewSeconds}s review
-          </span>
-          <span
-            className="npat-chip"
-            style={{
-              background: PALETTE.card,
-              color: PALETTE.espresso,
-              border: `1px solid ${PALETTE.sageBorder}`,
-            }}
-          >
-            <Clock size={13} /> ~{estimatedMinutes} min
-          </span>
-          <span
-            className="npat-chip"
-            style={{
-              background: PALETTE.card,
-              color: PALETTE.espresso,
-              border: `1px solid ${PALETTE.sageBorder}`,
-            }}
-          >
-            <Users size={13} /> {competingCount} {competingCount === 1 ? "player" : "players"}
-          </span>
-        </div>
-
-        {isGm ? (
-          <button
-            type="button"
-            className="npat-btn npat-btn-ghost"
-            onClick={() => {
-              setEditionFilter(ALL_EDITIONS);
-              onChange({ ...DEFAULT_NPAT_CONFIG });
-            }}
-            disabled={isDefault}
-            style={{ padding: "8px 12px", fontSize: 12, minHeight: 40 }}
-          >
-            <RotateCcw size={13} /> Reset defaults
-          </button>
-        ) : null}
+  const summary = (
+    <div
+      className="npat-card"
+      style={{
+        padding: 14,
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        flexWrap: "wrap",
+        background: PALETTE.sageSoft,
+        borderColor: PALETTE.sageBorder,
+      }}
+    >
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <span
+          className="npat-chip"
+          style={{
+            background: PALETTE.card,
+            color: PALETTE.espresso,
+            border: `1px solid ${PALETTE.sageBorder}`,
+          }}
+        >
+          <ListChecks size={13} /> {config.roundCount} rounds
+        </span>
+        <span
+          className="npat-chip"
+          style={{
+            background: PALETTE.card,
+            color: PALETTE.espresso,
+            border: `1px solid ${PALETTE.sageBorder}`,
+          }}
+        >
+          <Timer size={13} /> {config.writeSeconds}s write · {config.reviewSeconds}s review
+        </span>
+        <span
+          className="npat-chip"
+          style={{
+            background: PALETTE.card,
+            color: PALETTE.espresso,
+            border: `1px solid ${PALETTE.sageBorder}`,
+          }}
+        >
+          <Clock size={13} /> ~{estimatedMinutes} min
+        </span>
+        <span
+          className="npat-chip"
+          style={{
+            background: PALETTE.card,
+            color: PALETTE.espresso,
+            border: `1px solid ${PALETTE.sageBorder}`,
+          }}
+        >
+          <Users size={13} /> {competingCount} {competingCount === 1 ? "player" : "players"}
+        </span>
       </div>
+    </div>
+  );
+
+  const headerAction = isGm ? (
+    <button
+      type="button"
+      className="npat-btn npat-btn-ghost"
+      onClick={() => {
+        setEditionFilter(ALL_EDITIONS);
+        onChange({ ...DEFAULT_NPAT_CONFIG });
+      }}
+      disabled={isDefault}
+      style={{ padding: "8px 12px", fontSize: 12, minHeight: 40 }}
+    >
+      <RotateCcw size={13} /> Reset defaults
+    </button>
+  ) : undefined;
+
+  return (
+    <div
+      className="npat-scope"
+      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      <NpatStyles />
+      <SetupWizard
+        steps={[sheetStep, rulesStep]}
+        accentColor="var(--g-sage, #287458)"
+        summary={summary}
+        headerAction={headerAction}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

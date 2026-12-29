@@ -1,4 +1,5 @@
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import type { ContentPackMeta, ParticipantPublic, RoomTeam, TeamPreset } from "@raucous/shared";
 import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
 import {
@@ -39,7 +40,6 @@ import {
 import {
   AvatarBadge,
   FONT_BODY,
-  FONT_DISPLAY,
   Keyframes,
   Pill,
   WARM,
@@ -665,6 +665,11 @@ export function SetupPanel({
   isGm,
   roomTeams,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<TriviaConfig>) {
   const [fineTuneOpen, setFineTuneOpen] = useState(false);
   const [mixCursor, setMixCursor] = useState(0);
@@ -889,571 +894,249 @@ export function SetupPanel({
     update({ subcategories: [], packIds: [] });
   }
 
-  return (
+  const poolHint =
+    selectedSubcategoryCount > 0
+      ? `${selectedSubcategoryCount} ${selectedSubcategoryCount === 1 ? "subcategory" : "subcategories"} · ${availableQuestions} questions in pool`
+      : "Nothing selected — General Knowledge will be used as a fallback.";
+
+  const modeLabel = config.mode === "teams" ? "Squads" : "Individuals";
+
+  const summary = (
     <div
       style={{
-        background: WARM.cream,
-        borderRadius: 24,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexWrap: "wrap",
+        gap: 6,
+        background: WARM.card,
         border: `1px solid ${WARM.border}`,
-        padding: "20px clamp(14px, 3vw, 26px)",
-        fontFamily: FONT_BODY,
-        color: WARM.espresso,
+        borderRadius: 16,
+        padding: "10px 12px",
       }}
     >
-      <Keyframes />
+      <Pill tone="sage">
+        <Layers size={12} /> {config.questionCount} questions
+      </Pill>
+      <Pill tone="accent">
+        <Timer size={12} /> {config.timePerQuestionSec}s each
+      </Pill>
+      <Pill tone="neutral">
+        <Sparkles size={12} /> {availableQuestions} in pool
+      </Pill>
+      <Pill tone="neutral">
+        <Users size={12} /> {modeLabel}
+      </Pill>
+    </div>
+  );
 
-      {/* Header */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 14,
-          flexWrap: "wrap",
-          marginBottom: 16,
-        }}
-      >
-        <div
-          style={{
-            width: 54,
-            height: 54,
-            borderRadius: 18,
-            background: WARM.terracotta,
-            color: "#FFF",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 5px 0 rgba(181,68,42,0.5)",
-            flexShrink: 0,
-          }}
-        >
-          <Brain size={28} strokeWidth={2.2} />
-        </div>
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <h2
-            style={{
-              margin: 0,
-              fontFamily: FONT_DISPLAY,
-              fontSize: 24,
-              fontWeight: 700,
-              letterSpacing: -0.2,
-            }}
-          >
-            Trivia Night Setup
-          </h2>
-          <p style={{ margin: "4px 0 0", fontSize: 13.5, color: WARM.stone, lineHeight: 1.45 }}>
-            Fast wits, live reveals &amp; streak bonuses — pick your subcategories for the table.
-          </p>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-            <Pill tone="neutral">
-              <Users size={12} /> {participants.length} at the table
-            </Pill>
-            <Pill tone="accent">
-              <Timer size={12} /> {config.timePerQuestionSec}s per question
-            </Pill>
-            <Pill tone="sage">
-              <Layers size={12} /> {config.questionCount} questions
-            </Pill>
-          </div>
-        </div>
-      </div>
-
-      {!isGm ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "10px 14px",
-            borderRadius: 14,
-            background: WARM.ochreSoft,
-            border: "1px solid #EFDCAE",
-            color: "#8A6213",
-            fontSize: 13,
-            fontWeight: 700,
-            marginBottom: 16,
-          }}
-        >
-          <Eye size={16} /> Preview only — the game master can tweak the setlist.
-        </div>
-      ) : null}
-
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
-        {/* Play mode */}
-        <div style={cardStyle}>
-          <SectionTitle
-            icon={<Users size={17} />}
-            title="Play Mode"
-            hint="Individuals lock in for themselves; Groups share one squad lock-in per question."
-          />
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <button
-              type="button"
-              className="trivia-touch-btn"
-              disabled={!isGm}
-              aria-pressed={config.mode === "solo"}
-              onClick={() => setPlayMode("solo")}
-              style={{
-                textAlign: "left",
-                padding: 14,
-                minHeight: 44,
-                borderRadius: 16,
-                border: `1.5px solid ${config.mode === "solo" ? WARM.terracotta : WARM.border}`,
-                background: config.mode === "solo" ? WARM.terracottaSoft : WARM.cream,
-                boxShadow: config.mode === "solo" ? "0 4px 0 rgba(224,90,58,0.22)" : "none",
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-              }}
-            >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                <User size={18} color={config.mode === "solo" ? WARM.terracotta : WARM.stone} />
-                <span style={{ fontWeight: 800, fontSize: 15, color: WARM.espresso }}>
-                  Individuals
-                </span>
-              </span>
-              <span style={{ fontSize: 12, color: WARM.stone, lineHeight: 1.35 }}>
-                Every player locks in their own answer
-              </span>
-            </button>
-            <button
-              type="button"
-              className="trivia-touch-btn"
-              disabled={!isGm}
-              aria-pressed={config.mode === "teams"}
-              onClick={() => setPlayMode("teams")}
-              style={{
-                textAlign: "left",
-                padding: 14,
-                minHeight: 44,
-                borderRadius: 16,
-                border: `1.5px solid ${config.mode === "teams" ? WARM.sage : WARM.border}`,
-                background: config.mode === "teams" ? WARM.sageSoft : WARM.cream,
-                boxShadow: config.mode === "teams" ? "0 4px 0 rgba(45,122,94,0.22)" : "none",
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-              }}
-            >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                <Users size={18} color={config.mode === "teams" ? WARM.sage : WARM.stone} />
-                <span style={{ fontWeight: 800, fontSize: 15, color: WARM.espresso }}>
-                  Groups / Teams
-                </span>
-              </span>
-              <span style={{ fontSize: 12, color: WARM.stone, lineHeight: 1.35 }}>
-                One teammate locks in for the whole squad
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Teams setup */}
-        {config.mode === "teams" ? (
+  const steps: SetupWizardStep[] = [
+    {
+      id: "categories",
+      shortLabel: "Topics",
+      title: "Categories & Decks",
+      subtitle: "Pick subcategories or fine-tune individual packs.",
+      content: (
+        <>
+          {/* Subcategory selection */}
           <div style={cardStyle}>
-            <SectionTitle
-              icon={<Users size={17} />}
-              title="Trivia Squads"
-              hint="Any teammate can lock in the shared answer for their squad."
-            />
-            {roomTeamsAvailable ? (
-              <div style={{ marginBottom: 12 }}>
-                <TeamSourceToggle
-                  usingRoomTeams={usingRoomTeams}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <SectionTitle
+                icon={<Layers size={17} />}
+                title="Trivia Subcategories"
+                hint={poolHint}
+              />
+              {onOpenPackEditor ? (
+                <button
+                  type="button"
+                  className="trivia-touch-btn"
                   disabled={!isGm}
-                  onChange={(next) => update({ useRoomTeams: next })}
-                />
-              </div>
-            ) : null}
-
-            {usingRoomTeams ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div
+                  onClick={() => onOpenPackEditor(TRIVIA_GAME_ID)}
                   style={{
-                    fontSize: 12,
-                    lineHeight: 1.45,
-                    color: WARM.stone,
-                    background: WARM.cobaltSoft,
-                    border: "1px solid #C4D5EF",
-                    borderRadius: 12,
-                    padding: "8px 10px",
-                  }}
-                >
-                  Synced with Room-Wide Teams. Edit teams in the Room Lobby or switch to
-                  Game-Specific Teams to customize just this game.
-                </div>
-                <RoomTeamsPreview
-                  teams={roomTeams?.teams ?? []}
-                  participants={participants}
-                />
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div
-                  style={{
-                    display: "flex",
+                    display: "inline-flex",
                     alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    flexWrap: "wrap",
+                    gap: 6,
+                    minHeight: 40,
+                    padding: "8px 12px",
+                    borderRadius: 12,
+                    border: `1px solid ${WARM.border}`,
+                    background: "transparent",
+                    color: WARM.stone,
+                    fontWeight: 800,
+                    fontSize: 12.5,
+                    fontFamily: FONT_BODY,
                   }}
                 >
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: 1 }}>
-                    {[2, 3, 4].map((count) => (
-                      <button
-                        key={count}
-                        type="button"
-                        className="trivia-touch-btn"
-                        disabled={!isGm}
-                        aria-pressed={configuredTeamCount === count}
-                        onClick={() => update({ teamCount: count })}
-                        style={{
-                          flex: "1 1 70px",
-                          minHeight: 44,
-                          padding: "9px 10px",
-                          borderRadius: 12,
-                          fontFamily: FONT_BODY,
-                          fontWeight: 800,
-                          fontSize: 13,
-                          border: `1.5px solid ${configuredTeamCount === count ? WARM.sage : WARM.borderStrong}`,
-                          background: configuredTeamCount === count ? WARM.sageSoft : WARM.card,
-                          color: WARM.espresso,
-                        }}
-                      >
-                        {count} Teams
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="trivia-touch-btn"
-                    disabled={!isGm}
-                    onClick={autoShuffleTeams}
-                    style={{
-                      ...quickPillStyle,
-                      minHeight: 44,
-                      background: WARM.card,
-                    }}
-                  >
-                    <Shuffle size={14} /> Auto-shuffle
-                  </button>
-                </div>
+                  <Layers size={14} /> Pack Workshop
+                </button>
+              ) : null}
+            </div>
 
-                {competing.length < 2 ? (
-                  <div
-                    style={{
-                      fontSize: 12.5,
-                      color: WARM.espresso,
-                      background: WARM.ochreSoft,
-                      border: "1px solid #EFDCAE",
-                      borderRadius: 12,
-                      padding: "8px 10px",
-                    }}
-                  >
-                    {competing.length === 0
-                      ? "Waiting for competing players to join — solo squads can still play, and late joiners fill the smallest squad."
-                      : "Only 1 competing player so far — teams work best with 2 or more, but you can still start."}
-                  </div>
-                ) : null}
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
-                    gap: 10,
-                  }}
-                >
-                  {teamDefs.map((team, index) => {
-                    const members = competing.filter(
-                      (p) => resolvedAssignments[p.id] === team.id,
-                    );
-                    const active = activeTeamIds.includes(team.id);
-                    return (
-                      <div
-                        key={team.id}
-                        style={{
-                          background: WARM.cream,
-                          border: `1px solid ${WARM.border}`,
-                          borderTop: `4px solid ${team.hex}`,
-                          borderRadius: 16,
-                          padding: 12,
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 10,
-                          opacity: active ? 1 : 0.5,
-                        }}
-                      >
-                        <input
-                          aria-label={`Trivia team ${index + 1} name`}
-                          value={team.name}
-                          maxLength={28}
-                          disabled={!isGm}
-                          onChange={(e) => updateTeamName(index, e.target.value)}
-                          style={{
-                            width: "100%",
-                            boxSizing: "border-box",
-                            minHeight: 42,
-                            padding: "8px 12px",
-                            borderRadius: 12,
-                            border: `1.5px solid ${WARM.border}`,
-                            background: WARM.card,
-                            color: WARM.espresso,
-                            fontFamily: FONT_BODY,
-                            fontWeight: 800,
-                            fontSize: 14,
-                            outline: "none",
-                          }}
-                        />
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {members.length === 0 ? (
-                            <span style={{ fontSize: 12, color: WARM.stone }}>
-                              No players yet
-                            </span>
-                          ) : (
-                            members.map((member) => {
-                              const swatch = getAvatarColor(member.avatarColor);
-                              return (
-                                <button
-                                  key={member.id}
-                                  type="button"
-                                  className="trivia-touch-btn"
-                                  disabled={!isGm}
-                                  onClick={() => cycleMemberTeam(member.id)}
-                                  title="Tap to move to the next team"
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 6,
-                                    padding: "4px 10px 4px 5px",
-                                    minHeight: 42,
-                                    borderRadius: 999,
-                                    background: WARM.card,
-                                    border: `1.5px solid ${swatch.hex}`,
-                                    color: WARM.espresso,
-                                    fontFamily: FONT_BODY,
-                                    fontWeight: 700,
-                                    fontSize: 12.5,
-                                  }}
-                                >
-                                  <AvatarBadge
-                                    colorId={member.avatarColor}
-                                    iconId={member.avatarIcon}
-                                    size={24}
-                                  />
-                                  {member.nickname}
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div style={{ fontSize: 12, color: WARM.stone, lineHeight: 1.4 }}>
-                  Tap a player pill to move them to the next squad.
-                </div>
-              </div>
-            )}
-          </div>
-        ) : null}
-
-        {/* Subcategory selection */}
-        <div style={cardStyle}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-            }}
-          >
-            <SectionTitle
-              icon={<Layers size={17} />}
-              title="Trivia Subcategories"
-              hint={
-                selectedSubcategoryCount > 0
-                  ? `${selectedSubcategoryCount} ${selectedSubcategoryCount === 1 ? "subcategory" : "subcategories"} · ${availableQuestions} questions in pool`
-                  : "Nothing selected — General Knowledge will be used as a fallback."
-              }
-            />
-            {onOpenPackEditor ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                marginBottom: 12,
+              }}
+            >
               <button
                 type="button"
                 className="trivia-touch-btn"
                 disabled={!isGm}
-                onClick={() => onOpenPackEditor(TRIVIA_GAME_ID)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  minHeight: 40,
-                  padding: "8px 12px",
-                  borderRadius: 12,
-                  border: `1px solid ${WARM.border}`,
-                  background: "transparent",
-                  color: WARM.stone,
-                  fontWeight: 800,
-                  fontSize: 12.5,
-                  fontFamily: FONT_BODY,
-                }}
+                onClick={selectAllSubcategories}
+                style={quickPillStyle}
               >
-                <Layers size={14} /> Pack Workshop
+                <Check size={13} /> Select All
               </button>
-            ) : null}
-          </div>
+              <button
+                type="button"
+                className="trivia-touch-btn"
+                disabled={!isGm}
+                onClick={selectMixThree}
+                style={quickPillStyle}
+              >
+                <Sparkles size={13} /> Mix 3
+              </button>
+              <button
+                type="button"
+                className="trivia-touch-btn"
+                disabled={!isGm}
+                onClick={clearSubcategories}
+                style={quickPillStyle}
+              >
+                Clear
+              </button>
+            </div>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              flexWrap: "wrap",
-              marginBottom: 12,
-            }}
-          >
-            <button
-              type="button"
-              className="trivia-touch-btn"
-              disabled={!isGm}
-              onClick={selectAllSubcategories}
-              style={quickPillStyle}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 195px), 1fr))",
+                gap: 10,
+              }}
             >
-              <Check size={13} /> Select All
-            </button>
-            <button
-              type="button"
-              className="trivia-touch-btn"
-              disabled={!isGm}
-              onClick={selectMixThree}
-              style={quickPillStyle}
-            >
-              <Sparkles size={13} /> Mix 3
-            </button>
-            <button
-              type="button"
-              className="trivia-touch-btn"
-              disabled={!isGm}
-              onClick={clearSubcategories}
-              style={quickPillStyle}
-            >
-              Clear
-            </button>
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 195px), 1fr))",
-              gap: 10,
-            }}
-          >
-            {groups.map((group) => {
-              const state = groupSelectionState(group);
-              const selected = state !== "none";
-              const theme = themeForSubcategory(group.key);
-              const Icon = theme.icon;
-              const packLabel = `${group.packs.length} ${group.packs.length === 1 ? "pack" : "packs"}`;
-              return (
-                <button
-                  key={group.key}
-                  type="button"
-                  className="trivia-touch-btn"
-                  disabled={!isGm}
-                  aria-pressed={selected}
-                  onClick={() => toggleSubcategory(group)}
-                  style={{
-                    textAlign: "left",
-                    padding: 14,
-                    borderRadius: 16,
-                    border: `1.5px solid ${selected ? theme.color : WARM.border}`,
-                    background: selected ? theme.soft : WARM.cream,
-                    boxShadow: selected
-                      ? `0 4px 0 ${theme.border}`
-                      : "0 2px 0 rgba(31,26,23,0.05)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                    minHeight: 112,
-                    position: "relative",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                    <span
-                      style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: 10,
-                        background: selected ? theme.color : WARM.card,
-                        border: `1.5px solid ${selected ? theme.color : theme.border}`,
-                        color: selected ? "#FFF" : theme.color,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Icon size={17} strokeWidth={2.2} />
-                    </span>
-                    <span
-                      style={{
-                        flex: 1,
-                        fontWeight: 800,
-                        fontSize: 14.5,
-                        color: WARM.espresso,
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      {group.name}
-                    </span>
-                    <span
-                      style={{
-                        width: 22,
-                        height: 22,
-                        borderRadius: "50%",
-                        background: selected ? theme.color : WARM.card,
-                        border: `1.5px solid ${selected ? theme.color : WARM.borderStrong}`,
-                        color: "#FFF",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {state === "all" ? (
-                        <Check size={14} strokeWidth={3} />
-                      ) : state === "partial" ? (
-                        <span
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: "50%",
-                            background: "#FFF",
-                            display: "block",
-                          }}
-                        />
+              {groups.map((group) => {
+                const state = groupSelectionState(group);
+                const selected = state !== "none";
+                const theme = themeForSubcategory(group.key);
+                const Icon = theme.icon;
+                const packLabel = `${group.packs.length} ${group.packs.length === 1 ? "pack" : "packs"}`;
+                return (
+                  <button
+                    key={group.key}
+                    type="button"
+                    className="trivia-touch-btn"
+                    disabled={!isGm}
+                    aria-pressed={selected}
+                    onClick={() => toggleSubcategory(group)}
+                    style={{
+                      textAlign: "left",
+                      padding: 14,
+                      borderRadius: 16,
+                      border: `1.5px solid ${selected ? theme.color : WARM.border}`,
+                      background: selected ? theme.soft : WARM.cream,
+                      boxShadow: selected
+                        ? `0 4px 0 ${theme.border}`
+                        : "0 2px 0 rgba(31,26,23,0.05)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                      minHeight: 112,
+                      position: "relative",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                      <span
+                        style={{
+                          width: 30,
+                          height: 30,
+                          borderRadius: 10,
+                          background: selected ? theme.color : WARM.card,
+                          border: `1.5px solid ${selected ? theme.color : theme.border}`,
+                          color: selected ? "#FFF" : theme.color,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Icon size={17} strokeWidth={2.2} />
+                      </span>
+                      <span
+                        style={{
+                          flex: 1,
+                          fontWeight: 800,
+                          fontSize: 14.5,
+                          color: WARM.espresso,
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        {group.name}
+                      </span>
+                      <span
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: "50%",
+                          background: selected ? theme.color : WARM.card,
+                          border: `1.5px solid ${selected ? theme.color : WARM.borderStrong}`,
+                          color: "#FFF",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {state === "all" ? (
+                          <Check size={14} strokeWidth={3} />
+                        ) : state === "partial" ? (
+                          <span
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: "50%",
+                              background: "#FFF",
+                              display: "block",
+                            }}
+                          />
+                        ) : null}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: WARM.stone, fontWeight: 700 }}>
+                      {group.totalQuestions} questions · {packLabel}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
+                      {group.allCustom ? <Pill tone="plum">Custom</Pill> : null}
+                      {state === "partial" ? (
+                        <Pill tone="ochre">
+                          {group.packs.filter((pack) => isPackSelected(pack, group)).length} of{" "}
+                          {group.packs.length} packs
+                        </Pill>
                       ) : null}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 12.5, color: WARM.stone, fontWeight: 700 }}>
-                    {group.totalQuestions} questions · {packLabel}
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
-                    {group.allCustom ? <Pill tone="plum">Custom</Pill> : null}
-                    {state === "partial" ? (
-                      <Pill tone="ochre">
-                        {group.packs.filter((pack) => isPackSelected(pack, group)).length} of{" "}
-                        {group.packs.length} packs
-                      </Pill>
-                    ) : null}
-                  </div>
-                </button>
-              );
-            })}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Fine-tune individual packs */}
-          <div style={{ marginTop: 12 }}>
+          <div style={cardStyle}>
+            <SectionTitle
+              icon={<SlidersHorizontal size={17} />}
+              title="Fine-Tune Packs"
+              hint="Open to cherry-pick individual packs inside each subcategory."
+            />
             <button
               type="button"
               className="trivia-touch-btn"
@@ -1564,143 +1247,486 @@ export function SetupPanel({
               </div>
             ) : null}
           </div>
-        </div>
-
-        {/* Count & timer */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
-            gap: 14,
-          }}
-        >
+        </>
+      ),
+    },
+    {
+      id: "squads",
+      shortLabel: "Squads",
+      title: "Play Mode & Squads",
+      subtitle: "Play solo or split the room into squads.",
+      content: (
+        <>
+          {/* Play mode */}
           <div style={cardStyle}>
             <SectionTitle
-              icon={<SkipForward size={17} />}
-              title="Questions per Game"
-              hint="How many rounds the club plays tonight"
+              icon={<Users size={17} />}
+              title="Play Mode"
+              hint="Individuals lock in for themselves; Groups share one squad lock-in per question."
             />
-            <ChipRow
-              options={QUESTION_COUNT_CHIPS}
-              value={config.questionCount}
-              disabled={!isGm}
-              onSelect={(value) => update({ questionCount: value })}
-              suffix="Q"
-            />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <button
+                type="button"
+                className="trivia-touch-btn"
+                disabled={!isGm}
+                aria-pressed={config.mode === "solo"}
+                onClick={() => setPlayMode("solo")}
+                style={{
+                  textAlign: "left",
+                  padding: 14,
+                  minHeight: 44,
+                  borderRadius: 16,
+                  border: `1.5px solid ${config.mode === "solo" ? WARM.terracotta : WARM.border}`,
+                  background: config.mode === "solo" ? WARM.terracottaSoft : WARM.cream,
+                  boxShadow: config.mode === "solo" ? "0 4px 0 rgba(224,90,58,0.22)" : "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                  <User size={18} color={config.mode === "solo" ? WARM.terracotta : WARM.stone} />
+                  <span style={{ fontWeight: 800, fontSize: 15, color: WARM.espresso }}>
+                    Individuals
+                  </span>
+                </span>
+                <span style={{ fontSize: 12, color: WARM.stone, lineHeight: 1.35 }}>
+                  Every player locks in their own answer
+                </span>
+              </button>
+              <button
+                type="button"
+                className="trivia-touch-btn"
+                disabled={!isGm}
+                aria-pressed={config.mode === "teams"}
+                onClick={() => setPlayMode("teams")}
+                style={{
+                  textAlign: "left",
+                  padding: 14,
+                  minHeight: 44,
+                  borderRadius: 16,
+                  border: `1.5px solid ${config.mode === "teams" ? WARM.sage : WARM.border}`,
+                  background: config.mode === "teams" ? WARM.sageSoft : WARM.cream,
+                  boxShadow: config.mode === "teams" ? "0 4px 0 rgba(45,122,94,0.22)" : "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                  <Users size={18} color={config.mode === "teams" ? WARM.sage : WARM.stone} />
+                  <span style={{ fontWeight: 800, fontSize: 15, color: WARM.espresso }}>
+                    Groups / Teams
+                  </span>
+                </span>
+                <span style={{ fontSize: 12, color: WARM.stone, lineHeight: 1.35 }}>
+                  One teammate locks in for the whole squad
+                </span>
+              </button>
+            </div>
           </div>
 
-          <div style={cardStyle}>
-            <SectionTitle
-              icon={<Clock size={17} />}
-              title="Time per Question"
-              hint="Seconds on the clock before reveal"
-            />
-            <ChipRow
-              options={TIMER_CHIPS}
-              value={config.timePerQuestionSec}
-              disabled={!isGm}
-              onSelect={(value) => update({ timePerQuestionSec: value })}
-              suffix="s"
-            />
-          </div>
-        </div>
+          {/* Teams setup */}
+          {config.mode === "teams" ? (
+            <div style={cardStyle}>
+              <SectionTitle
+                icon={<Users size={17} />}
+                title="Trivia Squads"
+                hint="Any teammate can lock in the shared answer for their squad."
+              />
+              {roomTeamsAvailable ? (
+                <div style={{ marginBottom: 12 }}>
+                  <TeamSourceToggle
+                    usingRoomTeams={usingRoomTeams}
+                    disabled={!isGm}
+                    onChange={(next) => update({ useRoomTeams: next })}
+                  />
+                </div>
+              ) : null}
 
-        {/* Scoring mode */}
-        <div style={cardStyle}>
-          <SectionTitle
-            icon={<Zap size={17} />}
-            title="Scoring Mode"
-            hint="Speed rewards quick thumbs; flat keeps every correct answer equal"
-          />
+              {usingRoomTeams ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 1.45,
+                      color: WARM.stone,
+                      background: WARM.cobaltSoft,
+                      border: "1px solid #C4D5EF",
+                      borderRadius: 12,
+                      padding: "8px 10px",
+                    }}
+                  >
+                    Synced with Room-Wide Teams. Edit teams in the Room Lobby or switch to
+                    Game-Specific Teams to customize just this game.
+                  </div>
+                  <RoomTeamsPreview
+                    teams={roomTeams?.teams ?? []}
+                    participants={participants}
+                  />
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: 1 }}>
+                      {[2, 3, 4].map((count) => (
+                        <button
+                          key={count}
+                          type="button"
+                          className="trivia-touch-btn"
+                          disabled={!isGm}
+                          aria-pressed={configuredTeamCount === count}
+                          onClick={() => update({ teamCount: count })}
+                          style={{
+                            flex: "1 1 70px",
+                            minHeight: 44,
+                            padding: "9px 10px",
+                            borderRadius: 12,
+                            fontFamily: FONT_BODY,
+                            fontWeight: 800,
+                            fontSize: 13,
+                            border: `1.5px solid ${configuredTeamCount === count ? WARM.sage : WARM.borderStrong}`,
+                            background: configuredTeamCount === count ? WARM.sageSoft : WARM.card,
+                            color: WARM.espresso,
+                          }}
+                        >
+                          {count} Teams
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="trivia-touch-btn"
+                      disabled={!isGm}
+                      onClick={autoShuffleTeams}
+                      style={{
+                        ...quickPillStyle,
+                        minHeight: 44,
+                        background: WARM.card,
+                      }}
+                    >
+                      <Shuffle size={14} /> Auto-shuffle
+                    </button>
+                  </div>
+
+                  {competing.length < 2 ? (
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        color: WARM.espresso,
+                        background: WARM.ochreSoft,
+                        border: "1px solid #EFDCAE",
+                        borderRadius: 12,
+                        padding: "8px 10px",
+                      }}
+                    >
+                      {competing.length === 0
+                        ? "Waiting for competing players to join — solo squads can still play, and late joiners fill the smallest squad."
+                        : "Only 1 competing player so far — teams work best with 2 or more, but you can still start."}
+                    </div>
+                  ) : null}
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
+                      gap: 10,
+                    }}
+                  >
+                    {teamDefs.map((team, index) => {
+                      const members = competing.filter(
+                        (p) => resolvedAssignments[p.id] === team.id,
+                      );
+                      const active = activeTeamIds.includes(team.id);
+                      return (
+                        <div
+                          key={team.id}
+                          style={{
+                            background: WARM.cream,
+                            border: `1px solid ${WARM.border}`,
+                            borderTop: `4px solid ${team.hex}`,
+                            borderRadius: 16,
+                            padding: 12,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 10,
+                            opacity: active ? 1 : 0.5,
+                          }}
+                        >
+                          <input
+                            aria-label={`Trivia team ${index + 1} name`}
+                            value={team.name}
+                            maxLength={28}
+                            disabled={!isGm}
+                            onChange={(e) => updateTeamName(index, e.target.value)}
+                            style={{
+                              width: "100%",
+                              boxSizing: "border-box",
+                              minHeight: 42,
+                              padding: "8px 12px",
+                              borderRadius: 12,
+                              border: `1.5px solid ${WARM.border}`,
+                              background: WARM.card,
+                              color: WARM.espresso,
+                              fontFamily: FONT_BODY,
+                              fontWeight: 800,
+                              fontSize: 14,
+                              outline: "none",
+                            }}
+                          />
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                            {members.length === 0 ? (
+                              <span style={{ fontSize: 12, color: WARM.stone }}>
+                                No players yet
+                              </span>
+                            ) : (
+                              members.map((member) => {
+                                const swatch = getAvatarColor(member.avatarColor);
+                                return (
+                                  <button
+                                    key={member.id}
+                                    type="button"
+                                    className="trivia-touch-btn"
+                                    disabled={!isGm}
+                                    onClick={() => cycleMemberTeam(member.id)}
+                                    title="Tap to move to the next team"
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 6,
+                                      padding: "4px 10px 4px 5px",
+                                      minHeight: 42,
+                                      borderRadius: 999,
+                                      background: WARM.card,
+                                      border: `1.5px solid ${swatch.hex}`,
+                                      color: WARM.espresso,
+                                      fontFamily: FONT_BODY,
+                                      fontWeight: 700,
+                                      fontSize: 12.5,
+                                    }}
+                                  >
+                                    <AvatarBadge
+                                      colorId={member.avatarColor}
+                                      iconId={member.avatarIcon}
+                                      size={24}
+                                    />
+                                    {member.nickname}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div style={{ fontSize: 12, color: WARM.stone, lineHeight: 1.4 }}>
+                    Tap a player pill to move them to the next squad.
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      id: "rules",
+      shortLabel: "Rules",
+      title: "Questions, Timer & Scoring",
+      subtitle: "Tune question count, clock, and scoring twists.",
+      content: (
+        <>
+          {/* Count & timer */}
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
-              gap: 10,
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
+              gap: 14,
             }}
           >
-            {(
-              [
-                {
-                  mode: "speed" as const,
-                  title: "Speed",
-                  description: "Up to 1,000 pts per correct answer — faster locks earn more.",
-                },
-                {
-                  mode: "flat" as const,
-                  title: "Flat",
-                  description: "1,000 pts for every correct answer, no clock pressure.",
-                },
-              ]
-            ).map((option) => {
-              const selected = config.scoringMode === option.mode;
-              return (
-                <button
-                  key={option.mode}
-                  type="button"
-                  className="trivia-touch-btn"
-                  disabled={!isGm}
-                  aria-pressed={selected}
-                  onClick={() => update({ scoringMode: option.mode })}
-                  style={{
-                    textAlign: "left",
-                    padding: 14,
-                    borderRadius: 16,
-                    border: `1.5px solid ${selected ? WARM.terracotta : WARM.border}`,
-                    background: selected ? WARM.terracottaSoft : WARM.cream,
-                    boxShadow: selected ? "0 4px 0 rgba(224,90,58,0.22)" : "none",
-                  }}
-                >
-                  <div style={{ fontWeight: 800, fontSize: 15, color: WARM.espresso }}>
-                    {option.title}
-                  </div>
-                  <div style={{ fontSize: 12.5, color: WARM.stone, lineHeight: 1.4, marginTop: 3 }}>
-                    {option.description}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+            <div style={cardStyle}>
+              <SectionTitle
+                icon={<SkipForward size={17} />}
+                title="Questions per Game"
+                hint="How many rounds the club plays tonight"
+              />
+              <ChipRow
+                options={QUESTION_COUNT_CHIPS}
+                value={config.questionCount}
+                disabled={!isGm}
+                onSelect={(value) => update({ questionCount: value })}
+                suffix="Q"
+              />
+            </div>
 
-        {/* Toggles */}
+            <div style={cardStyle}>
+              <SectionTitle
+                icon={<Clock size={17} />}
+                title="Time per Question"
+                hint="Seconds on the clock before reveal"
+              />
+              <ChipRow
+                options={TIMER_CHIPS}
+                value={config.timePerQuestionSec}
+                disabled={!isGm}
+                onSelect={(value) => update({ timePerQuestionSec: value })}
+                suffix="s"
+              />
+            </div>
+          </div>
+
+          {/* Scoring mode */}
+          <div style={cardStyle}>
+            <SectionTitle
+              icon={<Zap size={17} />}
+              title="Scoring Mode"
+              hint="Speed rewards quick thumbs; flat keeps every correct answer equal"
+            />
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+                gap: 10,
+              }}
+            >
+              {(
+                [
+                  {
+                    mode: "speed" as const,
+                    title: "Speed",
+                    description: "Up to 1,000 pts per correct answer — faster locks earn more.",
+                  },
+                  {
+                    mode: "flat" as const,
+                    title: "Flat",
+                    description: "1,000 pts for every correct answer, no clock pressure.",
+                  },
+                ]
+              ).map((option) => {
+                const selected = config.scoringMode === option.mode;
+                return (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    className="trivia-touch-btn"
+                    disabled={!isGm}
+                    aria-pressed={selected}
+                    onClick={() => update({ scoringMode: option.mode })}
+                    style={{
+                      textAlign: "left",
+                      padding: 14,
+                      borderRadius: 16,
+                      border: `1.5px solid ${selected ? WARM.terracotta : WARM.border}`,
+                      background: selected ? WARM.terracottaSoft : WARM.cream,
+                      boxShadow: selected ? "0 4px 0 rgba(224,90,58,0.22)" : "none",
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, fontSize: 15, color: WARM.espresso }}>
+                      {option.title}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: WARM.stone, lineHeight: 1.4, marginTop: 3 }}>
+                      {option.description}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Toggles */}
+          <div style={cardStyle}>
+            <SectionTitle
+              icon={<Sparkles size={17} />}
+              title="House Twists"
+              hint="Streak bonuses, auto-advance, and question shuffle."
+            />
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+                gap: 10,
+              }}
+            >
+              <ToggleRow
+                icon={<Flame size={18} />}
+                title="Streak Bonus"
+                description="+100 per consecutive correct answer from a streak of 2, up to +300."
+                checked={config.streakBonus}
+                disabled={!isGm}
+                onToggle={() => update({ streakBonus: !latestConfigRef.current.streakBonus })}
+              />
+              <ToggleRow
+                icon={<Check size={18} />}
+                title="Auto-Advance"
+                description="Reveal immediately once every connected player has locked in."
+                checked={config.autoAdvanceOnAllAnswered}
+                disabled={!isGm}
+                onToggle={() =>
+                  update({
+                    autoAdvanceOnAllAnswered: !latestConfigRef.current.autoAdvanceOnAllAnswered,
+                  })
+                }
+              />
+              <ToggleRow
+                icon={<Shuffle size={18} />}
+                title="Shuffle Questions"
+                description="Deal questions in a fresh random order each game."
+                checked={config.shuffleQuestions}
+                disabled={!isGm}
+                onToggle={() => update({ shuffleQuestions: !latestConfigRef.current.shuffleQuestions })}
+              />
+            </div>
+          </div>
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <div
+      className="trivia-scope"
+      style={{ display: "flex", flexDirection: "column", gap: 14, fontFamily: FONT_BODY, color: WARM.espresso }}
+    >
+      <Keyframes />
+
+      {!isGm ? (
         <div
           style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
-            gap: 10,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "10px 14px",
+            borderRadius: 14,
+            background: WARM.ochreSoft,
+            border: "1px solid #EFDCAE",
+            color: "#8A6213",
+            fontSize: 13,
+            fontWeight: 700,
           }}
         >
-          <ToggleRow
-            icon={<Flame size={18} />}
-            title="Streak Bonus"
-            description="+100 per consecutive correct answer from a streak of 2, up to +300."
-            checked={config.streakBonus}
-            disabled={!isGm}
-            onToggle={() => update({ streakBonus: !latestConfigRef.current.streakBonus })}
-          />
-          <ToggleRow
-            icon={<Check size={18} />}
-            title="Auto-Advance"
-            description="Reveal immediately once every connected player has locked in."
-            checked={config.autoAdvanceOnAllAnswered}
-            disabled={!isGm}
-            onToggle={() =>
-              update({
-                autoAdvanceOnAllAnswered: !latestConfigRef.current.autoAdvanceOnAllAnswered,
-              })
-            }
-          />
-          <ToggleRow
-            icon={<Shuffle size={18} />}
-            title="Shuffle Questions"
-            description="Deal questions in a fresh random order each game."
-            checked={config.shuffleQuestions}
-            disabled={!isGm}
-            onToggle={() => update({ shuffleQuestions: !latestConfigRef.current.shuffleQuestions })}
-          />
+          <Eye size={16} /> Preview only — the game master can tweak the setlist.
         </div>
-      </div>
+      ) : null}
+
+      <SetupWizard
+        steps={steps}
+        accentColor={WARM.terracotta}
+        summary={summary}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

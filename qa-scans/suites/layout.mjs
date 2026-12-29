@@ -209,18 +209,41 @@ export async function run() {
         }
         await card.click();
         await host.waitFor((c) => c.room?.selectedGameId === m.id, 4000);
-        await hostPhone.page.waitForSelector("text=GM editable", { timeout: 6000 }).catch(() => {});
-        await sleep(500);
+        await hostPhone.page.waitForSelector('[data-setup-wizard="true"]', { timeout: 6000 }).catch(() => {});
+        await sleep(350);
 
-        // Expand "Fine-tune individual packs" if present so 80-char pack titles render too
-        const ftBtn = hostPhone.page.locator('button:has-text("Fine-tune individual packs")').first();
-        if (await ftBtn.count()) {
-          await ftBtn.click().catch(() => {});
-          await sleep(250);
+        const wizard = hostPhone.page.locator('[data-setup-wizard="true"]').first();
+        const stepCount = Math.max(1, Number((await wizard.getAttribute("data-setup-step-count").catch(() => "1")) || 1));
+
+        for (let stepIdx = 0; stepIdx < stepCount; stepIdx += 1) {
+          const stepId = (await wizard.getAttribute("data-setup-step-current").catch(() => null)) || `step-${stepIdx}`;
+          // Expand "Fine-tune individual packs" on step 0 if present so 80-char pack titles render too
+          if (stepIdx === 0) {
+            const ftBtn = hostPhone.page.locator('button:has-text("Fine-tune individual packs")').first();
+            if (await ftBtn.count()) {
+              await ftBtn.click().catch(() => {});
+              await sleep(200);
+            }
+          }
+
+          await assertNoOverflow(hostPhone.page, report, `[${theme}] SetupPanel ${m.id} [${stepId}] (80-char title / 58-char cat)`, { blowoutSeverity: "P3" });
+          await assertTouchTargets(hostPhone.page, report, `[${theme}] SetupPanel ${m.id} [${stepId}]`, { waitMs: 150 });
+
+          if (stepIdx < stepCount - 1) {
+            const nextBtn = hostPhone.page.locator('[data-setup-nav="next"]').first();
+            if (await nextBtn.count()) {
+              await nextBtn.click();
+              await sleep(180);
+            }
+          }
         }
 
-        await assertNoOverflow(hostPhone.page, report, `[${theme}] SetupPanel ${m.id} (80-char title / 58-char cat)`, { blowoutSeverity: "P3" });
-        await assertTouchTargets(hostPhone.page, report, `[${theme}] SetupPanel ${m.id}`, { waitMs: 250 });
+        const backLobbyBtn = hostPhone.page.locator('[data-setup-back-lobby="true"]').first();
+        if (await backLobbyBtn.count()) {
+          await backLobbyBtn.click();
+          await hostPhone.page.waitForSelector("text=At the Table", { timeout: 6000 }).catch(() => {});
+          await sleep(180);
+        }
       }
     }
 

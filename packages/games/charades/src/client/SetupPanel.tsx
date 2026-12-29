@@ -1,12 +1,12 @@
 import type { ParticipantPublic, RoomTeam, TeamPreset } from "@raucous/shared";
 import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
 import type { GameSetupProps } from "@raucous/game-sdk";
+import { SetupWizard, type SetupWizardStep } from "@raucous/game-sdk/client";
 import {
   Check,
   Clock,
   Layers,
   RotateCcw,
-  Settings2,
   Shuffle,
   SlidersHorizontal,
   SkipForward,
@@ -434,9 +434,13 @@ export function SetupPanel({
   onChange,
   participants,
   packs,
-  isGm,
   roomTeams,
   onOpenPackEditor,
+  onBackToLobby,
+  onStartGame,
+  canStart,
+  startHint,
+  startLabel,
 }: GameSetupProps<CharadesConfig>) {
   const competing: ParticipantPublic[] = participants.filter(
     (p) => !(p.isGm && p.gmMode === "moderating"),
@@ -575,98 +579,32 @@ export function SetupPanel({
     Math.round((totalTurns * (config.turnDurationSec + 15)) / 60),
   );
 
-  return (
+  const summary = (
     <div
-      className="charades-scope"
       style={{
-        background: PALETTE.cream,
-        borderRadius: 24,
-        padding: 16,
         display: "flex",
-        flexDirection: "column",
-        gap: 14,
+        alignItems: "center",
+        gap: 10,
+        background: PALETTE.cardAlt,
+        border: `1px solid ${PALETTE.border}`,
+        borderRadius: 16,
+        padding: "12px 14px",
+        fontSize: 13,
+        fontWeight: 600,
+        color: PALETTE.espresso,
       }}
     >
-      <CharadesStyles />
+      <Clock size={16} color={PALETTE.sage} />
+      <span>
+        {totalTurns} {totalTurns === 1 ? "turn" : "turns"} total · about {estimatedMinutes}{" "}
+        {estimatedMinutes === 1 ? "minute" : "minutes"} of chaos
+      </span>
+      <RotateCcw size={14} color={PALETTE.muted} style={{ marginLeft: "auto" }} />
+    </div>
+  );
 
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 4px" }}>
-        <span
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 12,
-            background: PALETTE.sageSoft,
-            color: PALETTE.sage,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Settings2 size={19} />
-        </span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 18, fontWeight: 800 }}>Charades Setup</div>
-          <div style={{ fontSize: 12, color: PALETTE.muted }}>
-            {isGm
-              ? "Pick your decks, teams and turn rules."
-              : "Only the GM can change game settings."}
-          </div>
-        </div>
-      </div>
-
-      {/* Mode */}
-      <Card>
-        <SectionTitle>Play Mode</SectionTitle>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button
-            type="button"
-            className="charades-btn"
-            aria-pressed={config.mode === "teams"}
-            onClick={() => update({ mode: "teams" })}
-            style={{
-              flex: 1,
-              padding: "14px 12px",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: 4,
-              background: config.mode === "teams" ? PALETTE.sage : PALETTE.card,
-              color: config.mode === "teams" ? "#FFFFFF" : PALETTE.espresso,
-              border: `1px solid ${config.mode === "teams" ? PALETTE.sage : PALETTE.borderStrong}`,
-            }}
-          >
-            <Users size={18} />
-            <span style={{ fontSize: 15 }}>Teams</span>
-            <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.8 }}>
-              Two to four squads trade turns
-            </span>
-          </button>
-          <button
-            type="button"
-            className="charades-btn"
-            aria-pressed={config.mode === "solo"}
-            onClick={() => update({ mode: "solo" })}
-            style={{
-              flex: 1,
-              padding: "14px 12px",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: 4,
-              background: config.mode === "solo" ? PALETTE.terracotta : PALETTE.card,
-              color: config.mode === "solo" ? "#FFFFFF" : PALETTE.espresso,
-              border: `1px solid ${config.mode === "solo" ? PALETTE.terracotta : PALETTE.borderStrong}`,
-            }}
-          >
-            <Sparkles size={18} />
-            <span style={{ fontSize: 15 }}>Free-for-All</span>
-            <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.8 }}>
-              Actors &amp; guessers both score +1
-            </span>
-          </button>
-        </div>
-      </Card>
-
+  const decksStep = (
+    <>
       {/* Decks */}
       <Card>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
@@ -816,6 +754,63 @@ export function SetupPanel({
           })}
         </div>
       </Card>
+    </>
+  );
+
+  const teamsStep = (
+    <>
+      {/* Mode */}
+      <Card>
+        <SectionTitle>Play Mode</SectionTitle>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            type="button"
+            className="charades-btn"
+            aria-pressed={config.mode === "teams"}
+            onClick={() => update({ mode: "teams" })}
+            style={{
+              flex: 1,
+              padding: "14px 12px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              gap: 4,
+              background: config.mode === "teams" ? PALETTE.sage : PALETTE.card,
+              color: config.mode === "teams" ? "#FFFFFF" : PALETTE.espresso,
+              border: `1px solid ${config.mode === "teams" ? PALETTE.sage : PALETTE.borderStrong}`,
+            }}
+          >
+            <Users size={18} />
+            <span style={{ fontSize: 15 }}>Teams</span>
+            <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.8 }}>
+              Two to four squads trade turns
+            </span>
+          </button>
+          <button
+            type="button"
+            className="charades-btn"
+            aria-pressed={config.mode === "solo"}
+            onClick={() => update({ mode: "solo" })}
+            style={{
+              flex: 1,
+              padding: "14px 12px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              gap: 4,
+              background: config.mode === "solo" ? PALETTE.terracotta : PALETTE.card,
+              color: config.mode === "solo" ? "#FFFFFF" : PALETTE.espresso,
+              border: `1px solid ${config.mode === "solo" ? PALETTE.terracotta : PALETTE.borderStrong}`,
+            }}
+          >
+            <Sparkles size={18} />
+            <span style={{ fontSize: 15 }}>Free-for-All</span>
+            <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.8 }}>
+              Actors &amp; guessers both score +1
+            </span>
+          </button>
+        </div>
+      </Card>
 
       {/* Teams */}
       {config.mode === "teams" ? (
@@ -852,298 +847,320 @@ export function SetupPanel({
             </div>
           ) : (
             <>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <SectionTitle hint="Tap a player pill to move them to the next team.">
-              Teams & Roster
-            </SectionTitle>
-            <button
-              type="button"
-              className="charades-btn charades-btn-ghost"
-              onClick={autoShuffleTeams}
-              style={{ minHeight: 40, padding: "8px 12px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6 }}
-            >
-              <Shuffle size={14} />
-              Auto-shuffle
-            </button>
-          </div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <SectionTitle hint="Tap a player pill to move them to the next team.">
+                  Teams & Roster
+                </SectionTitle>
+                <button
+                  type="button"
+                  className="charades-btn charades-btn-ghost"
+                  onClick={autoShuffleTeams}
+                  style={{ minHeight: 40, padding: "8px 12px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6 }}
+                >
+                  <Shuffle size={14} />
+                  Auto-shuffle
+                </button>
+              </div>
 
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {[2, 3, 4].map((count) => (
-              <button
-                key={count}
-                type="button"
-                className="charades-btn"
-                aria-pressed={config.teamCount === count}
-                onClick={() => update({ teamCount: count })}
-                style={{
-                  flex: "1 1 70px",
-                  minHeight: 40,
-                  padding: "9px 10px",
-                  fontSize: 13,
-                  background: config.teamCount === count ? PALETTE.sage : PALETTE.card,
-                  color: config.teamCount === count ? "#FFFFFF" : PALETTE.espresso,
-                  border: `1px solid ${config.teamCount === count ? PALETTE.sage : PALETTE.borderStrong}`,
-                }}
-              >
-                {count} Teams
-              </button>
-            ))}
-          </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {[2, 3, 4].map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    className="charades-btn"
+                    aria-pressed={config.teamCount === count}
+                    onClick={() => update({ teamCount: count })}
+                    style={{
+                      flex: "1 1 70px",
+                      minHeight: 40,
+                      padding: "9px 10px",
+                      fontSize: 13,
+                      background: config.teamCount === count ? PALETTE.sage : PALETTE.card,
+                      color: config.teamCount === count ? "#FFFFFF" : PALETTE.espresso,
+                      border: `1px solid ${config.teamCount === count ? PALETTE.sage : PALETTE.borderStrong}`,
+                    }}
+                  >
+                    {count} Teams
+                  </button>
+                ))}
+              </div>
 
-          {competing.length < config.teamCount ? (
-            <div
-              style={{
-                fontSize: 12,
-                color: PALETTE.muted,
-                background: PALETTE.ochreSoft,
-                border: "1px solid #EBD39A",
-                borderRadius: 12,
-                padding: "8px 10px",
-              }}
-            >
-              {competing.length === 0
-                ? "Waiting for competing players to join the room."
-                : `Only ${competing.length} competing ${
-                    competing.length === 1 ? "player" : "players"
-                  } so far — teams are capped at ${effectiveTeamCount}.`}
-            </div>
-          ) : null}
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
-              gap: 10,
-            }}
-          >
-            {teamDefs.map((team, index) => {
-              const members = competing.filter((p) => resolved[p.id] === team.id);
-              return (
+              {competing.length < config.teamCount ? (
                 <div
-                  key={team.id}
                   style={{
-                    background: PALETTE.cardAlt,
-                    border: `1px solid ${PALETTE.border}`,
-                    borderTop: `4px solid ${team.hex}`,
-                    borderRadius: 16,
-                    padding: 12,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 10,
+                    fontSize: 12,
+                    color: PALETTE.muted,
+                    background: PALETTE.ochreSoft,
+                    border: "1px solid #EBD39A",
+                    borderRadius: 12,
+                    padding: "8px 10px",
                   }}
                 >
-                  <TeamNameInput
-                    value={team.name}
-                    ariaLabel={`Team ${index + 1} name`}
-                    onCommit={(raw) => updateTeamName(index, raw)}
-                  />
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {members.length === 0 ? (
-                      <span style={{ fontSize: 12, color: PALETTE.muted }}>No players yet</span>
-                    ) : (
-                      members.map((member) => {
-                        const swatch = getAvatarColor(member.avatarColor);
-                        return (
-                          <button
-                            key={member.id}
-                            type="button"
-                            onClick={() => cycleMemberTeam(member.id)}
-                            className="charades-btn"
-                            title="Tap to move to the next team"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 6,
-                              minHeight: 40,
-                              padding: "6px 12px 6px 6px",
-                              borderRadius: 999,
-                              background: PALETTE.card,
-                              color: PALETTE.espresso,
-                              border: `1.5px solid ${swatch.hex}`,
-                              boxShadow: "0 2px 0 rgba(31,26,23,0.08)",
-                              fontSize: 12,
-                            }}
-                          >
-                            <AvatarBadge
-                              color={member.avatarColor}
-                              icon={member.avatarIcon}
-                              size={22}
-                            />
-                            {member.nickname}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
+                  {competing.length === 0
+                    ? "Waiting for competing players to join the room."
+                    : `Only ${competing.length} competing ${
+                        competing.length === 1 ? "player" : "players"
+                      } so far — teams are capped at ${effectiveTeamCount}.`}
                 </div>
-              );
-            })}
-          </div>
+              ) : null}
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))",
+                  gap: 10,
+                }}
+              >
+                {teamDefs.map((team, index) => {
+                  const members = competing.filter((p) => resolved[p.id] === team.id);
+                  return (
+                    <div
+                      key={team.id}
+                      style={{
+                        background: PALETTE.cardAlt,
+                        border: `1px solid ${PALETTE.border}`,
+                        borderTop: `4px solid ${team.hex}`,
+                        borderRadius: 16,
+                        padding: 12,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                      }}
+                    >
+                      <TeamNameInput
+                        value={team.name}
+                        ariaLabel={`Team ${index + 1} name`}
+                        onCommit={(raw) => updateTeamName(index, raw)}
+                      />
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {members.length === 0 ? (
+                          <span style={{ fontSize: 12, color: PALETTE.muted }}>No players yet</span>
+                        ) : (
+                          members.map((member) => {
+                            const swatch = getAvatarColor(member.avatarColor);
+                            return (
+                              <button
+                                key={member.id}
+                                type="button"
+                                onClick={() => cycleMemberTeam(member.id)}
+                                className="charades-btn"
+                                title="Tap to move to the next team"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  minHeight: 40,
+                                  padding: "6px 12px 6px 6px",
+                                  borderRadius: 999,
+                                  background: PALETTE.card,
+                                  color: PALETTE.espresso,
+                                  border: `1.5px solid ${swatch.hex}`,
+                                  boxShadow: "0 2px 0 rgba(31,26,23,0.08)",
+                                  fontSize: 12,
+                                }}
+                              >
+                                <AvatarBadge
+                                  color={member.avatarColor}
+                                  icon={member.avatarIcon}
+                                  size={22}
+                                />
+                                {member.nickname}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </>
           )}
         </Card>
       ) : null}
+    </>
+  );
 
-      {/* Turn settings */}
-      <Card>
-        <SectionTitle hint="Bigger timers mean bigger scores (and more chaos).">
-          Turn Rules
-        </SectionTitle>
+  const rulesStep = (
+    <Card>
+      <SectionTitle hint="Bigger timers mean bigger scores (and more chaos).">
+        Turn Rules
+      </SectionTitle>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 13,
-                fontWeight: 700,
-                marginBottom: 8,
-              }}
-            >
-              <Timer size={15} color={PALETTE.sage} />
-              Turn Duration
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 13,
+              fontWeight: 700,
+              marginBottom: 8,
+            }}
+          >
+            <Timer size={15} color={PALETTE.sage} />
+            Turn Duration
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {durationOptions.map((seconds) => (
+              <button
+                key={seconds}
+                type="button"
+                className="charades-btn"
+                aria-pressed={config.turnDurationSec === seconds}
+                onClick={() => update({ turnDurationSec: seconds })}
+                style={{
+                  flex: "1 1 76px",
+                  minHeight: 40,
+                  padding: "9px 12px",
+                  fontSize: 13,
+                  background:
+                    config.turnDurationSec === seconds ? PALETTE.sage : PALETTE.card,
+                  color: config.turnDurationSec === seconds ? "#FFFFFF" : PALETTE.espresso,
+                  border: `1px solid ${
+                    config.turnDurationSec === seconds ? PALETTE.sage : PALETTE.borderStrong
+                  }`,
+                }}
+              >
+                {seconds}s
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              background: PALETTE.cardAlt,
+              borderRadius: 14,
+              padding: "10px 12px",
+              border: `1px solid ${PALETTE.border}`,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>
+                {config.mode === "teams" ? "Turns per Team" : "Turns per Player"}
+              </div>
+              <div style={{ fontSize: 11, color: PALETTE.muted }}>
+                {config.mode === "teams" ? "1 to 5 turns per squad" : "1 to 5 turns each"}
+              </div>
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {durationOptions.map((seconds) => (
-                <button
-                  key={seconds}
-                  type="button"
-                  className="charades-btn"
-                  aria-pressed={config.turnDurationSec === seconds}
-                  onClick={() => update({ turnDurationSec: seconds })}
-                  style={{
-                    flex: "1 1 76px",
-                    minHeight: 40,
-                    padding: "9px 12px",
-                    fontSize: 13,
-                    background:
-                      config.turnDurationSec === seconds ? PALETTE.sage : PALETTE.card,
-                    color: config.turnDurationSec === seconds ? "#FFFFFF" : PALETTE.espresso,
-                    border: `1px solid ${
-                      config.turnDurationSec === seconds ? PALETTE.sage : PALETTE.borderStrong
-                    }`,
-                  }}
-                >
-                  {seconds}s
-                </button>
-              ))}
-            </div>
+            <Stepper
+              value={config.turnsPerPlayer}
+              min={1}
+              max={5}
+              label="turns"
+              onChange={(next) => update({ turnsPerPlayer: next })}
+            />
           </div>
 
           <div
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
-              gap: 12,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              background: PALETTE.cardAlt,
+              borderRadius: 14,
+              padding: "10px 12px",
+              border: `1px solid ${PALETTE.border}`,
             }}
           >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                background: PALETTE.cardAlt,
-                borderRadius: 14,
-                padding: "10px 12px",
-                border: `1px solid ${PALETTE.border}`,
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700 }}>
-                  {config.mode === "teams" ? "Turns per Team" : "Turns per Player"}
-                </div>
-                <div style={{ fontSize: 11, color: PALETTE.muted }}>
-                  {config.mode === "teams" ? "1 to 5 turns per squad" : "1 to 5 turns each"}
-                </div>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}>
+                <SkipForward size={13} />
+                Skip Limit
               </div>
-              <Stepper
-                value={config.turnsPerPlayer}
-                min={1}
-                max={5}
-                label="turns"
-                onChange={(next) => update({ turnsPerPlayer: next })}
-              />
+              <div style={{ fontSize: 11, color: PALETTE.muted }}>Per turn (0–10)</div>
             </div>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                background: PALETTE.cardAlt,
-                borderRadius: 14,
-                padding: "10px 12px",
-                border: `1px solid ${PALETTE.border}`,
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}>
-                  <SkipForward size={13} />
-                  Skip Limit
-                </div>
-                <div style={{ fontSize: 11, color: PALETTE.muted }}>Per turn (0–10)</div>
-              </div>
-              <Stepper
-                value={config.maxSkipsPerTurn}
-                min={0}
-                max={10}
-                label="skip limit"
-                onChange={(next) => update({ maxSkipsPerTurn: next })}
-              />
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Difficulty</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {(
-                [
-                  { value: "all", label: "All" },
-                  { value: "easy", label: "Easy" },
-                  { value: "medium", label: "Medium" },
-                  { value: "hard", label: "Hard" },
-                ] as const
-              ).map((option) => (
-                <SegmentedButton
-                  key={option.value}
-                  active={config.difficultyFilter === option.value}
-                  onClick={() => update({ difficultyFilter: option.value })}
-                  accent={option.value === "hard" ? PALETTE.terracotta : PALETTE.sage}
-                >
-                  {option.label}
-                </SegmentedButton>
-              ))}
-            </div>
+            <Stepper
+              value={config.maxSkipsPerTurn}
+              min={0}
+              max={10}
+              label="skip limit"
+              onChange={(next) => update({ maxSkipsPerTurn: next })}
+            />
           </div>
         </div>
-      </Card>
 
-      {/* Estimate */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          background: PALETTE.cardAlt,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 16,
-          padding: "12px 14px",
-          fontSize: 13,
-          fontWeight: 600,
-          color: PALETTE.espresso,
-        }}
-      >
-        <Clock size={16} color={PALETTE.sage} />
-        <span>
-          {totalTurns} {totalTurns === 1 ? "turn" : "turns"} total · about {estimatedMinutes}{" "}
-          {estimatedMinutes === 1 ? "minute" : "minutes"} of chaos
-        </span>
-        <RotateCcw size={14} color={PALETTE.muted} style={{ marginLeft: "auto" }} />
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Difficulty</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {(
+              [
+                { value: "all", label: "All" },
+                { value: "easy", label: "Easy" },
+                { value: "medium", label: "Medium" },
+                { value: "hard", label: "Hard" },
+              ] as const
+            ).map((option) => (
+              <SegmentedButton
+                key={option.value}
+                active={config.difficultyFilter === option.value}
+                onClick={() => update({ difficultyFilter: option.value })}
+                accent={option.value === "hard" ? PALETTE.terracotta : PALETTE.sage}
+              >
+                {option.label}
+              </SegmentedButton>
+            ))}
+          </div>
+        </div>
       </div>
+    </Card>
+  );
+
+  const steps: SetupWizardStep[] = [
+    {
+      id: "decks",
+      shortLabel: "Decks",
+      title: "Word Decks & Editions",
+      subtitle: "Pick editions and decks for the prompt shuffle.",
+      content: decksStep,
+    },
+    {
+      id: "teams",
+      shortLabel: "Teams",
+      title: "Play Mode & Teams",
+      subtitle: "Play solo or split into competing teams.",
+      content: teamsStep,
+    },
+    {
+      id: "rules",
+      shortLabel: "Rules",
+      title: "Turn Rules & Difficulty",
+      subtitle: "Set turn clock, turns per player, skips, and difficulty.",
+      content: rulesStep,
+    },
+  ];
+
+  return (
+    <div
+      className="charades-scope"
+      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      <CharadesStyles />
+
+      <SetupWizard
+        steps={steps}
+        accentColor={PALETTE.terracotta}
+        summary={summary}
+        onBackToLobby={onBackToLobby}
+        onStartGame={onStartGame}
+        canStart={canStart}
+        startHint={startHint}
+        startLabel={startLabel}
+      />
     </div>
   );
 }

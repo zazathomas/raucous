@@ -81,10 +81,28 @@ export default {
       const config = { packIds: [pack.id], roundCount: 6, turnSeconds: 30, nonAlcoholMode: true, includeTableCards: false };
       host.send({ type: "room:select_game", gameId: "doordrink", config });
       await host.waitFor((c) => c.room?.selectedGameId === "doordrink" && c.room?.selectedGameConfig?.nonAlcoholMode === true, 4000);
-      await hostPhone.page.waitForSelector("text=GM editable", { timeout: 5000 }).catch(() => {});
+      const openSetupBtn = hostPhone.page.locator('[data-open-setup="true"]').first();
+      if (await openSetupBtn.count()) {
+        await openSetupBtn.click();
+      } else {
+        await hostPhone.page.locator("button[aria-pressed]").filter({ hasText: "Do or Drink" }).first().click().catch(() => {});
+      }
+      await hostPhone.page.waitForSelector('[data-setup-wizard="true"]', { timeout: 5000 }).catch(() => {});
       await sleep(300);
       const surfaces = [];
-      surfaces.push({ name: "SetupPanel host phone", text: await hostPhone.page.evaluate(() => document.body.innerText) });
+      const wizard = hostPhone.page.locator('[data-setup-wizard="true"]').first();
+      const ddSteps = Math.max(1, Number((await wizard.getAttribute("data-setup-step-count").catch(() => "1")) || 1));
+      for (let i = 0; i < ddSteps; i += 1) {
+        const stepId = (await wizard.getAttribute("data-setup-step-current").catch(() => null)) || `step-${i}`;
+        surfaces.push({ name: `SetupPanel host phone [${stepId}]`, text: await hostPhone.page.evaluate(() => document.body.innerText) });
+        if (i < ddSteps - 1) {
+          const nextBtn = hostPhone.page.locator('[data-setup-nav="next"]').first();
+          if (await nextBtn.count()) {
+            await nextBtn.click();
+            await sleep(200);
+          }
+        }
+      }
       host.send({ type: "room:start_game", gameId: "doordrink", config });
       await host.waitPhase("intro", 6000);
       await sleep(300);

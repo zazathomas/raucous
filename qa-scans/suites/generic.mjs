@@ -22,7 +22,7 @@ import { discoverGames, loadAdapters, computeCoverage } from "../lib/registry.mj
 import { ROOM_NAME_60, TEAM_NAME_28, NICK_24_A, NICK_24_B } from "../lib/stress.mjs";
 import { setupRoomTable } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, setPageTheme, reportPageHygiene } from "../lib/browser.mjs";
-import { assertNoOverflow, assertTouchTargets, assertTvFits, assertFormActionControls } from "../lib/auditors.mjs";
+import { assertNoOverflow, assertTouchTargets, assertTvFits, assertFormActionControls, assertCtaAboveFold } from "../lib/auditors.mjs";
 import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
@@ -97,23 +97,64 @@ export async function run() {
     await sleep(350);
 
     for (const m of manifests) {
-      // 1) SetupPanel loads + worst-case room/team strings at 390x844 in both themes
+      // 1) Dedicated Setup Flow loads + forward-navigates every step at 390x844 in both themes
+      const card = hostPhone.page.locator("button[aria-pressed]").filter({ hasText: m.name }).first();
+      if (!(await card.count())) {
+        report.finding("P2", "D0", `SetupPanel card missing for registered game "${m.id}"`, `No lobby game picker button matches manifest name "${m.name}"`);
+        continue;
+      }
+      await card.click();
+      const selected = await host.waitFor((c) => c.room?.selectedGameId === m.id, 5000).catch(() => false);
+      report.check("P2", "D0", `Selecting "${m.id}" updates room.selectedGameId`, selected, `selectedGameId=${host.room?.selectedGameId}`);
+      if (!selected) continue;
+      await hostPhone.page.waitForSelector('[data-setup-wizard="true"]', { timeout: 6000 }).catch(() => {});
+      await sleep(350);
+
+      const wizard = hostPhone.page.locator('[data-setup-wizard="true"]').first();
+      const stepCount = Number((await wizard.getAttribute("data-setup-step-count").catch(() => "0")) || 0);
+      report.check(
+        "P2",
+        "D0",
+        `Dedicated Setup Flow wizard mounted for "${m.id}" with forward steps`,
+        stepCount >= 2,
+        `stepCount=${stepCount}`,
+      );
+
       for (const theme of THEMES) {
         await setPageTheme(hostPhone.page, theme);
-        const card = hostPhone.page.locator("button[aria-pressed]").filter({ hasText: m.name }).first();
-        if (!(await card.count())) {
-          report.finding("P2", "D0", `[${theme}] SetupPanel card missing for registered game "${m.id}"`, `No lobby game picker button matches manifest name "${m.name}"`);
-          continue;
+        // Reset to step 0 via first step pill if needed
+        const firstStepBtn = hostPhone.page.locator('[data-setup-step-index="0"]').first();
+        if (await firstStepBtn.count()) {
+          await firstStepBtn.click();
+          await sleep(180);
         }
-        await card.click();
-        const selected = await host.waitFor((c) => c.room?.selectedGameId === m.id, 5000).catch(() => false);
-        report.check("P2", "D0", `[${theme}] Selecting "${m.id}" updates room.selectedGameId`, selected, `selectedGameId=${host.room?.selectedGameId}`);
-        if (!selected) continue;
-        await hostPhone.page.waitForSelector("text=GM editable", { timeout: 6000 }).catch(() => {});
-        await sleep(450);
-        await assertNoOverflow(hostPhone.page, report, `[${theme}] Generic SetupPanel ${m.id}`, { blowoutSeverity: "P3" });
-        await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic SetupPanel ${m.id}`, { waitMs: 250 });
-        await assertFormActionControls(hostPhone.page, report, `[${theme}] Generic SetupPanel ${m.id}`);
+        const totalSteps = Math.max(1, stepCount);
+        for (let stepIdx = 0; stepIdx < totalSteps; stepIdx += 1) {
+          const stepId = (await wizard.getAttribute("data-setup-step-current").catch(() => null)) || `step-${stepIdx}`;
+          await assertNoOverflow(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, { blowoutSeverity: "P3" });
+          await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, { waitMs: 150 });
+          await assertFormActionControls(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`);
+          await assertCtaAboveFold(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, {
+            ctaRegex: stepIdx < totalSteps - 1 ? /^Next:/i : /^Start /i,
+          });
+          if (stepIdx < totalSteps - 1) {
+            const nextBtn = hostPhone.page.locator('[data-setup-nav="next"]').first();
+            const hasNext = (await nextBtn.count()) > 0;
+            report.check("P2", "D0", `[${theme}] Setup ${m.id} [${stepId}] has forward Next control`, hasNext);
+            if (hasNext) {
+              await nextBtn.click();
+              await sleep(180);
+            }
+          }
+        }
+      }
+
+      // Return to lobby cleanly before starting / moving to next game
+      const backLobbyBtn = hostPhone.page.locator('[data-setup-back-lobby="true"]').first();
+      if (await backLobbyBtn.count()) {
+        await backLobbyBtn.click();
+        await hostPhone.page.waitForSelector("text=At the Table", { timeout: 6000 }).catch(() => {});
+        await sleep(200);
       }
 
       // 2) Start with the server-generated default config for this game (no game-specific knowledge needed)
