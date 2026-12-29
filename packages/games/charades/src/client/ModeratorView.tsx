@@ -244,7 +244,7 @@ export function ModeratorView({
         gmPoint &&
         pointer &&
         Date.now() - gmPoint.t < 400 &&
-        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 1.5
+        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 24
       ) {
         return;
       }
@@ -259,7 +259,7 @@ export function ModeratorView({
         gmPoint &&
         pointer &&
         Date.now() - gmPoint.t < 400 &&
-        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 1.5
+        Math.hypot(pointer.x - gmPoint.x, pointer.y - gmPoint.y) <= 16
       ) {
         return;
       }
