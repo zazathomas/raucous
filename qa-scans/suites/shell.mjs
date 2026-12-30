@@ -306,6 +306,29 @@ export async function run() {
     );
     authHost.send({ type: "room:end_game", returnToLobby: true });
     await authHost.waitFor((c) => c.activeGame === null, 5000);
+    await skipPhone.page.waitForSelector('[data-lobby-quick-start="true"]', { timeout: 6000 });
+    authHost.send({
+      type: "room:update_game_config",
+      config: { mode: "solo", questionCount: 30, timePerQuestionSec: 45, useRoomTeams: false },
+    });
+    await authHost.waitFor((c) => c.room?.selectedGameConfig?.questionCount === 30, 4000);
+    await skipPhone.page.locator('[data-lobby-quick-start="true"]').first().click();
+    const quickStarted = await authHost.waitPhase("intro", 6000);
+    const quickTeams = (authHost.view?.teams || []).map((t) => t.name);
+    report.check(
+      "P2",
+      "D4",
+      "Lobby Quick Start (Defaults) launches immediately with default settings while keeping Room-Wide Teams",
+      quickStarted &&
+        authHost.room?.selectedGameConfig?.questionCount === 10 &&
+        authHost.room?.selectedGameConfig?.timePerQuestionSec === 20 &&
+        authHost.view?.config?.mode === "teams" &&
+        quickTeams.includes("AlphaSquad") &&
+        quickTeams.includes("BetaSquad"),
+      `started=${quickStarted} q=${authHost.room?.selectedGameConfig?.questionCount} t=${authHost.room?.selectedGameConfig?.timePerQuestionSec} mode=${authHost.view?.config?.mode} teams=${quickTeams.join(",")}`,
+    );
+    authHost.send({ type: "room:end_game", returnToLobby: true });
+    await authHost.waitFor((c) => c.activeGame === null, 5000);
     await skipPhone.ctx.close();
 
     // D3: Invalid saved seat on live room -> shows expired seat screen with rejoin CTA

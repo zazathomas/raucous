@@ -160,7 +160,7 @@ export async function run() {
       await sleep(300);
 
       await assertNoOverflow(hostPhone.page, report, `[${theme}] Host Lobby (28-char team, 24-char nick)`);
-      await assertCtaAboveFold(hostPhone.page, report, `[${theme}] Host Lobby`);
+      await assertCtaAboveFold(hostPhone.page, report, `[${theme}] Host Lobby`, { ctaRegex: /^Set Up /i });
       await assertNoOverflow(guestPhone.page, report, `[${theme}] Guest Lobby (28-char team, 24-char nick)`);
       await assertTouchTargets(guestPhone.page, report, `[${theme}] Guest Lobby`);
       await assertTvFits(tvPage.page, report, `[${theme}] TV Stage Lobby (60-char room, 28-char team)`, { maxDocHeight: 805 });

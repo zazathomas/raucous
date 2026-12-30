@@ -175,8 +175,15 @@ async function main() {
     assert.equal(hasLegacySparkles, 0, "CLAP reaction chip must not render legacy Sparkles icon");
     assert.ok(tvMp3Preloads.size >= 6, `Expected 6 reaction MP3s preloaded on TV, got ${tvMp3Preloads.size}`);
 
-    // 8. Start Trivia & complete Question 1 (verifying secret-safe Playing GM + TV sync)
-    await host.getByRole("button", { name: /Start Trivia/i }).click();
+    // 8. Enter Dedicated Setup Flow, step through Trivia wizard, start & complete Question 1
+    await host.locator('[data-open-setup="true"]').first().click();
+    await host.waitForSelector('[data-setup-wizard="true"]', { timeout: 6_000 });
+    for (let i = 0; i < 4; i += 1) {
+      const nextBtn = host.locator('[data-setup-nav="next"]').first();
+      if (!(await nextBtn.count())) break;
+      await nextBtn.click();
+    }
+    await host.locator('[data-setup-nav="start"]').click();
     await host.getByRole("button", { name: /Start Game/i }).click();
     await host.waitForSelector("text=/0 \\/ 2 locked in/i", { timeout: 10_000 });
     await guest.waitForSelector("text=/0 \\/ 2 locked in/i", { timeout: 10_000 });

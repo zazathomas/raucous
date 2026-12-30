@@ -11,7 +11,6 @@ import {
   Flame,
   Loader2,
   LogOut,
-  Play,
   Power,
   QrCode,
   RefreshCw,
@@ -778,6 +777,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
     }
     setOptimisticConfig(null);
     draftConfigRef.current = null;
+    setSetupOpen(false);
     // Empty config instructs the server to reset to fresh defaults while
     // preserving active Room-Wide Teams on team-capable games.
     send({ type: "room:start_game", gameId: selectedGameId, config: {} });
@@ -1077,9 +1077,10 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                     setPackWorkshopOpen(true);
                   }}
                   onBackToLobby={closeGameSetup}
-                  onStartGame={() =>
-                    send({ type: "room:start_game", gameId: selectedGameId ?? undefined })
-                  }
+                  onStartGame={() => {
+                    setSetupOpen(false);
+                    send({ type: "room:start_game", gameId: selectedGameId ?? undefined });
+                  }}
                   canStart={canStart}
                   startHint={startHint}
                   startLabel={`Start ${selectedManifest.name}`}
@@ -1476,44 +1477,26 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                   </div>
 
                   {selectedManifest && selectedCopy ? (
-                    <div className="space-y-2.5 rounded-2xl bg-card-alt/70 px-3 py-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 space-y-1">
-                          <p className="text-xs font-bold leading-snug text-ink">
-                            {selectedCopy.tagline}
-                          </p>
-                          <p className="text-[11px] font-medium leading-relaxed text-stone">
-                            {selectedCopy.description}
-                          </p>
-                        </div>
-                        {(selectedCopy.rules ?? []).length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => setRulesOpen(true)}
-                            aria-label={`? Rules for ${selectedManifest.name}`}
-                            className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-xs font-bold text-ink shadow-sm"
-                          >
-                            <CircleHelp size={14} className="text-terracotta" aria-hidden="true" />
-                            ? Rules
-                          </button>
-                        ) : null}
+                    <div className="flex items-start justify-between gap-2 rounded-2xl bg-card-alt/70 px-3 py-2.5">
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-xs font-bold leading-snug text-ink">
+                          {selectedCopy.tagline}
+                        </p>
+                        <p className="text-[11px] font-medium leading-relaxed text-stone">
+                          {selectedCopy.description}
+                        </p>
                       </div>
-
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="md"
-                        fullWidth
-                        data-open-setup="true"
-                        onClick={() => openGameSetup()}
-                        className="min-h-[44px] justify-between"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <SlidersHorizontal size={15} className="text-terracotta" aria-hidden="true" />
-                          Set Up {selectedManifest.name}
-                        </span>
-                        <ChevronRight size={16} aria-hidden="true" />
-                      </Button>
+                      {(selectedCopy.rules ?? []).length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setRulesOpen(true)}
+                          aria-label={`? Rules for ${selectedManifest.name}`}
+                          className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-xs font-bold text-ink shadow-sm"
+                        >
+                          <CircleHelp size={14} className="text-terracotta" aria-hidden="true" />
+                          ? Rules
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </Card>
@@ -1817,24 +1800,32 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                     type="button"
                     variant="secondary"
                     size="lg"
-                    onClick={() => openGameSetup()}
-                    aria-label={`Set up ${selectedManifest?.name ?? "game"}`}
-                    className="min-h-14 shrink-0 px-4 text-sm"
+                    disabled={!canStart}
+                    data-lobby-quick-start="true"
+                    onClick={handleSkipSetup}
+                    aria-label={`Quick start ${selectedManifest?.name ?? "game"} with default settings`}
+                    className="min-h-14 shrink-0 flex-col gap-0 px-3.5 py-1.5 leading-tight"
                   >
-                    <SlidersHorizontal size={17} aria-hidden="true" /> Setup
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
+                      <FastForward size={14} aria-hidden="true" /> Quick Start
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone">
+                      Defaults
+                    </span>
                   </Button>
                   <Button
                     type="button"
                     variant="primary"
                     size="lg"
                     fullWidth
-                    disabled={!canStart}
-                    onClick={() =>
-                      send({ type: "room:start_game", gameId: selectedGameId ?? undefined })
-                    }
+                    data-open-setup="true"
+                    disabled={!selectedManifest}
+                    onClick={() => openGameSetup()}
                     className="min-h-14 min-w-0 flex-1 text-sm sm:text-base"
                   >
-                    <Play size={18} /> Start {selectedManifest?.name ?? "Game"}
+                    <SlidersHorizontal size={17} aria-hidden="true" />
+                    <span className="truncate">Set Up {selectedManifest?.name ?? "Game"}</span>
+                    <ChevronRight size={17} aria-hidden="true" className="shrink-0" />
                   </Button>
                 </div>
               </>
