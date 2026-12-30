@@ -1471,7 +1471,7 @@ function TurnSummaryPhase({
               ringColor={clueGiver.teamColor}
             />
           ) : null}
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: "1 1 180px", minWidth: 160 }}>
             <div style={{ fontSize: 18, fontWeight: 900, overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {clueGiver ? `${clueGiver.nickname}'s Turn` : "Turn Recap"}
             </div>

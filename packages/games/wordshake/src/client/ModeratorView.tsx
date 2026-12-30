@@ -955,6 +955,7 @@ export function WordShakeModeratorView({
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
+                        flexWrap: "wrap",
                         gap: 8,
                         background: P.ochreSoft,
                         border: `1px solid ${P.ochreBorder}`,
@@ -972,7 +973,8 @@ export function WordShakeModeratorView({
                             letterSpacing: "0.04em",
                             textTransform: "uppercase",
                             color: P.coralDeep,
-                            overflowWrap: "anywhere",
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
                           }}
                         >
                           {entry.word}
@@ -1409,12 +1411,11 @@ export function WordShakeModeratorView({
                   <>
                     <div
                       style={{
-                        fontFamily: FONT_DISPLAY,
-                        fontSize: 20,
+                        fontSize: 16,
                         fontWeight: 900,
                         color: P.ink,
                         textTransform: "uppercase",
-                        overflowWrap: "anywhere",
+                        overflowWrap: "break-word",
                         lineHeight: 1.15,
                         marginTop: 2,
                       }}
@@ -1456,12 +1457,11 @@ export function WordShakeModeratorView({
                   <>
                     <div
                       style={{
-                        fontFamily: FONT_DISPLAY,
-                        fontSize: 20,
+                        fontSize: 16,
                         fontWeight: 900,
                         color: P.ink,
                         textTransform: "uppercase",
-                        overflowWrap: "anywhere",
+                        overflowWrap: "break-word",
                         lineHeight: 1.15,
                         marginTop: 2,
                       }}

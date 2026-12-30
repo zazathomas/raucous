@@ -286,9 +286,10 @@ function StagePlayerRoster({
               fontSize: "clamp(13px, 1.05vw, 16px)",
               fontWeight: 800,
               color: PALETTE.feltText,
-              maxWidth: avatarSize + 34,
-              whiteSpace: "normal",
-              overflowWrap: "anywhere",
+              maxWidth: avatarSize + 64,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
               textAlign: "center",
               lineHeight: 1.15,
             }}

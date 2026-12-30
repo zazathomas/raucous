@@ -1470,14 +1470,14 @@ function VerdictPhase({
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <AvatarBadge
             color={verdict.avatarColor}
             icon={verdict.avatarIcon}
             size={46}
             ringColor={stampColor}
           />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 900, lineHeight: 1.15, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
               {verdict.label}
             </div>

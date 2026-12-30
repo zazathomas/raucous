@@ -121,7 +121,176 @@ export async function collectOverflowMetrics(page) {
   });
 }
 
-export async function assertNoOverflow(page, report, label, { checkBlowouts = true, blowoutSeverity = "P2" } = {}) {
+/* -------------------------------------------------------------------------- */
+/* Class A6: Crushed / mid-word-broken text (e.g. vertical 1-letter stacks)   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Detects normal human words (2..18 letters inside non-whitespace tokens <= 20 chars)
+ * broken mid-word onto multiple vertical lines (e.g. `U / n / i / q / u / e` or
+ * `Kee / p All / Wor / ds` caused by flex siblings starving a text column with
+ * `overflow-wrap: anywhere` or `word-break: break-all`), as well as multi-word
+ * labels squeezed into ultra-narrow vertical columns (< 2.2em wide, > 3.5em tall).
+ *
+ * Intentionally skips unbroken stress tokens > 20 chars (e.g. TOKEN_50, PACK_CAT_58,
+ * ROOM_NAME_60) where wrapping mid-token is the expected overflow defense.
+ */
+export async function collectCrushedTextMetrics(page, rootSel = "body") {
+  return page.evaluate((sel) => {
+    const root = document.querySelector(sel) || document.body;
+    const midWordBreaks = [];
+    const narrowSqueezes = [];
+    const seenKeys = new Set();
+
+    const isElementVisible = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      if (el.closest('[aria-hidden="true"]') || el.closest(".sr-only") || el.classList.contains("sr-only")) {
+        return false;
+      }
+      const tag = el.tagName.toLowerCase();
+      if (
+        tag === "script" ||
+        tag === "style" ||
+        tag === "noscript" ||
+        tag === "svg" ||
+        el.closest("svg")
+      ) {
+        return false;
+      }
+      if (typeof el.checkVisibility === "function") {
+        if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+      }
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) {
+        return false;
+      }
+      if (/^(vertical|sideways)/i.test(cs.writingMode || "")) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) return false;
+      return true;
+    };
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const raw = node.nodeValue;
+      if (!raw || !/[A-Za-z]{2}/.test(raw)) continue;
+      const parentEl = node.parentElement;
+      if (!isElementVisible(parentEl)) continue;
+
+      const cs = getComputedStyle(parentEl);
+      const parentRect = parentEl.getBoundingClientRect();
+      const fontSize = parseFloat(cs.fontSize) || 14;
+
+      // Scan each contiguous non-whitespace token
+      const tokenRe = /\S+/g;
+      let tokMatch;
+      while ((tokMatch = tokenRe.exec(raw)) !== null) {
+        const tok = tokMatch[0];
+        // Skip very long unbroken stress tokens / URLs / paths
+        if (tok.length > 20 || tok.includes("://") || tok.includes("/")) continue;
+        // Check pure alphabetic words (2..18 chars) inside this token so hyphenated words
+        // break legitimately at `-` without false positives.
+        const wordRe = /[A-Za-z]{2,18}/g;
+        let wMatch;
+        while ((wMatch = wordRe.exec(tok)) !== null) {
+          const word = wMatch[0];
+          const start = tokMatch.index + wMatch.index;
+          const end = start + word.length;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, end);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+          if (rects.length < 2) continue;
+
+          // Group rects into distinct vertical lines
+          const lines = [];
+          for (const r of rects) {
+            const tol = Math.max(4, r.height * 0.45);
+            const existing = lines.find((line) => Math.abs(line.top - r.top) <= tol);
+            if (!existing) {
+              lines.push({ top: r.top, height: r.height });
+            }
+          }
+          if (lines.length >= 2) {
+            const fullText = (parentEl.innerText || raw).replace(/\s+/g, " ").trim().slice(0, 64);
+            const key = `${word}:${Math.round(parentRect.left)}:${Math.round(parentRect.top)}:${fullText.slice(0, 24)}`;
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              midWordBreaks.push({
+                word,
+                lines: lines.length,
+                boxW: Math.round(parentRect.width),
+                boxH: Math.round(parentRect.height),
+                fontSize: Math.round(fontSize),
+                tag: parentEl.tagName.toLowerCase(),
+                cls: String(parentEl.className || "").slice(0, 50),
+                text: fullText,
+              });
+            }
+          }
+        }
+      }
+      if (midWordBreaks.length >= 10) break;
+    }
+
+    // Secondary guard: multi-word visible containers crushed into a < 2.2em-wide noodle
+    for (const el of root.querySelectorAll("div, span, p, h1, h2, h3, h4, h5, h6, button, a, label")) {
+      if (narrowSqueezes.length >= 8) break;
+      if (!isElementVisible(el)) continue;
+      if (el.children.length > 2) continue;
+      const text = (el.innerText || "").replace(/\s+/g, " ").trim();
+      if (text.length < 6 || !/\s/.test(text)) continue;
+      const cs = getComputedStyle(el);
+      const fontSize = parseFloat(cs.fontSize) || 14;
+      if (fontSize < 10) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 1 && r.width < fontSize * 2.2 && r.height > fontSize * 3.5) {
+        narrowSqueezes.push({
+          tag: el.tagName.toLowerCase(),
+          boxW: Math.round(r.width),
+          boxH: Math.round(r.height),
+          fontSize: Math.round(fontSize),
+          cls: String(el.className || "").slice(0, 50),
+          text: text.slice(0, 64),
+        });
+      }
+    }
+
+    return {
+      midWordBreaks: midWordBreaks.slice(0, 10),
+      narrowSqueezes: narrowSqueezes.slice(0, 8),
+    };
+  }, rootSel);
+}
+
+export async function assertNoCrushedText(
+  page,
+  report,
+  label,
+  { rootSel = "body", severity = "P2" } = {},
+) {
+  const m = await collectCrushedTextMetrics(page, rootSel);
+  const ok = m.midWordBreaks.length === 0 && m.narrowSqueezes.length === 0;
+  report.check(
+    severity,
+    "A6",
+    `${label}: no crushed / mid-word-broken text`,
+    ok,
+    ok
+      ? "clean"
+      : `midWordBreaks=${JSON.stringify(m.midWordBreaks.slice(0, 4))} narrowSqueezes=${JSON.stringify(m.narrowSqueezes.slice(0, 3))}`,
+    ok ? undefined : m,
+  );
+  return m;
+}
+
+export async function assertNoOverflow(
+  page,
+  report,
+  label,
+  { checkBlowouts = true, blowoutSeverity = "P2", checkCrushedText = true } = {},
+) {
   const m = await collectOverflowMetrics(page);
   const okDoc = m.docOverflow <= 1;
   report.check(
@@ -150,6 +319,9 @@ export async function assertNoOverflow(page, report, label, { checkBlowouts = tr
       `blowouts=${JSON.stringify(m.clippedBlowouts.slice(0, 3))}`,
       m.clippedBlowouts.length > 0 ? m.clippedBlowouts.slice(0, 5) : undefined,
     );
+  }
+  if (checkCrushedText) {
+    await assertNoCrushedText(page, report, label);
   }
   return m;
 }
@@ -498,6 +670,7 @@ export async function assertTvFits(page, report, label, { roomCode = null, allow
     JSON.stringify(m.clippedLeafTexts.slice(0, 3)),
     m.clippedLeafTexts.length ? m.clippedLeafTexts : undefined,
   );
+  await assertNoCrushedText(page, report, label);
   if (m.innerScrolledContainers.length > 0 && !allowInnerScroll) {
     report.finding(
       "P3",

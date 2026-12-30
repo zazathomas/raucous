@@ -203,6 +203,11 @@ export function CategoryChip({
         ...(compact
           ? { fontSize: 10.5, padding: "3px 8px", lineHeight: 1.15, maxHeight: 46, overflow: "hidden" }
           : {}),
+        flexShrink: 1,
+        minWidth: 0,
+        maxWidth: "100%",
+        whiteSpace: "normal",
+        overflowWrap: "anywhere",
       }}
     >
       {label}

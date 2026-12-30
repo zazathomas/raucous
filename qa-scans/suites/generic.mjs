@@ -22,13 +22,13 @@ import { discoverGames, loadAdapters, computeCoverage } from "../lib/registry.mj
 import { ROOM_NAME_60, TEAM_NAME_28, NICK_24_A, NICK_24_B } from "../lib/stress.mjs";
 import { setupRoomTable } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, setPageTheme, reportPageHygiene } from "../lib/browser.mjs";
-import { assertNoOverflow, assertTouchTargets, assertTvFits, assertFormActionControls, assertCtaAboveFold, assertUiHygiene } from "../lib/auditors.mjs";
+import { assertNoOverflow, assertNoCrushedText, assertTouchTargets, assertTvFits, assertFormActionControls, assertCtaAboveFold, assertUiHygiene } from "../lib/auditors.mjs";
 import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
   name: "generic",
-  description: "Registry-driven Tier-1 baseline scan for every game from /api/games (Setup wizard round-trip, Skip Setup, Room Teams, live/TV layout, UI hygiene, commitScores) + adapter coverage gate",
-  rules: ["COV", "D0", "A1", "A3", "A4", "E5", "F1", "H1"],
+  description: "Registry-driven Tier-1 baseline scan for every game from /api/games (Setup wizard round-trip @390px & @412px, Skip Setup, Room Teams, live/TV layout, crushed-text A6, UI hygiene, commitScores) + adapter coverage gate",
+  rules: ["COV", "D0", "A1", "A3", "A4", "A5", "A6", "E5", "F1", "H1"],
 };
 
 export async function run() {
@@ -145,6 +145,11 @@ export async function run() {
           }
           prevStepId = stepId;
           await assertNoOverflow(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, { blowoutSeverity: "P3" });
+          // Also probe wider flagship phone breakpoint (412x915, e.g. iPhone 16 Pro / Pixel) where
+          // CSS auto-fit grids snap from 1 column to 2 columns and can crush inner flex labels.
+          await hostPhone.page.setViewportSize({ width: 412, height: 915 });
+          await assertNoCrushedText(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}] @412px`);
+          await hostPhone.page.setViewportSize({ width: 390, height: 844 });
           await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, { waitMs: 120 });
           await assertFormActionControls(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`);
           await assertCtaAboveFold(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, {

@@ -829,6 +829,8 @@ export function RevealBoard({
                       border: "none",
                       padding: denseGrid ? "2px 8px" : big ? "3px 10px" : "2px 8px",
                       fontSize: denseGrid ? 12 : big ? 13 : 10,
+                      flexShrink: 0,
+                      whiteSpace: "nowrap",
                     }}
                   >
                     You

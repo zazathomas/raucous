@@ -154,6 +154,8 @@ export const WAVELENGTH_CSS = `
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
+  flex-shrink: 0;
+  white-space: nowrap;
   border: 1px solid transparent;
   white-space: nowrap;
 }

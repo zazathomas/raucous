@@ -20,7 +20,7 @@ import { SuiteReporter } from "../lib/report.mjs";
 export const META = {
   name: "shell",
   description: "Authority matrix, closed/stale rooms, sole-GM rescue, kick revocation, teams sync, storage migration & a11y (Class D)",
-  rules: ["D1", "D3", "D4", "D5", "H1"],
+  rules: ["A6", "D1", "D3", "D4", "D5", "H1"],
 };
 
 export async function run() {

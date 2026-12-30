@@ -113,6 +113,7 @@ function SegmentedButton<T extends string | number>({
         width: "100%",
         minWidth: 40,
         minHeight: 40,
+        whiteSpace: "nowrap",
         padding: "10px 12px",
         fontSize: 14,
         background: active ? accent : PALETTE.card,
@@ -597,7 +598,7 @@ export function SetupPanel({
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {turnOptions.map((seconds) => (
-                <div key={seconds} style={{ flex: "1 1 70px", minWidth: 70 }}>
+                <div key={seconds} style={{ flex: "1 1 auto", minWidth: 74 }}>
                   <SegmentedButton
                     active={config.turnSeconds === seconds}
                     onClick={() =>

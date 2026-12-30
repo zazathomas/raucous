@@ -145,10 +145,11 @@ function SegmentedButton<T extends string | number>({
       onClick={onClick}
       aria-pressed={active}
       style={{
-        flex: 1,
+        flex: "1 1 auto",
         minHeight: 40,
-        padding: "10px 12px",
+        padding: "10px 10px",
         fontSize: 14,
+        whiteSpace: "nowrap",
         background: active ? accent : PALETTE.card,
         color: active ? "#FFFFFF" : PALETTE.espresso,
         border: `1px solid ${active ? accent : PALETTE.borderStrong}`,
@@ -607,9 +608,9 @@ export function SetupPanel({
     <>
       {/* Decks */}
       <Card>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Layers size={18} color={PALETTE.sage} />
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 160px" }}>
+            <Layers size={18} color={PALETTE.sage} style={{ flexShrink: 0 }} />
             <SectionTitle hint="Tap decks to include or drop them from the shuffle.">
               Prompt Decks
             </SectionTitle>
@@ -626,6 +627,8 @@ export function SetupPanel({
                 minHeight: 40,
                 padding: "8px 12px",
                 fontSize: 12.5,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
               }}
             >
               <Layers size={14} /> Pack Workshop

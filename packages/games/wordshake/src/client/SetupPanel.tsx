@@ -218,27 +218,38 @@ function ChoiceCard({
     >
       <span style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
         <Icon size={18} color={active ? PALETTE.accent : PALETTE.muted} style={{ flexShrink: 0 }} />
-        <span className="wsh-wrap" style={{ fontWeight: 800, fontSize: 14.5, lineHeight: 1.15 }}>
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontWeight: 800,
+            fontSize: 14.5,
+            lineHeight: 1.2,
+            overflowWrap: "break-word",
+            wordBreak: "normal",
+          }}
+        >
           {title}
         </span>
-        {badge ? (
-          <span
-            className="wsh-chip wsh-tabular"
-            style={{
-              marginLeft: "auto",
-              flexShrink: 0,
-              padding: "2px 7px",
-              fontSize: 10.5,
-              fontWeight: 800,
-              background: active ? PALETTE.accent : PALETTE.card,
-              color: active ? "#FFFFFF" : PALETTE.muted,
-              border: `1px solid ${active ? PALETTE.accent : PALETTE.border}`,
-            }}
-          >
-            {badge}
-          </span>
-        ) : null}
       </span>
+      {badge ? (
+        <span
+          className="wsh-chip wsh-tabular"
+          style={{
+            alignSelf: "flex-start",
+            flexShrink: 0,
+            whiteSpace: "nowrap",
+            padding: "2px 8px",
+            fontSize: 10.5,
+            fontWeight: 800,
+            background: active ? PALETTE.accent : PALETTE.card,
+            color: active ? "#FFFFFF" : PALETTE.muted,
+            border: `1px solid ${active ? PALETTE.accent : PALETTE.border}`,
+          }}
+        >
+          {badge}
+        </span>
+      ) : null}
       <span
         className="wsh-wrap"
         style={{ fontSize: 12, color: PALETTE.muted, lineHeight: 1.35, fontWeight: 600 }}
@@ -785,7 +796,7 @@ export function WordShakeSetupPanel({
         <SectionTitle
           icon={<Copy size={17} />}
           title="Duplicate Words"
-          hint="Zaza's toggle: do shared finds cancel out, or does everyone keep full marks?"
+          hint="Do shared finds cancel out, or does everyone keep full marks?"
         />
         <div style={optionGridStyle()}>
           <ChoiceCard

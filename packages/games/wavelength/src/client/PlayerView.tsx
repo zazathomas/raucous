@@ -551,7 +551,7 @@ function WaitingForCluePanel({
   const spectrum = view.spectrum;
   return (
     <PlayerCard style={{ borderTop: `6px solid ${PALETTE.accent}`, gap: 8 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <span
           className="wl-chip"
           style={{
@@ -982,7 +982,7 @@ function BetPanel({
       <ClueMarquee clue={view.clue} />
 
       <PlayerCard style={{ borderTop: `6px solid ${PALETTE.cobalt}`, gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <span
             className="wl-chip"
             style={{

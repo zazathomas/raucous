@@ -134,9 +134,11 @@ function SegmentedButton<T extends string | number>({
       onClick={onClick}
       aria-pressed={active}
       style={{
-        flex: "1 1 64px",
-        padding: "10px 12px",
+        flex: "1 1 auto",
+        minWidth: 44,
+        padding: "10px 10px",
         fontSize: 14,
+        whiteSpace: "nowrap",
         background: active ? accent : PALETTE.card,
         color: active ? activeText : PALETTE.espresso,
         border: `1px solid ${active ? accent : PALETTE.borderStrong}`,

@@ -983,7 +983,6 @@ function PlayingPhase({
   const feedbackTimerRef = useRef<number | null>(null);
   const [flash, setFlash] = useState<{ kind: "good" | "bad"; indices: number[] } | null>(null);
   const flashTimerRef = useRef<number | null>(null);
-  const [burstSeq, setBurstSeq] = useState(0);
   const [burstOn, setBurstOn] = useState(false);
   const burstTimerRef = useRef<number | null>(null);
 
@@ -1041,8 +1040,8 @@ function PlayingPhase({
 
   const triggerBurst = () => {
     if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
-    setBurstSeq((n) => n + 1);
-    setBurstOn(true);
+    setBurstOn(false);
+    window.requestAnimationFrame(() => setBurstOn(true));
     burstTimerRef.current = window.setTimeout(() => setBurstOn(false), 680);
   };
 
@@ -1774,7 +1773,7 @@ function PlayingPhase({
 
       {/* Board + action strip */}
       <div
-        key={`${roundKey}:${burstSeq}`}
+        key={roundKey}
         className={`wsh-board-wrap${burstOn ? " wsh-shake-burst" : ""}`}
       >
         <div
@@ -2297,15 +2296,20 @@ function RoundRevealPhase({
                   background: PALETTE.cobaltSoft,
                   color: PALETTE.cobalt,
                   border: `1px solid ${PALETTE.cobaltBorder}`,
+                  flexWrap: "wrap",
+                  maxWidth: "100%",
+                  borderRadius: 12,
                 }}
               >
-                <Ruler size={12} />
-                <strong>Longest:</strong>{" "}
-                <span style={{ fontWeight: 800 }}>
+                <Ruler size={12} style={{ flexShrink: 0 }} />
+                <strong style={{ whiteSpace: "nowrap" }}>Longest:</strong>{" "}
+                <span style={{ fontWeight: 800, whiteSpace: "nowrap" }}>
                   {reveal.longestWordFound.word.toUpperCase()}
                 </span>{" "}
-                +{reveal.longestWordFound.points}
-                <span style={{ fontWeight: 600 }}>· {reveal.longestWordFound.ownerName}</span>
+                <span style={{ whiteSpace: "nowrap" }}>+{reveal.longestWordFound.points}</span>
+                <span style={{ fontWeight: 600, minWidth: 0, overflowWrap: "anywhere" }}>
+                  · {reveal.longestWordFound.ownerName}
+                </span>
               </span>
             ) : null}
             {reveal.highestScoringWord ? (
@@ -2315,15 +2319,20 @@ function RoundRevealPhase({
                   background: PALETTE.ochreSoft,
                   color: "#8A6012",
                   border: `1px solid ${PALETTE.ochreBorder}`,
+                  flexWrap: "wrap",
+                  maxWidth: "100%",
+                  borderRadius: 12,
                 }}
               >
-                <Crown size={12} />
-                <strong>Best:</strong>{" "}
-                <span style={{ fontWeight: 800 }}>
+                <Crown size={12} style={{ flexShrink: 0 }} />
+                <strong style={{ whiteSpace: "nowrap" }}>Best:</strong>{" "}
+                <span style={{ fontWeight: 800, whiteSpace: "nowrap" }}>
                   {reveal.highestScoringWord.word.toUpperCase()}
                 </span>{" "}
-                +{reveal.highestScoringWord.points}
-                <span style={{ fontWeight: 600 }}>· {reveal.highestScoringWord.ownerName}</span>
+                <span style={{ whiteSpace: "nowrap" }}>+{reveal.highestScoringWord.points}</span>
+                <span style={{ fontWeight: 600, minWidth: 0, overflowWrap: "anywhere" }}>
+                  · {reveal.highestScoringWord.ownerName}
+                </span>
               </span>
             ) : null}
           </div>

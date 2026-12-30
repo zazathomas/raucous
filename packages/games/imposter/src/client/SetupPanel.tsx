@@ -292,11 +292,12 @@ export function SetupPanel({
             display: "flex",
             alignItems: "flex-start",
             justifyContent: "space-between",
-            gap: 12,
+            flexWrap: "wrap",
+            gap: 10,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Layers size={18} color={PALETTE.plum} />
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 160px" }}>
+            <Layers size={18} color={PALETTE.plum} style={{ flexShrink: 0 }} />
             <SectionTitle hint="Tap decks to include or drop them from the shuffle.">
               Secret-Word Decks
             </SectionTitle>
@@ -313,6 +314,8 @@ export function SetupPanel({
                 minHeight: 40,
                 padding: "8px 12px",
                 fontSize: 12.5,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
               }}
             >
               <Layers size={14} /> Pack Workshop

@@ -653,6 +653,9 @@ function SpeakingOrderStrip({
                     padding: "1px 7px",
                     fontSize: 9,
                     letterSpacing: "0.08em",
+                    whiteSpace: "nowrap",
+                    width: "max-content",
+                    maxWidth: "none",
                   }}
                 >
                   UP NOW

@@ -21,8 +21,8 @@ import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
   name: "layout",
-  description: "Worst-case long-string containment, CTA fold/overlap, touch targets, UI hygiene & TV 1280x800 fit across registered games via adapters + shell in both themes (Class A, E5, F1)",
-  rules: ["A1", "A2", "A3", "A4", "A5", "E5", "F1", "H1"],
+  description: "Worst-case long-string containment, CTA fold/overlap, touch targets, crushed-text A6, UI hygiene & TV 1280x800 fit across registered games via adapters + shell in both themes (Class A, E5, F1)",
+  rules: ["A1", "A2", "A3", "A4", "A5", "A6", "E5", "F1", "H1"],
 };
 
 async function seedWorstCasePacks(tracker, manifests, adapters) {

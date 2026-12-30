@@ -436,11 +436,12 @@ function PillGroup<T extends string | number>({
             aria-pressed={active}
             onClick={() => onSelect(option)}
             style={{
-              flex: "1 1 58px",
+              flex: "1 1 auto",
               minHeight: 44,
               padding: "8px 10px",
               fontSize: 13.5,
               fontWeight: 800,
+              whiteSpace: "nowrap",
               borderRadius: 12,
               background: active ? PALETTE.accentSoft : PALETTE.card,
               color: PALETTE.ink,
@@ -671,7 +672,17 @@ function RoomTeamsPreview({
                   flexShrink: 0,
                 }}
               />
-              <span className="rdl-wrap" style={{ fontSize: 13.5, fontWeight: 800 }}>
+              <span
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  minWidth: 0,
+                  flex: 1,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {team.name}
               </span>
             </div>
