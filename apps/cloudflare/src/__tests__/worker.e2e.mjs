@@ -230,8 +230,15 @@ async function main() {
     await host.getByRole("button", { name: "CLAP!" }).click();
     await tv.waitForSelector(".raucous-reaction-chip", { timeout: 5_000 });
 
-    // Start Trivia Q1 & lock answers from both Playing GM and Guest
-    await host.getByRole("button", { name: /Start Trivia/i }).click();
+    // Enter Dedicated Setup Flow for Trivia, step through wizard, start Q1 & lock answers
+    await host.locator('[data-open-setup="true"]').first().click();
+    await host.waitForSelector('[data-setup-wizard="true"]', { timeout: 6_000 });
+    for (let i = 0; i < 4; i += 1) {
+      const nextBtn = host.locator('[data-setup-nav="next"]').first();
+      if (!(await nextBtn.count())) break;
+      await nextBtn.click();
+    }
+    await host.locator('[data-setup-nav="start"]').click();
     await host.getByRole("button", { name: /Start Game/i }).click();
     await host.waitForSelector("text=/0 \\/ 2 locked in/i", { timeout: 10_000 });
     await guest.waitForSelector("text=/0 \\/ 2 locked in/i", { timeout: 10_000 });

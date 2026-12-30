@@ -6,6 +6,7 @@ import {
   type GameEffect,
   type GameFinalResult,
   type GameParticipant,
+  type GameStandingResult,
   isCompetingParticipant,
   type ParticipantEvent,
   rankScoreEntries,
@@ -866,7 +867,7 @@ export class RoomDO extends DurableObject<Env> {
         await this.handleStartGame(room, actor, ws, msg);
         break;
       case "room:end_game":
-        await this.handleEndGame(room, actor, ws);
+        await this.handleEndGame(room, actor, ws, msg);
         break;
       case "room:close_room":
         await this.handleCloseRoom(room, actor, ws);
@@ -1361,9 +1362,54 @@ export class RoomDO extends DurableObject<Env> {
     room: PersistedRoomState,
     actor: ParticipantRecord,
     ws: WebSocket,
+    msg: Extract<ClientMessage, { type: "room:end_game" }>,
   ): Promise<void> {
     if (!this.requireGm(actor, ws)) return;
-    room.activeGame = null;
+    let savedEarlyScores = false;
+    let endedGameName: string | null = null;
+    if (room.activeGame) {
+      const game = room.activeGame;
+      const mod = this.registry.get(game.gameId);
+      endedGameName = mod?.manifest.name ?? null;
+      if (mod && msg.commitScores && !game.resultCommitted) {
+        const endActionParse = mod.actionSchema.safeParse({ type: "end_game" });
+        if (endActionParse.success) {
+          try {
+            const gameActor: GameActor = {
+              participantId: actor.id,
+              isGm: actor.isGm,
+              gmMode: actor.gmMode,
+            };
+            const packProvider = new SnapshotPackProvider([]);
+            const transition = mod.handleAction(
+              this.buildGameContext(room, packProvider),
+              game.state,
+              gameActor,
+              endActionParse.data,
+            );
+            if (!transition.error) {
+              game.state = transition.state;
+              for (const effect of transition.effects ?? []) {
+                if (effect.type === "commit_result" && !game.resultCommitted) {
+                  await this.commitResult(room, game, effect.result);
+                  savedEarlyScores = true;
+                }
+              }
+            }
+          } catch {
+            // Fall through to leaderboard-derived commit below.
+          }
+        }
+        if (!game.resultCommitted) {
+          const partialResult = this.buildPartialResultFromLeaderboard(room, game, mod);
+          if (partialResult) {
+            await this.commitResult(room, game, partialResult);
+            savedEarlyScores = true;
+          }
+        }
+      }
+      room.activeGame = null;
+    }
     if (room.status !== "lobby") {
       room.status = "lobby";
       await this.env.DB.prepare("UPDATE rooms SET status = 'lobby' WHERE id = ?")
@@ -1373,7 +1419,86 @@ export class RoomDO extends DurableObject<Env> {
     room.lastActivityAt = Date.now();
     this.saveRoom(room);
     await this.ctx.storage.deleteAlarm();
+    if (savedEarlyScores && endedGameName) {
+      this.sendToast(
+        room,
+        `Saved ${endedGameName} scores to Tonight's Session!`,
+        "success",
+        "all",
+      );
+    }
     this.broadcastSnapshots(room);
+  }
+
+  private buildPartialResultFromLeaderboard(
+    room: PersistedRoomState,
+    game: PersistedActiveGame,
+    mod: AnyServerGameModule,
+  ): GameFinalResult | null {
+    let lb: LeaderboardSnapshot | null = null;
+    try {
+      lb = mod.getLeaderboard(game.state) as LeaderboardSnapshot | null;
+    } catch {
+      return null;
+    }
+    if (!lb || lb.entries.length === 0) return null;
+
+    const participantIds = new Set(room.participants.map((p) => p.id));
+    const standings: GameStandingResult[] = [];
+    const seen = new Set<string>();
+
+    if (lb.mode === "team") {
+      for (const entry of lb.entries) {
+        const teamId = entry.teamId ?? entry.id;
+        const teamName = entry.teamName ?? entry.label;
+        const memberIds = entry.memberIds ?? [];
+        for (const memberId of memberIds) {
+          if (!participantIds.has(memberId) || seen.has(memberId)) continue;
+          seen.add(memberId);
+          standings.push({
+            participantId: memberId,
+            rawScore: entry.score,
+            rank: entry.rank,
+            teamId,
+            teamName,
+          });
+        }
+      }
+      if (standings.length === 0 && Array.isArray(lb.secondaryEntries)) {
+        for (const entry of lb.secondaryEntries) {
+          if (!participantIds.has(entry.id) || seen.has(entry.id)) continue;
+          seen.add(entry.id);
+          const item: GameStandingResult = {
+            participantId: entry.id,
+            rawScore: entry.score,
+            rank: entry.rank,
+          };
+          if (entry.teamId !== undefined) item.teamId = entry.teamId;
+          if (entry.teamName !== undefined) item.teamName = entry.teamName;
+          standings.push(item);
+        }
+      }
+    } else {
+      for (const entry of lb.entries) {
+        if (!participantIds.has(entry.id) || seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        const item: GameStandingResult = {
+          participantId: entry.id,
+          rawScore: entry.score,
+          rank: entry.rank,
+        };
+        if (entry.teamId !== undefined) item.teamId = entry.teamId;
+        if (entry.teamName !== undefined) item.teamName = entry.teamName;
+        standings.push(item);
+      }
+    }
+
+    if (standings.length === 0) return null;
+    return {
+      gameId: game.gameId,
+      standings,
+      summary: `${mod.manifest.name} ended early — scores saved.`,
+    };
   }
 
   private async handleCloseRoom(
