@@ -886,6 +886,9 @@ function handleCastVote(
   if (state.phase !== "voting") {
     return { state, error: "Voting is not open right now." };
   }
+  if (state.paused) {
+    return { state, error: "The round is paused — wait for the host to resume." };
+  }
   const voter = findRosterEntry(state, actor.participantId);
   if (!voter || !voter.competing) {
     return { state, error: "Only players at the table can vote." };
@@ -1360,6 +1363,7 @@ export function projectState(state: NaWhoState, viewer: StateViewer): NaWhoView 
 
   const canVote =
     state.phase === "voting" &&
+    !state.paused &&
     isParticipant &&
     viewerEntry !== undefined &&
     viewerEntry.competing &&

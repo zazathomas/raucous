@@ -1136,12 +1136,16 @@ describe("Na Who? auto-reveal, timers & scoring", () => {
       NAWHO_VOTING_TIMER_ID,
     );
 
-    // Paused timer expiry is a no-op.
+    // Paused timer expiry is a no-op and player votes are blocked until resumed.
     expect(handleTimer(paused, NAWHO_VOTING_TIMER_ID).state.phase).toBe("voting");
+    expect(viewOf(paused, viewerOf(ADA)).canVote).toBe(false);
+    expect(act(ctx, paused, actorOf(ADA), { type: "cast_vote", targetId: BEN.id }).error).toBeTruthy();
 
     const resumedResult = act(ctx, paused, actorOf(MOD_GM), { type: "gm_pause_toggle" });
     const resumed = noError(resumedResult);
     expect(resumed.paused).toBe(false);
+    expect(viewOf(resumed, viewerOf(ADA)).canVote).toBe(true);
+    expect(act(ctx, resumed, actorOf(ADA), { type: "cast_vote", targetId: BEN.id }).error).toBeUndefined();
     expect(effectsOfType(resumedResult.effects, "resume_timer")[0]?.timerId).toBe(
       NAWHO_VOTING_TIMER_ID,
     );

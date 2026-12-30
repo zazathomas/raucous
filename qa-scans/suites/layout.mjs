@@ -16,13 +16,13 @@ import { discoverGames, loadAdapters } from "../lib/registry.mjs";
 import { ROOM_NAME_60, TEAM_NAME_28, NICK_24_A, NICK_24_B, PACK_TITLE_80, PACK_CAT_58, TOKEN_50 } from "../lib/stress.mjs";
 import { setupRoomTable } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, setPageTheme, reportPageHygiene } from "../lib/browser.mjs";
-import { assertNoOverflow, assertCtaAboveFold, assertTouchTargets, assertTvFits, assertFormActionControls } from "../lib/auditors.mjs";
+import { assertNoOverflow, assertCtaAboveFold, assertTouchTargets, assertTvFits, assertFormActionControls, assertUiHygiene } from "../lib/auditors.mjs";
 import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
   name: "layout",
-  description: "Worst-case long-string containment, CTA fold/overlap, touch targets & TV 1280x800 fit across registered games via adapters + shell in both themes (Class A, F1)",
-  rules: ["A1", "A2", "A3", "A4", "A5", "F1", "H1"],
+  description: "Worst-case long-string containment, CTA fold/overlap, touch targets, UI hygiene & TV 1280x800 fit across registered games via adapters + shell in both themes (Class A, E5, F1)",
+  rules: ["A1", "A2", "A3", "A4", "A5", "E5", "F1", "H1"],
 };
 
 async function seedWorstCasePacks(tracker, manifests, adapters) {
@@ -135,6 +135,7 @@ export async function run() {
       await assertCtaAboveFold(shellPhone.page, report, `[${theme}] HomePage`, { ctaRegex: /Join|Host a Game Night/i });
       await assertTouchTargets(shellPhone.page, report, `[${theme}] HomePage`);
       await assertFormActionControls(shellPhone.page, report, `[${theme}] HomePage`);
+      await assertUiHygiene(shellPhone.page, report, `[${theme}] HomePage`);
 
       await shellPhone.page.goto(`${BASE_URL}/join/${roomCode}`, { waitUntil: "networkidle" });
       await shellPhone.page.waitForTimeout(450);
@@ -149,6 +150,7 @@ export async function run() {
       await assertNoOverflow(joinPhone.page, report, `[${theme}] JoinPage onboarding (60-char room name)`);
       await assertTouchTargets(joinPhone.page, report, `[${theme}] JoinPage onboarding`);
       await assertFormActionControls(joinPhone.page, report, `[${theme}] JoinPage onboarding`);
+      await assertUiHygiene(joinPhone.page, report, `[${theme}] JoinPage onboarding`);
     }
     await joinPhone.ctx.close();
 
@@ -161,9 +163,12 @@ export async function run() {
 
       await assertNoOverflow(hostPhone.page, report, `[${theme}] Host Lobby (28-char team, 24-char nick)`);
       await assertCtaAboveFold(hostPhone.page, report, `[${theme}] Host Lobby`, { ctaRegex: /^Set Up /i });
+      await assertUiHygiene(hostPhone.page, report, `[${theme}] Host Lobby`);
       await assertNoOverflow(guestPhone.page, report, `[${theme}] Guest Lobby (28-char team, 24-char nick)`);
       await assertTouchTargets(guestPhone.page, report, `[${theme}] Guest Lobby`);
+      await assertUiHygiene(guestPhone.page, report, `[${theme}] Guest Lobby`);
       await assertTvFits(tvPage.page, report, `[${theme}] TV Stage Lobby (60-char room, 28-char team)`, { maxDocHeight: 805 });
+      await assertUiHygiene(tvPage.page, report, `[${theme}] TV Stage Lobby`);
 
       // Sheets: Rules, Share QR, Controls, LeaderboardSheet (Session Players & Teams)
       const sheetButtons = [
@@ -265,6 +270,7 @@ export async function run() {
           if (p.checkTouch !== false) {
             await assertTouchTargets(p.page, report, `[${theme}] ${gameLabel} (${p.label})`, { waitMs: 150 });
           }
+          await assertUiHygiene(p.page, report, `[${theme}] ${gameLabel} (${p.label})`);
         }
         for (const c of ctaChecks) {
           await assertCtaAboveFold(c.page, report, `[${theme}] ${gameLabel} CTA (${c.label})`, {
@@ -278,28 +284,20 @@ export async function run() {
             allowInnerScroll: tvAllowScroll,
             maxDocHeight: 805,
           });
+          await assertUiHygiene(tvPage.page, report, `[${theme}] ${gameLabel} TV`);
         }
       }
     };
 
-    const layoutOrder = ["trivia", "charades", "taboo", "nawho", "doordrink", "wavelength", "npat", "banter", "imposter", "debate"];
-    const orderedGames = [...manifests].sort((a, b) => {
-      const ai = layoutOrder.indexOf(a.id);
-      const bi = layoutOrder.indexOf(b.id);
-      return (ai === -1 ? Number.MAX_SAFE_INTEGER : ai) - (bi === -1 ? Number.MAX_SAFE_INTEGER : bi);
-    });
     const ctxBase = {
       roomCode, seats, host, guests, stage, all, byId, packs,
       hostPhone, guestPhone, modPhone, tvPage,
       auditLiveScreens, returnToLobby, sleep, report,
     };
-    for (const m of orderedGames) {
+    for (const m of manifests) {
       const adapter = adapters.get(m.id);
       if (adapter && typeof adapter.layout === "function") {
         await adapter.layout(ctxBase);
-      } else if (adapter && Array.isArray(adapter.inlineCoverage) && adapter.inlineCoverage.includes("layout")) {
-        // Legacy adapter declaring inline layout coverage is not supported; fail coverage loudly instead of skipping silently.
-        report.finding("P2", "COV", `Game "${m.id}" declares inline layout coverage but provides no layout(ctx) hook`, "Implement layout(ctx) in qa-scans/games/<gameId>.mjs");
       } else {
         report.skip("A1", `Deep layout driver for game "${m.id}"`, "No layout(ctx) adapter hook; Tier-1 generic suite still covers baseline setup/live/TV.");
       }

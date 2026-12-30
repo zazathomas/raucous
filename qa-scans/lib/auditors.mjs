@@ -910,3 +910,110 @@ export async function assertSecretGateLocked(
   );
   return { ...info, leaked };
 }
+
+/* ========================================================================== */
+/* Class E5: Generic UI Copy & Design-System Hygiene                          */
+/* ========================================================================== */
+
+/**
+ * Audits any live rendered screen for cross-cutting UI copy & standards bugs:
+ *   - Broken interpolation / runtime leaks (`undefined`, `NaN`, `[object Object]`, `Invalid Date`)
+ *   - Deprecated / stale UI terminology (`Subcategory`/`Subcategories`, leftover `Gaggle` branding)
+ *   - Raw pictographic emoji icons (project standard requires lucide-react SVGs)
+ *   - Uppercase timer unit badges (`20S` instead of `20s`, either literal or via `text-transform: uppercase`)
+ */
+export async function assertUiHygiene(
+  page,
+  report,
+  label,
+  { rootSel = "body", allowTerms = [] } = {},
+) {
+  const info = await page.evaluate(
+    ({ rootSel }) => {
+      const root = document.querySelector(rootSel) || document.body;
+      const rawText = (root.innerText || "").replace(/https?:\/\/\S+/gi, " ");
+
+      const runtimeMatches = [];
+      const runtimeRe = /\b(undefined|NaN|Invalid Date)\b|\[object Object\]/g;
+      let m;
+      while ((m = runtimeRe.exec(rawText)) !== null) {
+        runtimeMatches.push({
+          match: m[0],
+          snippet: rawText.slice(Math.max(0, m.index - 24), m.index + m[0].length + 24).replace(/\s+/g, " ").trim(),
+        });
+        if (runtimeMatches.length >= 5) break;
+      }
+
+      const staleMatches = [];
+      const staleRe = /\b(subcategor(?:y|ies)|gaggle)\b/gi;
+      while ((m = staleRe.exec(rawText)) !== null) {
+        staleMatches.push({
+          match: m[0],
+          snippet: rawText.slice(Math.max(0, m.index - 24), m.index + m[0].length + 24).replace(/\s+/g, " ").trim(),
+        });
+        if (staleMatches.length >= 5) break;
+      }
+
+      const emojiMatches = [];
+      const emojiRe = /\p{Emoji_Presentation}/gu;
+      while ((m = emojiRe.exec(rawText)) !== null) {
+        emojiMatches.push({
+          match: m[0],
+          snippet: rawText.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20).replace(/\s+/g, " ").trim(),
+        });
+        if (emojiMatches.length >= 5) break;
+      }
+
+      const uppercaseTimers = [];
+      const isVisible = (el) => {
+        if (!el) return false;
+        const st = getComputedStyle(el);
+        if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const txt = (node.nodeValue || "").trim();
+        if (!txt || txt.length > 10) continue;
+        const parent = node.parentElement;
+        if (!parent || !isVisible(parent)) continue;
+        const tag = parent.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "INPUT" || tag === "TEXTAREA") continue;
+        const literalUpper = /^\d{1,3}\s*S$/.test(txt);
+        const cssUpper = /^\d{1,3}\s*s$/.test(txt) && getComputedStyle(parent).textTransform === "uppercase";
+        if (literalUpper || cssUpper) {
+          uppercaseTimers.push({ text: txt, viaCss: cssUpper, tag: tag.toLowerCase() });
+          if (uppercaseTimers.length >= 5) break;
+        }
+      }
+
+      return { runtimeMatches, staleMatches, emojiMatches, uppercaseTimers };
+    },
+    { rootSel },
+  );
+
+  const allowedSet = new Set(allowTerms.map((t) => String(t).toLowerCase()));
+  const filteredStale = info.staleMatches.filter((h) => !allowedSet.has(h.match.toLowerCase()));
+
+  report.check(
+    "P1",
+    "E5",
+    `${label}: no broken interpolation or runtime leaks (undefined/NaN/[object Object])`,
+    info.runtimeMatches.length === 0,
+    info.runtimeMatches.length ? JSON.stringify(info.runtimeMatches) : "clean",
+  );
+  report.check(
+    "P2",
+    "E5",
+    `${label}: no deprecated UI terminology (Subcategory/Gaggle), raw emoji icons, or uppercase timer units`,
+    filteredStale.length === 0 && info.emojiMatches.length === 0 && info.uppercaseTimers.length === 0,
+    JSON.stringify({
+      stale: filteredStale,
+      emoji: info.emojiMatches,
+      uppercaseTimers: info.uppercaseTimers,
+    }),
+  );
+  return info;
+}

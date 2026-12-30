@@ -22,13 +22,13 @@ import { discoverGames, loadAdapters, computeCoverage } from "../lib/registry.mj
 import { ROOM_NAME_60, TEAM_NAME_28, NICK_24_A, NICK_24_B } from "../lib/stress.mjs";
 import { setupRoomTable } from "../lib/ws.mjs";
 import { launchBrowser, createPageErrorBag, openPhone, openStage, setPageTheme, reportPageHygiene } from "../lib/browser.mjs";
-import { assertNoOverflow, assertTouchTargets, assertTvFits, assertFormActionControls, assertCtaAboveFold } from "../lib/auditors.mjs";
+import { assertNoOverflow, assertTouchTargets, assertTvFits, assertFormActionControls, assertCtaAboveFold, assertUiHygiene } from "../lib/auditors.mjs";
 import { SuiteReporter } from "../lib/report.mjs";
 
 export const META = {
   name: "generic",
-  description: "Registry-driven Tier-1 baseline scan for every game from /api/games (SetupPanel, default start, live/TV layout, hygiene) + adapter coverage gate",
-  rules: ["COV", "D0", "A1", "A3", "A4", "F1", "H1"],
+  description: "Registry-driven Tier-1 baseline scan for every game from /api/games (Setup wizard round-trip, Skip Setup, Room Teams, live/TV layout, UI hygiene, commitScores) + adapter coverage gate",
+  rules: ["COV", "D0", "A1", "A3", "A4", "E5", "F1", "H1"],
 };
 
 export async function run() {
@@ -96,8 +96,9 @@ export async function run() {
     await guestPhone.page.waitForSelector("text=At the Table", { timeout: 10000 });
     await sleep(350);
 
-    for (const m of manifests) {
-      // 1) Dedicated Setup Flow loads + forward-navigates every step at 390x844 in both themes
+    for (let gameIdx = 0; gameIdx < manifests.length; gameIdx += 1) {
+      const m = manifests[gameIdx];
+      // 1) Dedicated Setup Flow loads + forward/back/step-pill round-trip at 390x844 in both themes
       const card = hostPhone.page.locator("button[aria-pressed]").filter({ hasText: m.name }).first();
       if (!(await card.count())) {
         report.finding("P2", "D0", `SetupPanel card missing for registered game "${m.id}"`, `No lobby game picker button matches manifest name "${m.name}"`);
@@ -108,7 +109,7 @@ export async function run() {
       report.check("P2", "D0", `Selecting "${m.id}" updates room.selectedGameId`, selected, `selectedGameId=${host.room?.selectedGameId}`);
       if (!selected) continue;
       await hostPhone.page.waitForSelector('[data-setup-wizard="true"]', { timeout: 6000 }).catch(() => {});
-      await sleep(350);
+      await sleep(300);
 
       const wizard = hostPhone.page.locator('[data-setup-wizard="true"]').first();
       const stepCount = Number((await wizard.getAttribute("data-setup-step-count").catch(() => "0")) || 0);
@@ -130,70 +131,126 @@ export async function run() {
 
       for (const theme of THEMES) {
         await setPageTheme(hostPhone.page, theme);
-        // Reset to step 0 via first step pill if needed
         const firstStepBtn = hostPhone.page.locator('[data-setup-step-index="0"]').first();
         if (await firstStepBtn.count()) {
           await firstStepBtn.click();
-          await sleep(180);
+          await sleep(160);
         }
         const totalSteps = Math.max(1, stepCount);
+        let prevStepId = null;
         for (let stepIdx = 0; stepIdx < totalSteps; stepIdx += 1) {
           const stepId = (await wizard.getAttribute("data-setup-step-current").catch(() => null)) || `step-${stepIdx}`;
+          if (stepIdx > 0) {
+            report.check("P2", "D0", `[${theme}] Setup ${m.id} forward Next advanced step`, stepId !== prevStepId, `prev=${prevStepId} cur=${stepId}`);
+          }
+          prevStepId = stepId;
           await assertNoOverflow(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, { blowoutSeverity: "P3" });
-          await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, { waitMs: 150 });
+          await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, { waitMs: 120 });
           await assertFormActionControls(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`);
           await assertCtaAboveFold(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`, {
             ctaRegex: stepIdx < totalSteps - 1 ? /^Next:/i : /^Start /i,
           });
+          await assertUiHygiene(hostPhone.page, report, `[${theme}] Generic Setup ${m.id} [${stepId}]`);
           if (stepIdx < totalSteps - 1) {
             const nextBtn = hostPhone.page.locator('[data-setup-nav="next"]').first();
             const hasNext = (await nextBtn.count()) > 0;
             report.check("P2", "D0", `[${theme}] Setup ${m.id} [${stepId}] has forward Next control`, hasNext);
             if (hasNext) {
               await nextBtn.click();
-              await sleep(180);
+              await sleep(160);
             }
           }
         }
       }
 
-      // Return to lobby cleanly before starting / moving to next game
-      const backLobbyBtn = hostPhone.page.locator('[data-setup-back-lobby="true"]').first();
-      if (await backLobbyBtn.count()) {
-        await backLobbyBtn.click();
-        await hostPhone.page.waitForSelector("text=At the Table", { timeout: 6000 }).catch(() => {});
-        await sleep(200);
+      // Verify backward navigation via Back button + direct step-0 pill jump
+      if (stepCount >= 2) {
+        const lastStepId = await wizard.getAttribute("data-setup-step-current").catch(() => null);
+        const backBtn = hostPhone.page.locator('[data-setup-nav="back"]').first();
+        if (await backBtn.count()) {
+          await backBtn.click();
+          await sleep(160);
+          const afterBackId = await wizard.getAttribute("data-setup-step-current").catch(() => null);
+          report.check("P2", "D0", `Setup ${m.id} Back control navigates to previous step`, afterBackId !== lastStepId, `before=${lastStepId} after=${afterBackId}`);
+        }
+        const firstStepBtn = hostPhone.page.locator('[data-setup-step-index="0"]').first();
+        if (await firstStepBtn.count()) {
+          await firstStepBtn.click();
+          await sleep(140);
+        }
       }
 
-      // 2) Start with the server-generated default config for this game (no game-specific knowledge needed)
-      if (host.room?.selectedGameId !== m.id) {
-        host.send({ type: "room:select_game", gameId: m.id });
-        await host.waitFor((c) => c.room?.selectedGameId === m.id, 4000).catch(() => {});
+      // 2) Launch via UI Skip Setup (resets to fresh defaults while preserving Room-Wide Teams on team-capable games)
+      const skipBtn = hostPhone.page.locator('[data-setup-skip="true"]').first();
+      if (await skipBtn.count()) {
+        await skipBtn.click();
+      } else {
+        host.send({ type: "room:start_game", gameId: m.id, config: {} });
       }
-      const defaultConfig = host.room?.selectedGameConfig ? JSON.parse(JSON.stringify(host.room.selectedGameConfig)) : {};
-      host.send({ type: "room:start_game", gameId: m.id, config: defaultConfig });
       const started = await host.waitFor((c) => c.activeGame !== null, 9000).catch(() => false);
-      report.check("P2", "D0", `Game "${m.id}" starts with default selectedGameConfig`, started, started ? `phase=${host.view?.phase}` : `activeGame=${JSON.stringify(host.activeGame)} view=${host.view?.phase}`);
+      report.check("P2", "D0", `Game "${m.id}" launches via Skip Setup (defaults)`, started, started ? `phase=${host.view?.phase}` : `activeGame=${JSON.stringify(host.activeGame)} view=${host.view?.phase}`);
       if (started) {
         await host.waitFor((c) => c.view && typeof c.view.phase === "string", 6000).catch(() => {});
-        await sleep(500);
+        if (m.supportsTeams) {
+          const teamNames = host.room?.selectedGameConfig?.teamNames || [];
+          report.check(
+            "P2",
+            "D0",
+            `Team-capable game "${m.id}" preserves Room-Wide Teams on Skip Setup`,
+            Array.isArray(teamNames) && teamNames.includes(TEAM_NAME_28),
+            `teamNames=${JSON.stringify(teamNames)}`,
+          );
+        }
+        await sleep(400);
 
         for (const theme of THEMES) {
           await setPageTheme(hostPhone.page, theme);
           await setPageTheme(guestPhone.page, theme);
           await setPageTheme(tvPage.page, theme);
-          await sleep(260);
+          await sleep(240);
           const phase = host.view?.phase || "unknown";
           await assertNoOverflow(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`, { blowoutSeverity: "P2" });
-          await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`, { waitMs: 150 });
+          await assertTouchTargets(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`, { waitMs: 120 });
           await assertFormActionControls(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`);
+          await assertUiHygiene(hostPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (host)`);
           await assertNoOverflow(guestPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (guest)`, { blowoutSeverity: "P2" });
+          await assertUiHygiene(guestPhone.page, report, `[${theme}] Generic ${m.id} live [${phase}] (guest)`);
           await assertTvFits(tvPage.page, report, `[${theme}] Generic ${m.id} live [${phase}] TV`, { roomCode, allowInnerScroll: true, maxDocHeight: 805 });
+          await assertUiHygiene(tvPage.page, report, `[${theme}] Generic ${m.id} live [${phase}] TV`);
         }
 
-        host.send({ type: "room:end_game", returnToLobby: true });
+        // 3) Verify mid-game room:end_game commitScores contract (alternating save vs discard across all games)
+        const historyBefore = host.room?.gameHistoryCount ?? 0;
+        const shouldCommit = gameIdx % 2 === 0 && (host.activeGame?.leaderboard?.entries?.length ?? 0) > 0;
+        host.send({ type: "room:end_game", returnToLobby: true, commitScores: shouldCommit });
         await host.waitFor((c) => c.activeGame === null, 5000).catch(() => {});
-        await sleep(180);
+        const expectedHistory = shouldCommit ? historyBefore + 1 : historyBefore;
+        report.check(
+          "P2",
+          "D0",
+          `Mid-game end_game (commitScores=${shouldCommit}) on "${m.id}" ${shouldCommit ? "saves to" : "leaves unchanged"} session history`,
+          (host.room?.gameHistoryCount ?? 0) === expectedHistory,
+          `before=${historyBefore} after=${host.room?.gameHistoryCount}`,
+        );
+        await hostPhone.page.waitForSelector("text=At the Table", { timeout: 6000 }).catch(() => {});
+        // If commitScores=true popped the confirmation toast, verify it appeared and dismiss it
+        // so it doesn't sit over the next game's top bar buttons during immediate automated clicks.
+        if (shouldCommit) {
+          const toastBtn = hostPhone.page.locator('button[role="status"]').first();
+          const toastVisible = await toastBtn.waitFor({ state: "visible", timeout: 2500 }).then(() => true).catch(() => false);
+          report.check("P2", "D0", `Mid-game save on "${m.id}" shows confirmation toast`, toastVisible);
+          if (toastVisible) {
+            await toastBtn.click().catch(() => {});
+            await sleep(140);
+          }
+        }
+        await sleep(120);
+      } else {
+        const backLobbyBtn = hostPhone.page.locator('[data-setup-back-lobby="true"]').first();
+        if (await backLobbyBtn.count()) {
+          await backLobbyBtn.click();
+          await hostPhone.page.waitForSelector("text=At the Table", { timeout: 6000 }).catch(() => {});
+        }
       }
     }
 

@@ -6,12 +6,11 @@
  * default-export an object:
  *
  *   id: string                 // must match manifest id
- *   inlineCoverage?: string[]  // legacy suites covered inline by this repo's suites
  *   stressItems?: object[] | (ctx) => object[]   // worst-case fixture pack items
  *   layout?: async (ctx) => void   // deep live-phase/TV layout driver
- *   secrets?: async (ctx) => void  // hook for future games (not used by inline 10)
- *   guards?: async (ctx) => void   // hook for future games
- *   copy?: async (ctx) => void     // hook for future games
+ *   secrets?: async (ctx) => void  // deep secret-projection driver
+ *   guards?: async (ctx) => void   // deep action-guard / pause / invariant driver
+ *   copy?: async (ctx) => void     // deep copy / edition / UI-hygiene driver
  *
  * A newly registered game without an adapter is reported as a P2 coverage gap
  * by the `generic` suite rather than silently skipped.
@@ -64,10 +63,7 @@ export async function loadAdapters() {
 
 export function adapterCoversSuite(adapter, suite) {
   if (!adapter) return false;
-  if (typeof adapter[suite] === "function") return true;
-  if (Array.isArray(adapter.inlineCoverage) && adapter.inlineCoverage.includes(suite)) return true;
-  if (Array.isArray(adapter.suites) && adapter.suites.includes(suite)) return true;
-  return false;
+  return typeof adapter[suite] === "function";
 }
 
 export function computeCoverage(manifests, adapters) {
