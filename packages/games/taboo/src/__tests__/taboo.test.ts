@@ -387,7 +387,7 @@ describe("Taboo manifest & schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Curated built-in taboo packs", () => {
-  it("ships four curated packs with 28 cards each (112 total)", () => {
+  it("ships four curated packs with 44 cards each (176 total)", () => {
     expect(TABOO_BUILTIN_PACKS).toHaveLength(4);
     expect(TABOO_BUILTIN_PACKS.map((p) => p.id)).toEqual([...TABOO_BUILTIN_PACK_IDS]);
     expect(TABOO_BUILTIN_PACKS.map((p) => p.title)).toEqual([
@@ -401,12 +401,12 @@ describe("Curated built-in taboo packs", () => {
     for (const pack of TABOO_BUILTIN_PACKS) {
       expect(pack.gameId).toBe("taboo");
       expect(pack.isBuiltin).toBe(true);
-      expect(pack.items).toHaveLength(28);
-      expect(pack.itemCount).toBe(28);
+      expect(pack.items).toHaveLength(44);
+      expect(pack.itemCount).toBe(44);
       total += pack.items.length;
     }
     expect(total).toBeGreaterThanOrEqual(100);
-    expect(total).toBe(112);
+    expect(total).toBe(176);
   });
 
   it("validates every card: schema, unique ids, no forbidden word equals the target or is empty", () => {
@@ -443,7 +443,38 @@ describe("Curated built-in taboo packs", () => {
         }
       }
     }
-    expect(seenIds.size).toBe(112);
+    expect(seenIds.size).toBe(176);
+  });
+
+  it("keeps target words unique across all built-in packs with 5 crisp forbidden words per card", () => {
+    const seenWords = new Map<string, string>();
+    const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+
+    for (const pack of TABOO_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        const wordKey = normalize(item.word);
+        const existing = seenWords.get(wordKey);
+        expect(existing, `duplicate target word: ${item.id} (${item.word})`).toBeUndefined();
+        seenWords.set(wordKey, item.id);
+
+        expect(item.word.trim().length).toBeGreaterThan(0);
+        expect(item.forbidden).toHaveLength(5);
+
+        const forbiddenSeen = new Set<string>();
+        for (const forbidden of item.forbidden) {
+          const key = normalize(forbidden);
+          expect(key.length).toBeGreaterThan(0);
+          expect(key, `${item.id} repeats its own target word in forbidden`).not.toBe(wordKey);
+          expect(
+            forbiddenSeen.has(key),
+            `${item.id} duplicates forbidden word "${forbidden}"`,
+          ).toBe(false);
+          forbiddenSeen.add(key);
+        }
+      }
+    }
+
+    expect(seenWords.size).toBe(176);
   });
 
   it("includes the spec's Naija vocabulary across the themed packs", () => {
@@ -535,7 +566,7 @@ describe("Curated built-in taboo packs", () => {
     }
 
     const global = wordsByPack.get("builtin-taboo-global") ?? [];
-    expect(global).toHaveLength(28);
+    expect(global).toHaveLength(44);
     expect(global).toContain("Karaoke");
     expect(global).toContain("Selfie");
     expect(global).toContain("Wi-Fi");
@@ -660,12 +691,12 @@ describe("createInitialState, teams & turn queue", () => {
       "Lagos Street & Everyday Naija",
       "Global Party Mix",
     ]);
-    expect(a.initial.deck).toHaveLength(56);
+    expect(a.initial.deck).toHaveLength(88);
 
     const b1 = setup([ADA, BEN], {}, { random: seededRandom(7) });
     const b2 = setup([ADA, BEN], {}, { random: seededRandom(7) });
     expect(b1.initial.deck.map((c) => c.id)).toEqual(b2.initial.deck.map((c) => c.id));
-    expect(b1.initial.deck).toHaveLength(84);
+    expect(b1.initial.deck).toHaveLength(132);
   });
 
   it("falls back to the first provider pack, then to the first built-in pack", () => {
@@ -688,7 +719,7 @@ describe("createInitialState, teams & turn queue", () => {
       { packs: [wrongGame] },
     );
     expect(mismatched.initial.packTitles).toEqual([TABOO_BUILTIN_PACKS[0]?.title]);
-    expect(mismatched.initial.deck).toHaveLength(28);
+    expect(mismatched.initial.deck).toHaveLength(44);
   });
 });
 
@@ -2163,7 +2194,7 @@ describe("Custom pack loading & validation", () => {
     ]);
     const { initial } = setup([ADA, BEN], { packIds: ["broken"] }, { packs: [broken] });
     expect(initial.packTitles).toEqual([TABOO_BUILTIN_PACKS[0]?.title]);
-    expect(initial.deck).toHaveLength(28);
+    expect(initial.deck).toHaveLength(44);
   });
 
   it("keeps drawing cards across multiple turns and deck exhaustion without crashing", () => {

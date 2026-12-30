@@ -102,6 +102,8 @@ const PLAY_GM = participant("gm-play", {
 const NAIJA_PACK = "builtin-npat-naija";
 const CLASSIC_PACK = "builtin-npat-classic";
 const PARTY_PACK = "builtin-npat-party";
+const POP_PACK = "builtin-npat-pop";
+const DIASPORA_PACK = "builtin-npat-diaspora";
 
 function toMeta(pack: ContentPackFull): ContentPackMeta {
   const { items: _items, ...meta } = pack;
@@ -305,7 +307,13 @@ describe("NPAT manifest & schemas", () => {
     expect(npatClientModule.defaultConfig).toEqual(DEFAULT_NPAT_CONFIG);
     expect(npatServerModule.defaultConfig).toBe(DEFAULT_NPAT_CONFIG);
     expect(SERVER_PACK_IDS).toEqual(SHARED_PACK_IDS);
-    expect(SHARED_PACK_IDS).toEqual([NAIJA_PACK, CLASSIC_PACK, PARTY_PACK]);
+    expect(SHARED_PACK_IDS).toEqual([
+      NAIJA_PACK,
+      CLASSIC_PACK,
+      PARTY_PACK,
+      POP_PACK,
+      DIASPORA_PACK,
+    ]);
   });
 
   it("applies documented default config values", () => {
@@ -418,16 +426,24 @@ describe("NPAT manifest & schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Built-in NPAT packs", () => {
-  it("ships three curated packs with exact titles and column counts", () => {
-    expect(NPAT_BUILTIN_PACKS).toHaveLength(3);
-    expect(NPAT_BUILTIN_PACKS.map((p) => p.id)).toEqual([NAIJA_PACK, CLASSIC_PACK, PARTY_PACK]);
+  it("ships five curated packs with exact titles and column counts", () => {
+    expect(NPAT_BUILTIN_PACKS).toHaveLength(5);
+    expect(NPAT_BUILTIN_PACKS.map((p) => p.id)).toEqual([
+      NAIJA_PACK,
+      CLASSIC_PACK,
+      PARTY_PACK,
+      POP_PACK,
+      DIASPORA_PACK,
+    ]);
     expect(NPAT_BUILTIN_PACKS.map((p) => p.title)).toEqual([
       "Naija Mix — 5 Columns",
       "Classic 4 Columns",
       "Owambe Chaos — 6 Columns",
+      "Pop Culture & Vibes — 5 Columns",
+      "Afro-Diaspora Mix — 5 Columns",
     ]);
-    expect(NPAT_BUILTIN_PACKS.map((p) => p.itemCount)).toEqual([5, 4, 6]);
-    expect(NPAT_BUILTIN_PACKS.map((p) => p.items.length)).toEqual([5, 4, 6]);
+    expect(NPAT_BUILTIN_PACKS.map((p) => p.itemCount)).toEqual([5, 4, 6, 5, 5]);
+    expect(NPAT_BUILTIN_PACKS.map((p) => p.items.length)).toEqual([5, 4, 6, 5, 5]);
   });
 
   it("tags built-in packs with their edition category", () => {
@@ -435,10 +451,13 @@ describe("Built-in NPAT packs", () => {
       "Naija Edition",
       "Classic",
       "Naija Edition",
+      "Global",
+      "Naija Edition",
     ]);
     const editions = new Set(NPAT_BUILTIN_PACKS.map((p) => p.category));
     expect(editions.has("Naija Edition")).toBe(true);
     expect(editions.has("Classic")).toBe(true);
+    expect(editions.has("Global")).toBe(true);
   });
 
   it("defines the exact columns and placeholders for the default Naija pack", () => {
@@ -477,21 +496,74 @@ describe("Built-in NPAT packs", () => {
     ]);
   });
 
-  it("validates every category item and keeps ids globally unique", () => {
-    const seen = new Set<string>();
+  it("defines the pop culture and afro-diaspora columns with crisp hints", () => {
+    const pop = NPAT_BUILTIN_PACKS.find((p) => p.id === POP_PACK);
+    const diaspora = NPAT_BUILTIN_PACKS.find((p) => p.id === DIASPORA_PACK);
+    expect(pop?.items.map((item) => item.label)).toEqual([
+      "Celebrity / Icon",
+      "Movie or TV Show",
+      "Song or Artist",
+      "Food or Drink",
+      "Brand or App",
+    ]);
+    expect(diaspora?.items.map((item) => item.label)).toEqual([
+      "Naija / African Name",
+      "City or Neighbourhood",
+      "Afrobeats / Nollywood",
+      "Local Dish or Snack",
+      "Slang or Everyday Thing",
+    ]);
+    for (const pack of [pop, diaspora]) {
+      expect(pack).toBeDefined();
+      for (const item of pack!.items) {
+        expect(item.placeholder?.trim().length).toBeGreaterThan(0);
+        expect(item.hint?.trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("validates every category item and keeps preset, pack and category ids/labels unique", () => {
+    const seenPackIds = new Set<string>();
+    const seenCategoryIds = new Set<string>();
     for (const pack of NPAT_BUILTIN_PACKS) {
       expect(pack.gameId).toBe("npat");
       expect(pack.isBuiltin).toBe(true);
       expect(pack.authorName).toBe("Raucous Curated");
       expect(pack.itemCount).toBe(pack.items.length);
+      expect(pack.title.trim().length).toBeGreaterThan(0);
+      expect(pack.description.trim().length).toBeGreaterThan(0);
+      expect(pack.category.trim().length).toBeGreaterThan(0);
+      expect(seenPackIds.has(pack.id)).toBe(false);
+      seenPackIds.add(pack.id);
+
+      const seenLabels = new Set<string>();
+      const seenPlaceholders = new Set<string>();
+      const seenHints = new Set<string>();
       for (const item of pack.items) {
         expect(NpatCategorySchema.safeParse(item).success).toBe(true);
         expect(item.label.trim().length).toBeGreaterThan(0);
         expect(item.id.trim().length).toBeGreaterThan(0);
-        expect(seen.has(item.id)).toBe(false);
-        seen.add(item.id);
+        expect(seenCategoryIds.has(item.id)).toBe(false);
+        seenCategoryIds.add(item.id);
+
+        const normalizedLabel = item.label.trim().toLowerCase().replace(/\s+/g, " ");
+        expect(seenLabels.has(normalizedLabel)).toBe(false);
+        seenLabels.add(normalizedLabel);
+
+        const normalizedPlaceholder = item.placeholder?.trim().toLowerCase() ?? "";
+        if (normalizedPlaceholder.length > 0) {
+          expect(seenPlaceholders.has(normalizedPlaceholder)).toBe(false);
+          seenPlaceholders.add(normalizedPlaceholder);
+        }
+        const normalizedHint = item.hint?.trim().toLowerCase() ?? "";
+        if (normalizedHint.length > 0) {
+          expect(seenHints.has(normalizedHint)).toBe(false);
+          seenHints.add(normalizedHint);
+        }
       }
     }
+    expect(seenPackIds.size).toBe(NPAT_BUILTIN_PACKS.length);
+    expect([...seenPackIds]).toEqual([...SHARED_PACK_IDS]);
   });
 });
 

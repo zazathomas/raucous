@@ -352,7 +352,7 @@ describe("Na Who? manifest, config & action schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Na Who? built-in prompt packs", () => {
-  it("ships 4 built-in packs with 35 prompts each (140 total)", () => {
+  it("ships 4 built-in packs with 50 prompts each (200 total)", () => {
     expect(NAWHO_BUILTIN_PACKS).toHaveLength(4);
     expect(NAWHO_BUILTIN_PACK_IDS).toEqual([
       "builtin-nawho-chill",
@@ -403,8 +403,8 @@ describe("Na Who? built-in prompt packs", () => {
       expect(pack.title).toBe(meta.title);
       expect(pack.category).toBe(meta.category);
       expect(pack.isBuiltin).toBe(true);
-      expect(pack.items).toHaveLength(35);
-      expect(pack.itemCount).toBe(35);
+      expect(pack.items).toHaveLength(50);
+      expect(pack.itemCount).toBe(50);
       expect(pack.authorName).toBe("Raucous Curated");
       expect(pack.authorProfileId).toBeNull();
       expect(pack.description.length).toBeGreaterThan(10);
@@ -430,7 +430,7 @@ describe("Na Who? built-in prompt packs", () => {
       total += pack.items.length;
     });
     expect(total).toBeGreaterThanOrEqual(105);
-    expect(total).toBe(140);
+    expect(total).toBe(200);
   });
 
   it("has globally unique prompt ids and unique prompt text", () => {
@@ -446,8 +446,67 @@ describe("Na Who? built-in prompt packs", () => {
         prompts.add(normalized);
       }
     }
-    expect(ids.size).toBe(140);
-    expect(prompts.size).toBe(140);
+    expect(ids.size).toBe(200);
+    expect(prompts.size).toBe(200);
+  });
+
+  it("keeps every built-in prompt schema-valid and deduplicated across ALL packs", () => {
+    // Permanent regression guard: no duplicate ids or near-identical prompt
+    // wording may ever appear inside or across the built-in Na Who? packs.
+    const ids = new Set<string>();
+    const exactPrompts = new Set<string>();
+    const loosePrompts = new Map<string, string>();
+    const looseKey = (text: string): string =>
+      text
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    for (const pack of NAWHO_BUILTIN_PACKS) {
+      expect(pack.itemCount).toBe(pack.items.length);
+      expect(pack.items.length).toBeGreaterThanOrEqual(50);
+      const uniqueCategories = new Set(
+        pack.items.map((item) => NaWhoPromptSchema.parse(item).category),
+      );
+      expect(uniqueCategories.size).toBeGreaterThanOrEqual(5);
+
+      for (const raw of pack.items) {
+        const parsed = NaWhoPromptSchema.safeParse(raw);
+        expect(parsed.success).toBe(true);
+        if (!parsed.success) continue;
+        const item = parsed.data;
+
+        expect(ids.has(item.id)).toBe(false);
+        ids.add(item.id);
+        expect(item.id.startsWith(`${pack.id}-`)).toBe(true);
+
+        expect(item.category.trim()).toBe(item.category);
+        expect(item.category.length).toBeGreaterThan(0);
+        expect(item.prompt).toBe(item.prompt.trim());
+        expect(item.prompt.length).toBeGreaterThan(10);
+        expect(item.prompt.length).toBeLessThanOrEqual(160);
+        expect(/\s{2,}/.test(item.prompt)).toBe(false);
+
+        const exact = item.prompt.toLowerCase();
+        expect(exactPrompts.has(exact)).toBe(false);
+        exactPrompts.add(exact);
+
+        const loose = looseKey(item.prompt);
+        expect(loose.length).toBeGreaterThan(10);
+        const collision = loosePrompts.get(loose);
+        if (collision !== undefined) {
+          throw new Error(
+            `Duplicate built-in prompt concept: "${item.prompt}" (${item.id}) collides with "${collision}"`,
+          );
+        }
+        loosePrompts.set(loose, `${item.id}: ${item.prompt}`);
+      }
+    }
+
+    expect(ids.size).toBe(200);
+    expect(exactPrompts.size).toBe(200);
+    expect(loosePrompts.size).toBe(200);
   });
 
   it("includes the spec's signature prompts in each pack", () => {
@@ -488,7 +547,7 @@ describe("Na Who? built-in prompt packs", () => {
     );
 
     const global = promptTexts("builtin-nawho-global");
-    expect(global).toHaveLength(35);
+    expect(global).toHaveLength(50);
     expect(global).toContain("Miss the train by 30 seconds and blame everyone else on the platform");
     expect(global).toContain("Turn their camera off in a meeting and immediately start eating");
     expect(global).toContain("Ghost someone and later like their vacation photo");

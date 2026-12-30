@@ -304,7 +304,7 @@ export function doOrDrinkSpiceForPackId(packId: string): DoOrDrinkSpice | null {
 /**
  * Rewrite shot wording into clean Zero-Alcohol "pass penalty" wording.
  * The built-in packs always use SHOT language; this keeps the alternative
- * mode readable without duplicating all 130 cards.
+ * mode readable without duplicating all 190 cards.
  */
 export function shotTextToPassText(text: string): string {
   return text

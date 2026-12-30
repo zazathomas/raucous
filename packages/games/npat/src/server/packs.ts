@@ -156,14 +156,104 @@ const OWAMBE_CHAOS_PACK = buildPack(
   ],
 );
 
+/* -------------------------------------------------------------------------- */
+/* 4. Pop Culture & Vibes — 5 Columns                                         */
+/* -------------------------------------------------------------------------- */
+
+const POP_CULTURE_PACK = buildPack(
+  "builtin-npat-pop",
+  "Pop Culture & Vibes — 5 Columns",
+  "Five fast columns of celebrities, screen favourites, chart hits, snacks and the apps in your pocket.",
+  "Global",
+  [
+    {
+      id: "pop-celeb",
+      label: "Celebrity / Icon",
+      placeholder: "e.g. Beyoncé, Tems, Ronaldo...",
+      hint: "A-listers, athletes and cultural icons.",
+    },
+    {
+      id: "pop-show",
+      label: "Movie or TV Show",
+      placeholder: "e.g. Shōgun, Anikulapo, Barbie...",
+      hint: "Big-screen or binge-worthy titles.",
+    },
+    {
+      id: "pop-music",
+      label: "Song or Artist",
+      placeholder: "e.g. Essence, Asake, Sabi...",
+      hint: "Chart hits and hitmakers.",
+    },
+    {
+      id: "pop-food",
+      label: "Food or Drink",
+      placeholder: "e.g. Burger, Zobo, Latte...",
+      hint: "Snacks, street bites and drinks.",
+    },
+    {
+      id: "pop-brand",
+      label: "Brand or App",
+      placeholder: "e.g. MTN, TikTok, Uber...",
+      hint: "Logos and apps everyone knows.",
+    },
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
+/* 5. Afro-Diaspora Mix — 5 Columns                                           */
+/* -------------------------------------------------------------------------- */
+
+const AFRO_DIASPORA_PACK = buildPack(
+  "builtin-npat-diaspora",
+  "Afro-Diaspora Mix — 5 Columns",
+  "From Peckham to Houston: African names, diaspora hubs, Afrobeats, snacks and everyday slang.",
+  "Naija Edition",
+  [
+    {
+      id: "diaspora-name",
+      label: "Naija / African Name",
+      placeholder: "e.g. Amara, Femi, Chidera...",
+      hint: "First or surnames across Africa and the diaspora.",
+    },
+    {
+      id: "diaspora-city",
+      label: "City or Neighbourhood",
+      placeholder: "e.g. Peckham, Houston, Toronto...",
+      hint: "Global diaspora hubs or home cities.",
+    },
+    {
+      id: "diaspora-ent",
+      label: "Afrobeats / Nollywood",
+      placeholder: "e.g. Burna, Anikulapo, Wizkid...",
+      hint: "Afrobeats stars and Nollywood titles.",
+    },
+    {
+      id: "diaspora-snack",
+      label: "Local Dish or Snack",
+      placeholder: "e.g. Suya, Plantain, Chin Chin...",
+      hint: "Home favourite bites and snacks.",
+    },
+    {
+      id: "diaspora-slang",
+      label: "Slang or Everyday Thing",
+      placeholder: "e.g. Wahala, Japa, Danfo...",
+      hint: "Pidgin spice or everyday items.",
+    },
+  ],
+);
+
 export const NPAT_BUILTIN_PACK_IDS = [
   NAIJA_MIX_PACK.id,
   CLASSIC_PACK.id,
   OWAMBE_CHAOS_PACK.id,
+  POP_CULTURE_PACK.id,
+  AFRO_DIASPORA_PACK.id,
 ] as const;
 
 export const NPAT_BUILTIN_PACKS: readonly ContentPackFull<NpatCategory>[] = [
   NAIJA_MIX_PACK,
   CLASSIC_PACK,
   OWAMBE_CHAOS_PACK,
+  POP_CULTURE_PACK,
+  AFRO_DIASPORA_PACK,
 ];

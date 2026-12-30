@@ -323,7 +323,7 @@ describe("Charades manifest & schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Curated built-in charades decks", () => {
-  it("ships six curated decks with 30 prompts each (180 total)", () => {
+  it("ships six curated decks with 45 prompts each (270 total)", () => {
     expect(CHARADES_BUILTIN_PACKS).toHaveLength(6);
     const ids = CHARADES_BUILTIN_PACKS.map((p) => p.id);
     expect(ids).toEqual([...CHARADES_BUILTIN_PACK_IDS]);
@@ -332,11 +332,11 @@ describe("Curated built-in charades decks", () => {
     for (const pack of CHARADES_BUILTIN_PACKS) {
       expect(pack.gameId).toBe("charades");
       expect(pack.isBuiltin).toBe(true);
-      expect(pack.items).toHaveLength(30);
-      expect(pack.itemCount).toBe(30);
+      expect(pack.items).toHaveLength(45);
+      expect(pack.itemCount).toBe(45);
       total += pack.items.length;
     }
-    expect(total).toBe(180);
+    expect(total).toBe(270);
   });
 
   it("has unique prompt ids and valid prompt payloads", () => {
@@ -357,16 +357,16 @@ describe("Curated built-in charades decks", () => {
         expect(item.hint && item.hint.length > 0).toBe(true);
       }
     }
-    expect(seen.size).toBe(180);
+    expect(seen.size).toBe(270);
   });
 
-  it("ships the Naija Party pack first with 30 valid prompts", () => {
+  it("ships the Naija Party pack first with 45 valid prompts", () => {
     const naija = CHARADES_BUILTIN_PACKS[0];
     expect(naija?.id).toBe("builtin-charades-naija");
     expect(naija?.title).toBe("Naija Party & Everyday Life");
     expect(naija?.category).toBe("Naija Party");
-    expect(naija?.items).toHaveLength(30);
-    expect(naija?.itemCount).toBe(30);
+    expect(naija?.items).toHaveLength(45);
+    expect(naija?.itemCount).toBe(45);
     const difficulties = new Set(naija?.items.map((item) => item.difficulty));
     expect(difficulties.has("easy")).toBe(true);
     expect(difficulties.has("medium")).toBe(true);
@@ -377,6 +377,39 @@ describe("Curated built-in charades decks", () => {
       expect(item.text.trim().length).toBeGreaterThan(0);
       expect(item.hint && item.hint.length > 0).toBe(true);
     }
+  });
+
+  it("keeps every prompt unique across all decks and within mobile copy limits", () => {
+    const normalize = (value: string) =>
+      value
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+
+    const seen = new Set<string>();
+    let total = 0;
+
+    for (const pack of CHARADES_BUILTIN_PACKS) {
+      expect(pack.itemCount).toBe(pack.items.length);
+      for (const item of pack.items) {
+        expect(CharadesPromptSchema.safeParse(item).success, `${item.id}: invalid schema`).toBe(
+          true,
+        );
+        const key = normalize(item.text);
+        expect(key.length, `${item.id}: empty prompt`).toBeGreaterThan(0);
+        expect(seen.has(key), `${item.id}: duplicate prompt "${item.text}"`).toBe(false);
+        seen.add(key);
+        expect(item.text.length, `${item.id}: "${item.text}" is too long`).toBeLessThanOrEqual(55);
+        expect(item.hint?.trim().length ?? 0, `${item.id}: missing hint`).toBeGreaterThan(0);
+        expect(item.category.trim().length, `${item.id}: missing category`).toBeGreaterThan(0);
+        total += 1;
+      }
+    }
+
+    expect(total).toBe(270);
+    expect(seen.size).toBe(270);
   });
 });
 
@@ -471,7 +504,7 @@ describe("createInitialState", () => {
       packIds: ["builtin-charades-movies", "builtin-charades-animals"],
     });
     expect(state.packTitles).toEqual(["Blockbusters & Binge-Watch", "Wild Kingdom"]);
-    expect(state.deck).toHaveLength(60);
+    expect(state.deck).toHaveLength(90);
 
     const hardOnly = start([ADA, BEN], {
       packIds: ["builtin-charades-movies"],
@@ -520,7 +553,7 @@ describe("createInitialState", () => {
       { packs: [] },
     );
     expect(noPacks.state.packTitles).toEqual([CHARADES_BUILTIN_PACKS[0]?.title]);
-    expect(noPacks.state.deck).toHaveLength(30);
+    expect(noPacks.state.deck).toHaveLength(45);
   });
 
   it("shuffles the deck deterministically with the injected RNG", () => {

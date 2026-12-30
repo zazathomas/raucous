@@ -51,7 +51,7 @@ const BUILTIN_PACK_FALLBACK: PackOption[] = [
     description:
       "Danfo conductors, NEPA surprises, Third Mainland Bridge traffic and the glorious chaos of everyday Lagos.",
     category: "Naija Banter",
-    itemCount: 30,
+    itemCount: 45,
     isBuiltin: true,
     roundType: "standard",
   },
@@ -61,7 +61,7 @@ const BUILTIN_PACK_FALLBACK: PackOption[] = [
     description:
       "Mummy's freezer, Daddy's 2am questions, Aunty's silent judgment and family WhatsApp drama.",
     category: "Naija Banter",
-    itemCount: 30,
+    itemCount: 45,
     isBuiltin: true,
     roundType: "standard",
   },
@@ -71,16 +71,16 @@ const BUILTIN_PACK_FALLBACK: PackOption[] = [
     description:
       "Talking stages, first dates, Detty December romances and the soft life you can almost afford.",
     category: "Naija Banter",
-    itemCount: 30,
+    itemCount: 45,
     isBuiltin: true,
     roundType: "standard",
   },
   {
     id: BANTER_DEFAULT_PACK_IDS[3],
     title: "Grand Finale Showdowns",
-    description: "Twenty iconic all-in prompts for the double-points Grand Finale. No hiding, no mercy.",
+    description: "Thirty iconic all-in prompts for the double-points Grand Finale. No hiding, no mercy.",
     category: "Naija Banter",
-    itemCount: 20,
+    itemCount: 30,
     isBuiltin: true,
     roundType: "final",
   },
@@ -90,7 +90,7 @@ const BUILTIN_PACK_FALLBACK: PackOption[] = [
     description:
       "Universal fill-in-the-blank and POV prompts for any room on earth: awkward meetings, group chat chaos, dating apps, airports, roommates and family dinners.",
     category: "Global Banter",
-    itemCount: 30,
+    itemCount: 45,
     isBuiltin: true,
     roundType: "standard",
   },
@@ -98,9 +98,9 @@ const BUILTIN_PACK_FALLBACK: PackOption[] = [
     id: "builtin-banter-global-final",
     title: "Global Grand Finale",
     description:
-      "Fifteen punchy universal prompts for the double-points All-In finale. Last chance to steal the crown.",
+      "Twenty-five punchy universal prompts for the double-points All-In finale. Last chance to steal the crown.",
     category: "Global Banter",
-    itemCount: 15,
+    itemCount: 25,
     isBuiltin: true,
     roundType: "final",
   },

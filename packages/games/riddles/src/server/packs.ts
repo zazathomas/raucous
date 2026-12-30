@@ -361,6 +361,61 @@ const CLASSIC_ITEMS: RiddleItem[] = [
     category: "Classic",
     difficulty: "medium",
   },
+  {
+    id: "classic-bed",
+    riddle:
+      "I have a head and a foot and four legs, yet I never walk, never speak, and never complain when you flop on me. What am I?",
+    answer: "bed",
+    aliases: ["a bed", "beds", "bed frame"],
+    hint: "You pull the covers over yourself in me every night.",
+    explanation: "A bed has a head, a foot, and four legs, and holds you while you sleep.",
+    category: "Home",
+    difficulty: "easy",
+  },
+  {
+    id: "classic-waterfall",
+    riddle:
+      "I pour down a mountainside in white sheets, roaring louder than a crowd, yet I never climb back up. What am I?",
+    answer: "waterfall",
+    aliases: ["waterfalls", "a waterfall", "cascade", "water falls"],
+    hint: "A river that drops suddenly from a great height.",
+    explanation: "A waterfall is a river whose water drops over a cliff and keeps flowing downhill.",
+    category: "Nature",
+    difficulty: "medium",
+  },
+  {
+    id: "classic-volcano",
+    riddle:
+      "I am a sleeping giant of rock and ash that wakes to spit red fire and smoke into the sky. What am I?",
+    answer: "volcano",
+    aliases: ["volcanoes", "a volcano", "volcanic mountain"],
+    hint: "A mountain whose crater erupts with glowing hot rock.",
+    explanation: "A volcano erupts when molten rock and gas escape from beneath a mountain.",
+    category: "Nature",
+    difficulty: "medium",
+  },
+  {
+    id: "classic-thermometer",
+    riddle:
+      "I have a thin red line that climbs when a fever comes and slips down when the chill leaves, and a nurse shakes me before checking. What am I?",
+    answer: "thermometer",
+    aliases: ["thermometers", "a thermometer", "fever thermometer"],
+    hint: "A thin glass tube you place under the tongue or armpit to check temperature.",
+    explanation: "A thermometer measures body temperature with a liquid line that rises and falls.",
+    category: "Body",
+    difficulty: "medium",
+  },
+  {
+    id: "classic-globe",
+    riddle:
+      "I am a round ball carrying every continent and ocean on my skin, yet I never need a motor to spin. What am I?",
+    answer: "globe",
+    aliases: ["a globe", "globes", "world globe"],
+    hint: "A round model that sits on a classroom desk and shows every ocean.",
+    explanation: "A globe is a spherical model of planet Earth.",
+    category: "Classic",
+    difficulty: "medium",
+  },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -586,6 +641,138 @@ const NAIJA_FOLKTALE_ITEMS: RiddleItem[] = [
     hint: "The pink muscle inside your mouth that helps you taste and speak.",
     explanation: "The tongue is a muscle in the mouth that tastes and helps form words.",
     category: "Body",
+    difficulty: "easy",
+  },
+  {
+    id: "naija-yam",
+    riddle:
+      "I am crowned king in the village market, though I live buried in the soil — peel me, boil me, and pound me into a soft white swallow. What am I?",
+    answer: "yam",
+    aliases: ["yams", "pounded yam", "iyan", "white yam", "puna yam"],
+    hint: "The starchy tuber boiled and pounded into a soft white swallow.",
+    explanation: "Yam is Nigeria's prized staple tuber, pounded into iyan to eat with soup.",
+    category: "Alo & Folktale",
+    difficulty: "easy",
+  },
+  {
+    id: "naija-snail",
+    riddle:
+      "I carry my own house on my back and move so slowly you could finish a story before I reach the next leaf. What am I?",
+    answer: "snail",
+    aliases: ["snails", "a snail", "giant african snail", "big snail"],
+    hint: "A slow creature that slides on one foot and hides inside a spiral shell.",
+    explanation: "A snail carries its spiral shell on its back and glides along on a muscular foot.",
+    category: "Alo & Folktale",
+    difficulty: "easy",
+  },
+  {
+    id: "naija-chameleon",
+    riddle:
+      "I wear a coat that changes colour wherever I climb, and my long sticky tongue flicks out faster than your eye can follow. What am I?",
+    answer: "chameleon",
+    aliases: ["chameleons", "a chameleon", "lizard", "colour changing lizard"],
+    hint: "The small tree creature that blends into leaves and flicks out a long tongue.",
+    explanation: "A chameleon shifts its colour to blend in and catches insects with its tongue.",
+    category: "Alo & Folktale",
+    difficulty: "medium",
+  },
+  {
+    id: "naija-tortoise",
+    riddle:
+      "I walk with my roof on my back and hide my head whenever strangers come, yet in Alo tales I am the crafty one who outwits every animal. What am I?",
+    answer: "tortoise",
+    aliases: ["tortoises", "a tortoise", "ijapa", "alabahun", "land tortoise"],
+    hint: "The slow, wise shelled creature who tricks everyone in Nigerian stories.",
+    explanation: "In Yoruba folktales, Ijapa the tortoise is the clever trickster who wriggles out of trouble.",
+    category: "Alo & Folktale",
+    difficulty: "medium",
+  },
+  {
+    id: "naija-talking-drum",
+    riddle:
+      "A drummer squeezes my cords under his arm while beating my skin, and I answer in tones so human it sounds like I am speaking. What am I?",
+    answer: "talking drum",
+    aliases: ["gangan", "dundun", "talking drums", "yoruba drum"],
+    hint: "A Yoruba hourglass-shaped instrument whose pitch bends to mimic speech.",
+    explanation: "The talking drum's tension cords let a player imitate the tones of Yoruba speech.",
+    category: "Alo & Folktale",
+    difficulty: "medium",
+  },
+  {
+    id: "naija-calabash",
+    riddle:
+      "I hang from a vine in the farm, dry hard and hollow, and then elders pour palm wine into my round belly at ceremonies. What am I?",
+    answer: "calabash",
+    aliases: ["calabashes", "a calabash", "gourd", "calabash bowl"],
+    hint: "The dried hollow shell that grows on a vine and holds cool water.",
+    explanation: "A calabash is a dried gourd shell used for bowls, cups, and palm wine.",
+    category: "Alo & Folktale",
+    difficulty: "easy",
+  },
+  {
+    id: "naija-spider",
+    riddle:
+      "I weave a silky net high in the corner and wait for my dinner to fly in, and in Anansi tales I am the trickster who owns all stories. What am I?",
+    answer: "spider",
+    aliases: ["spiders", "a spider", "anansi"],
+    hint: "The eight-legged spinner that traps flies in its web.",
+    explanation: "Spiders spin silk webs to trap prey, and Anansi is West Africa's famous spider trickster.",
+    category: "Alo & Folktale",
+    difficulty: "easy",
+  },
+  {
+    id: "naija-cassava",
+    riddle:
+      "I am a long brown root pulled from the earth; my flesh is bitter until it is boiled or grated, and my squeezed grains become a famous flaky lunch. What am I?",
+    answer: "cassava",
+    aliases: ["cassava tuber", "manioc", "tapioca root", "akpu"],
+    hint: "The starchy root that gets grated, squeezed, and roasted into flakes.",
+    explanation: "Cassava is a starchy root that becomes garri, fufu, or akpu once processed.",
+    category: "Naija Kitchen",
+    difficulty: "medium",
+  },
+  {
+    id: "naija-puff-puff",
+    riddle:
+      "I am a golden ball of sweet fried dough, round and airy, sold in paper cones beside the roadside with a sprinkle of pepper. What am I?",
+    answer: "puff-puff",
+    aliases: ["puff puff", "puffpuff", "puff puffs", "fried dough ball"],
+    hint: "A deep-fried sweet dough snack sold in paper cones on Nigerian streets.",
+    explanation: "Puff-puff is a sweet, airy fried dough snack sold across Nigeria.",
+    category: "Naija Kitchen",
+    difficulty: "easy",
+  },
+  {
+    id: "naija-pineapple",
+    riddle:
+      "I wear a spiky crown on my head and a diamond-patterned coat, and inside my golden body is juice sweeter than honey. What am I?",
+    answer: "pineapple",
+    aliases: ["pineapples", "a pineapple", "ananas"],
+    hint: "A tropical fruit with rough spiky skin and a leafy crown.",
+    explanation: "A pineapple is a tropical fruit with spiky skin, a leafy crown, and sweet golden flesh.",
+    category: "Naija Kitchen",
+    difficulty: "easy",
+  },
+  {
+    id: "naija-charcoal",
+    riddle:
+      "I am born in fire and black as night; farmers roast maize and plantain over my slow glow in a local iron pot. What am I?",
+    answer: "charcoal",
+    aliases: ["charcoals", "wood charcoal", "burning charcoal", "charcoal lumps"],
+    hint: "The black burnt wood that glows slowly in a local stove.",
+    explanation: "Charcoal is burnt wood that burns slowly and gives steady cooking heat.",
+    category: "Naija Kitchen",
+    difficulty: "medium",
+  },
+  {
+    id: "naija-bamboo",
+    riddle:
+      "I am a tall hollow grass with joints like knuckles; farmers tie me into fences and flutes while my young shoots cook in soup. What am I?",
+    answer: "bamboo",
+    aliases: ["bamboos", "bamboo cane", "bamboo stalk", "bamboo pole"],
+    hint: "A tall woody grass with hollow stems divided into sections.",
+    explanation: "Bamboo is a fast-growing hollow grass used for fences, flutes, and scaffolding.",
+    category: "Alo & Folktale",
     difficulty: "easy",
   },
 ];
@@ -897,6 +1084,61 @@ const WORDPLAY_ITEMS: RiddleItem[] = [
     hint: "Look down at the pair of limbs you stand and walk on.",
     explanation: "Your bottom sits right at the top of your legs!",
     category: "Puns",
+    difficulty: "medium",
+  },
+  {
+    id: "wp-bookkeeper",
+    riddle:
+      "I am the person who keeps the accounts, and my name is famous for stringing THREE pairs of doubled letters in a row. What am I?",
+    answer: "bookkeeper",
+    aliases: ["book keeper", "bookkeepers", "a bookkeeper"],
+    hint: "The job title that holds the record for consecutive doubled letters.",
+    explanation: "Bookkeeper has three back-to-back double letters: oo, kk, ee.",
+    category: "Letter Play",
+    difficulty: "hard",
+  },
+  {
+    id: "wp-smiles",
+    riddle:
+      "I am a seven-letter word for a happy face, and I secretly measure a very long way between my first letter and my last. What am I?",
+    answer: "smiles",
+    aliases: ["smile", "the word smiles"],
+    hint: "A cheerful expression that hides a mile inside its spelling.",
+    explanation: "Smiles has a 'mile' between its first S and its last S.",
+    category: "Word Play",
+    difficulty: "medium",
+  },
+  {
+    id: "wp-orange",
+    riddle:
+      "I am a sweet juicy snack and the name of a sunset colour, yet centuries of poets have complained that nothing rhymes with me. What am I?",
+    answer: "orange",
+    aliases: ["an orange", "oranges", "orange fruit"],
+    hint: "A citrus fruit whose name doubles as a bright warm hue.",
+    explanation: "Orange is both a citrus fruit and a colour, and famously has almost no perfect rhyme.",
+    category: "Puns",
+    difficulty: "medium",
+  },
+  {
+    id: "wp-knight",
+    riddle:
+      "I am a six-letter armoured rider of the medieval age; drop my silent first letter and I still sound exactly the same. What am I?",
+    answer: "knight",
+    aliases: ["a knight", "knights", "knight in armour"],
+    hint: "A horse-riding warrior whose name begins with an unspoken letter.",
+    explanation: "Knight starts with a silent K; drop it and you get 'night', pronounced the same.",
+    category: "Letter Play",
+    difficulty: "medium",
+  },
+  {
+    id: "wp-letter-n",
+    riddle:
+      "I am the single letter that follows O, T, T, F, F, S, S, E in the famous counting sequence. What letter am I?",
+    answer: "letter n",
+    aliases: ["n", "the letter n", "letter en"],
+    hint: "The initial of the number that comes right after eight in the series.",
+    explanation: "The series runs One, Two, Three, Four, Five, Six, Seven, Eight, Nine — so the next letter is N.",
+    category: "Letter Play",
     difficulty: "medium",
   },
 ];
@@ -1245,6 +1487,50 @@ const LATERAL_ITEMS: RiddleItem[] = [
     category: "Lateral",
     difficulty: "medium",
   },
+  {
+    id: "lat-monopoly",
+    riddle:
+      "A driver pushes his little car along the street, stops at a hotel, and tells the owner he is ruined. What game are they playing?",
+    answer: "monopoly",
+    aliases: ["monopoly game", "the game monopoly", "monopoly board game"],
+    hint: "The property-trading board game where a hotel can bankrupt you.",
+    explanation: "In Monopoly, landing on a hotel can bankrupt a player who pushes his token car.",
+    category: "Lateral",
+    difficulty: "medium",
+  },
+  {
+    id: "lat-short-man",
+    riddle:
+      "A man lives on the tenth floor. Every morning he rides the lift all the way down, but every evening he stops at the seventh floor and walks the rest. When it rains, he rides straight to the tenth. Why?",
+    answer: "he is short",
+    aliases: ["he's short", "he is a dwarf", "short man", "he is too short", "dwarf"],
+    hint: "The buttons above the seventh floor sit out of his reach.",
+    explanation: "He can only reach the seventh-floor button; on rainy days he carries an umbrella to press the tenth.",
+    category: "Lateral",
+    difficulty: "hard",
+  },
+  {
+    id: "lat-two-fathers",
+    riddle:
+      "Two fathers and two sons buy one loaf each at a bakery, yet only three loaves leave the shop. How many people are there?",
+    answer: "three",
+    aliases: ["3", "three people", "three men", "grandfather father and son"],
+    hint: "A grandfather, his child, and grandchild make that number.",
+    explanation: "Grandfather, father, and son: the middle man is both a father and a son.",
+    category: "Lateral",
+    difficulty: "medium",
+  },
+  {
+    id: "lat-portrait",
+    riddle:
+      "Brothers and sisters I have none, yet the father of the man in this picture is my father's child. Who is in the frame?",
+    answer: "his son",
+    aliases: ["his own son", "the man's son", "my son", "the speaker's son"],
+    hint: "The only child of the speaker, one generation below him.",
+    explanation: "With no siblings, 'my father's child' is the speaker — so the portrait shows his own son.",
+    category: "Lateral",
+    difficulty: "hard",
+  },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -1575,6 +1861,50 @@ const EVERYDAY_ITEMS: RiddleItem[] = [
     category: "Kitchen",
     difficulty: "medium",
   },
+  {
+    id: "everyday-kettle",
+    riddle:
+      "I sit on the stove with a spout like a beak and sing a shrill whistle when my belly is boiling. What am I?",
+    answer: "kettle",
+    aliases: ["tea kettle", "kettles", "electric kettle"],
+    hint: "A metal pot that heats water and whistles when it boils.",
+    explanation: "A kettle heats water and releases steam through a whistling spout.",
+    category: "Kitchen",
+    difficulty: "easy",
+  },
+  {
+    id: "everyday-bucket",
+    riddle:
+      "I have a round mouth, a deep belly, and one curved handle; fill me at the tap to carry water for the floor. What am I?",
+    answer: "bucket",
+    aliases: ["pail", "buckets", "plastic bucket"],
+    hint: "A deep container with a handle for carrying water or sand.",
+    explanation: "A bucket is a deep handled container for carrying water or other loads.",
+    category: "Home",
+    difficulty: "easy",
+  },
+  {
+    id: "everyday-spoon",
+    riddle:
+      "I have a shallow round belly and a long handle; I stir your tea and lift soup to your lips without ever tasting it myself. What am I?",
+    answer: "spoon",
+    aliases: ["spoons", "a spoon", "tablespoon", "soup spoon"],
+    hint: "A rounded scoop on a handle that sits beside your fork and knife.",
+    explanation: "A spoon has a shallow bowl and a handle for eating and stirring.",
+    category: "Kitchen",
+    difficulty: "easy",
+  },
+  {
+    id: "everyday-iron",
+    riddle:
+      "I am hot and flat on the bottom, I breathe steam through my handle, and I smooth crooked clothes while standing upright. What am I?",
+    answer: "iron",
+    aliases: ["clothes iron", "pressing iron", "flat iron", "an iron"],
+    hint: "The hot appliance you glide over wrinkled laundry.",
+    explanation: "A clothes iron uses heat and steam to press wrinkles out of fabric.",
+    category: "Home",
+    difficulty: "easy",
+  },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -1780,6 +2110,138 @@ const NAIJA_BRAINBUSTERS_ITEMS: RiddleItem[] = [
     category: "Lagos Life",
     difficulty: "hard",
   },
+  {
+    id: "nbb-japa",
+    riddle:
+      "I am a three-syllable Yoruba word that has come to mean packing your bags, chasing a foreign visa, and leaving Naija for greener pastures. What am I?",
+    answer: "japa",
+    aliases: ["japa syndrome", "japaing", "japa wave"],
+    hint: "The slang word for relocating abroad in search of a better life.",
+    explanation: "Japa is Yoruba for 'to flee' and now describes the wave of Nigerians relocating abroad.",
+    category: "Naija Slang",
+    difficulty: "medium",
+  },
+  {
+    id: "nbb-harmattan",
+    riddle:
+      "I sweep down from the Sahara in dry dusty air, cracking lips and coating every car in fine brown dust until morning. What am I?",
+    answer: "harmattan",
+    aliases: ["harmattan wind", "harmattan season", "the harmattan"],
+    hint: "The dry dusty seasonal breeze that blows down from the north.",
+    explanation: "The harmattan is a dry dusty wind that sweeps across West Africa in the dry season.",
+    category: "Culture",
+    difficulty: "medium",
+  },
+  {
+    id: "nbb-pepper-soup",
+    riddle:
+      "I am a thin fiery broth of catfish or goat meat, swallowed steaming at night with a chilled bottle close by. What am I?",
+    answer: "pepper soup",
+    aliases: ["peppersoup", "goat pepper soup", "catfish pepper soup"],
+    hint: "A spicy light broth served hot beside cold drinks at evening spots.",
+    explanation: "Pepper soup is a spicy Nigerian broth served hot at night.",
+    category: "Owambe & Food",
+    difficulty: "medium",
+  },
+  {
+    id: "nbb-ogbono",
+    riddle:
+      "I am a slippery draw soup ground from the brown seeds of a wild mango, and hardened lumps of stock sit in my centre. What am I?",
+    answer: "ogbono",
+    aliases: ["ogbono soup", "draw soup", "ogbono seeds"],
+    hint: "A thick slippery soup made from ground wild mango kernels.",
+    explanation: "Ogbono soup is made from ground wild mango seeds and cooks into a thick draw.",
+    category: "Owambe & Food",
+    difficulty: "hard",
+  },
+  {
+    id: "nbb-amala",
+    riddle:
+      "I am a smooth dark brown mound made from dried yam flour, always served floating in a bowl of ewedu and gbegiri. What am I?",
+    answer: "amala",
+    aliases: ["amala abula", "amala swallow", "yam flour swallow"],
+    hint: "A dark soft mound pressed from dried flour and eaten with soup.",
+    explanation: "Amala is a smooth dark swallow made from dried yam flour.",
+    category: "Owambe & Food",
+    difficulty: "medium",
+  },
+  {
+    id: "nbb-molue",
+    riddle:
+      "I am the huge, long, yellow Lagos bus with open windows and conductors who hang from the door shouting street names. What am I?",
+    answer: "molue",
+    aliases: ["molue bus", "lagos molue", "big lagos bus"],
+    hint: "The giant commuter bus that carries dozens of Lagos passengers for a small fare.",
+    explanation: "A molue is a large Lagos commuter bus, famous for crowded aisles and zealous conductors.",
+    category: "Lagos Life",
+    difficulty: "hard",
+  },
+  {
+    id: "nbb-detty-december",
+    riddle:
+      "I am the two-word nickname for the festive December wave when Lagos fills up with returnees, concerts, and beach parties. What am I?",
+    answer: "detty december",
+    aliases: ["detty december season", "december in lagos"],
+    hint: "The buzzing festive season in Lagos when the diaspora flies home to party.",
+    explanation: "Detty December is the nickname for Lagos's busy, festive December season.",
+    category: "Culture",
+    difficulty: "hard",
+  },
+  {
+    id: "nbb-oyinbo",
+    riddle:
+      "I am the Yoruba word that became Naija slang for any pale-skinned foreigner, whether a tourist, a boss, or a visiting in-law. What am I?",
+    answer: "oyinbo",
+    aliases: ["oyibo", "oyinbo people"],
+    hint: "The street label for a light-skinned visitor from abroad.",
+    explanation: "Oyinbo is Yoruba slang for a light-skinned foreigner.",
+    category: "Naija Slang",
+    difficulty: "medium",
+  },
+  {
+    id: "nbb-agege-bread",
+    riddle:
+      "I am a soft, stretchy white loaf named after a Lagos suburb, sold hot at dawn and torn apart with butter. What am I?",
+    answer: "agege bread",
+    aliases: ["agege loaf", "lagos bread", "agege bread loaf"],
+    hint: "A famous soft white loaf named after a busy Lagos neighbourhood.",
+    explanation: "Agege bread is a soft, chewy loaf that originated in Agege, Lagos.",
+    category: "Owambe & Food",
+    difficulty: "medium",
+  },
+  {
+    id: "nbb-fela-kuti",
+    riddle:
+      "I am the legendary Nigerian saxophonist and bandleader who performed at the Shrine and called Africa 'Lady'. Who am I?",
+    answer: "fela kuti",
+    aliases: ["fela", "fela anikulapo kuti", "abami eda"],
+    hint: "The fearless Afrobeat pioneer whose band was Egypt 80.",
+    explanation: "Fela Kuti was the pioneer of Afrobeat and a legendary Nigerian musician.",
+    category: "Afro Pop Culture",
+    difficulty: "hard",
+  },
+  {
+    id: "nbb-nigerian-time",
+    riddle:
+      "I am the jokey local clock that turns a seven o'clock party into a midnight arrival and makes every 'five minutes' stretch into an hour. What am I?",
+    answer: "nigerian time",
+    aliases: ["naija time", "african time"],
+    hint: "The relaxed local schedule that never hurries for any event.",
+    explanation: "Nigerian time is a playful phrase for a famously relaxed attitude to schedules.",
+    category: "Naija Slang",
+    difficulty: "medium",
+  },
+  {
+    id: "nbb-aso-rock",
+    riddle:
+      "I am the giant granite outcrop in the capital whose name became a shorthand for the country's seat of power. What am I?",
+    answer: "aso rock",
+    aliases: ["asorock", "the rock in abuja", "aso rock abuja"],
+    hint: "The huge monolith in the capital that stands for the presidency.",
+    explanation: "Aso Rock is a massive rock in Abuja whose name is used to mean Nigeria's leadership.",
+    category: "Naija Pride",
+    difficulty: "medium",
+  },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -1792,7 +2254,7 @@ export const RIDDLES_BUILTIN_PACKS: ContentPackFull<RiddleItem>[] = [
       id: "riddles-classic-global",
       title: "Classic Brainteasers",
       description:
-        "22 timeless riddles about shadows, echoes, maps, and everyday mysteries — perfect for any crowd.",
+        "35 timeless riddles about shadows, echoes, maps, and everyday mysteries — perfect for any crowd.",
       category: "Global",
     },
     CLASSIC_ITEMS,
@@ -1802,7 +2264,7 @@ export const RIDDLES_BUILTIN_PACKS: ContentPackFull<RiddleItem>[] = [
       id: "riddles-naija-folktale",
       title: "Naija Alo & Street Wit",
       description:
-        "20 authentic Nigerian Alo, folktale classics, and Lagos street wit — from egg and thunder to danfo and suya.",
+        "32 authentic Nigerian Alo, folktale classics, and Lagos street wit — from yam and thunder to danfo and suya.",
       category: "Nigeria",
     },
     NAIJA_FOLKTALE_ITEMS,
@@ -1812,7 +2274,7 @@ export const RIDDLES_BUILTIN_PACKS: ContentPackFull<RiddleItem>[] = [
       id: "riddles-wordplay-puns",
       title: "Wordplay & Puns",
       description:
-        "20 sly letter and word riddles where the English language itself is the punchline.",
+        "34 sly letter and word riddles where the English language itself is the punchline.",
       category: "Global",
     },
     WORDPLAY_ITEMS,
@@ -1822,7 +2284,7 @@ export const RIDDLES_BUILTIN_PACKS: ContentPackFull<RiddleItem>[] = [
       id: "riddles-lateral-trick",
       title: "Jester's Trick & Lateral",
       description:
-        "20 mischievous misdirection and lateral-thinking riddles that reward reading twice.",
+        "34 mischievous misdirection and lateral-thinking riddles that reward reading twice.",
       category: "Global",
     },
     LATERAL_ITEMS,
@@ -1832,7 +2294,7 @@ export const RIDDLES_BUILTIN_PACKS: ContentPackFull<RiddleItem>[] = [
       id: "riddles-everyday-objects",
       title: "Everyday Objects",
       description:
-        "20 snappy, fast-fire object riddles built for Free-for-All speed rounds.",
+        "34 snappy, fast-fire object riddles built for Free-for-All speed rounds.",
       category: "Global",
     },
     EVERYDAY_ITEMS,
@@ -1842,7 +2304,7 @@ export const RIDDLES_BUILTIN_PACKS: ContentPackFull<RiddleItem>[] = [
       id: "riddles-naija-brainbusters",
       title: "Naija Brainbusters",
       description:
-        "18 clever medium-to-hard Naija culture and Afro-modern brainteasers for true riddle champions.",
+        "30 clever medium-to-hard Naija culture and Afro-modern brainteasers for true riddle champions.",
       category: "Nigeria",
     },
     NAIJA_BRAINBUSTERS_ITEMS,

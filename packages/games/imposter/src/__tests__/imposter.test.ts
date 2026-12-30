@@ -364,7 +364,7 @@ describe("Imposter manifest & schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Curated built-in imposter decks", () => {
-  it("ships four curated decks with 40 words each (160 total)", () => {
+  it("ships four curated decks with 55 words each (220 total)", () => {
     expect(IMPOSTER_BUILTIN_PACKS).toHaveLength(4);
     expect(IMPOSTER_BUILTIN_PACKS.map((p) => p.id)).toEqual([...IMPOSTER_BUILTIN_PACK_IDS]);
     expect(IMPOSTER_BUILTIN_PACKS.map((p) => p.title)).toEqual([
@@ -384,11 +384,11 @@ describe("Curated built-in imposter decks", () => {
     for (const pack of IMPOSTER_BUILTIN_PACKS) {
       expect(pack.gameId).toBe("imposter");
       expect(pack.isBuiltin).toBe(true);
-      expect(pack.items).toHaveLength(40);
-      expect(pack.itemCount).toBe(40);
+      expect(pack.items).toHaveLength(55);
+      expect(pack.itemCount).toBe(55);
       total += pack.items.length;
     }
-    expect(total).toBe(160);
+    expect(total).toBe(220);
   });
 
   it("has unique ids and unique words across all four decks with varied difficulty", () => {
@@ -415,8 +415,8 @@ describe("Curated built-in imposter decks", () => {
       }
     }
 
-    expect(seenIds.size).toBe(160);
-    expect(seenWords.size).toBe(160);
+    expect(seenIds.size).toBe(220);
+    expect(seenWords.size).toBe(220);
   });
 
   it("never leaks a secret word inside its own category hint", () => {
@@ -434,6 +434,43 @@ describe("Curated built-in imposter decks", () => {
         expect(overlap, `${item.id}: "${item.word}" overlaps category "${item.category}"`).toEqual([]);
       }
     }
+  });
+
+  it("enforces zero duplicate normalized words and crisp schema across all built-in decks", () => {
+    const normalize = (value: string) =>
+      value
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+
+    const seenIds = new Set<string>();
+    const seenWords = new Set<string>();
+    let total = 0;
+
+    for (const pack of IMPOSTER_BUILTIN_PACKS) {
+      expect(pack.itemCount).toBe(pack.items.length);
+      for (const item of pack.items) {
+        expect(ImposterWordSchema.safeParse(item).success, `${item.id}: invalid schema`).toBe(true);
+        expect(seenIds.has(item.id), `${item.id}: duplicate id`).toBe(false);
+        seenIds.add(item.id);
+
+        const key = normalize(item.word);
+        expect(key.length, `${item.id}: empty word`).toBeGreaterThan(0);
+        expect(seenWords.has(key), `${item.id}: duplicate word "${item.word}"`).toBe(false);
+        seenWords.add(key);
+
+        expect(item.word.length, `${item.id}: "${item.word}" is too long`).toBeLessThanOrEqual(40);
+        expect(item.hint?.trim().length ?? 0, `${item.id}: missing hint`).toBeGreaterThan(0);
+        expect(item.category.trim().length, `${item.id}: missing category`).toBeGreaterThan(0);
+        total += 1;
+      }
+    }
+
+    expect(total).toBe(220);
+    expect(seenIds.size).toBe(220);
+    expect(seenWords.size).toBe(220);
   });
 });
 
@@ -486,7 +523,7 @@ describe("Initial deal & deck loading", () => {
       packIds: ["builtin-imposter-nigeria", "builtin-imposter-everyday"],
     });
     expect(state.packTitles).toEqual(["Naija Table", "Everyday & Pop Culture"]);
-    expect(state.deck).toHaveLength(79);
+    expect(state.deck).toHaveLength(109);
     expect(state.currentWord).not.toBeNull();
 
     const hardOnly = start([ADA, BEN, CY], {
@@ -531,7 +568,7 @@ describe("Initial deal & deck loading", () => {
 
     const noPacks = start([ADA, BEN, CY], { packIds: ["does-not-exist"] }, { packs: [] });
     expect(noPacks.state.packTitles).toEqual([IMPOSTER_BUILTIN_PACKS[0]?.title]);
-    expect(noPacks.state.deck).toHaveLength(39);
+    expect(noPacks.state.deck).toHaveLength(54);
     expect(noPacks.state.currentWord).not.toBeNull();
   });
 

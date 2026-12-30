@@ -6,6 +6,7 @@ import type {
   TransitionResult,
 } from "@raucous/game-sdk";
 import type { ContentPackFull, ContentPackMeta, TriviaQuestion } from "@raucous/shared";
+import { TriviaQuestionSchema } from "@raucous/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -437,7 +438,7 @@ describe("TRIVIA_BUILTIN_PACKS", () => {
       "Music & Sports",
     ]);
     expect(TRIVIA_BUILTIN_PACKS.map((pack) => pack.itemCount)).toEqual([
-      20, 20, 20, 20, 20, 15, 15, 15, 15,
+      35, 33, 35, 35, 33, 30, 30, 30, 30,
     ]);
 
     const allIds = new Set<string>();
@@ -476,24 +477,27 @@ describe("TRIVIA_BUILTIN_PACKS", () => {
         }
       }
     }
-    expect(total).toBe(160);
-    expect(allIds.size).toBe(160);
+    expect(total).toBe(291);
+    expect(allIds.size).toBe(291);
   });
 
-  it("expands Movies & TV to 20 and adds rich Nigerian and Occupations packs", () => {
+  it("grows the Nigerian, Movies and Occupations packs into deep decks", () => {
     const byId = new Map(TRIVIA_BUILTIN_PACKS.map((pack) => [pack.id, pack]));
     const nigeria = byId.get("builtin-trivia-nigeria");
     const movies = byId.get("builtin-trivia-movies");
     const occupations = byId.get("builtin-trivia-occupations");
-    expect(nigeria?.items).toHaveLength(20);
-    expect(movies?.items).toHaveLength(20);
-    expect(occupations?.items).toHaveLength(20);
+    expect(nigeria?.items).toHaveLength(35);
+    expect(movies?.items).toHaveLength(35);
+    expect(occupations?.items).toHaveLength(33);
     expect(nigeria?.items.every((item) => item.id.startsWith("nigeria-"))).toBe(true);
     expect(occupations?.items.every((item) => item.id.startsWith("occupations-"))).toBe(true);
     expect(movies?.items.some((item) => item.category === "Nollywood")).toBe(true);
+    expect(movies?.items.some((item) => item.category === "Anime")).toBe(true);
+    expect(movies?.items.some((item) => item.category === "UK TV")).toBe(true);
+    expect(movies?.items.some((item) => item.category === "Oscars")).toBe(true);
   });
 
-  it("builds three Nigerian Trivia packs totalling 60 unique, duplicate-free questions", () => {
+  it("builds three Nigerian Trivia packs totalling 103 unique, duplicate-free questions", () => {
     const nigerianPacks = TRIVIA_BUILTIN_PACKS.filter(
       (pack) => pack.category === "Nigerian Trivia",
     );
@@ -507,11 +511,11 @@ describe("TRIVIA_BUILTIN_PACKS", () => {
       "Naira, Leaders & Heritage",
       "Naija Pop, Afrobeats & Culture",
     ]);
-    expect(nigerianPacks.every((pack) => pack.items.length === 20)).toBe(true);
+    expect(nigerianPacks.map((pack) => pack.items.length)).toEqual([35, 33, 35]);
 
     const allItems = nigerianPacks.flatMap((pack) => pack.items);
-    expect(allItems).toHaveLength(60);
-    expect(new Set(allItems.map((item) => item.id)).size).toBe(60);
+    expect(allItems).toHaveLength(103);
+    expect(new Set(allItems.map((item) => item.id)).size).toBe(103);
 
     const normalize = (prompt: string) =>
       prompt
@@ -519,19 +523,19 @@ describe("TRIVIA_BUILTIN_PACKS", () => {
         .replace(/[^a-z0-9\s]/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-    expect(new Set(allItems.map((item) => normalize(item.prompt))).size).toBe(60);
+    expect(new Set(allItems.map((item) => normalize(item.prompt))).size).toBe(103);
 
     // Every Nigerian pack keeps a healthy mix of question types.
     for (const pack of nigerianPacks) {
       const types = pack.items.map((item) => item.type);
-      expect(types.filter((type) => type === "multiple_choice").length).toBeGreaterThanOrEqual(11);
-      expect(types.filter((type) => type === "true_false").length).toBeGreaterThanOrEqual(3);
-      expect(types.filter((type) => type === "open_text").length).toBeGreaterThanOrEqual(3);
+      expect(types.filter((type) => type === "multiple_choice").length).toBeGreaterThanOrEqual(18);
+      expect(types.filter((type) => type === "true_false").length).toBeGreaterThanOrEqual(6);
+      expect(types.filter((type) => type === "open_text").length).toBeGreaterThanOrEqual(6);
     }
     const allTypes = allItems.map((item) => item.type);
-    expect(allTypes.filter((type) => type === "multiple_choice").length).toBeGreaterThanOrEqual(36);
-    expect(allTypes.filter((type) => type === "true_false").length).toBeGreaterThanOrEqual(10);
-    expect(allTypes.filter((type) => type === "open_text").length).toBeGreaterThanOrEqual(10);
+    expect(allTypes.filter((type) => type === "multiple_choice").length).toBeGreaterThanOrEqual(55);
+    expect(allTypes.filter((type) => type === "true_false").length).toBeGreaterThanOrEqual(18);
+    expect(allTypes.filter((type) => type === "open_text").length).toBeGreaterThanOrEqual(18);
 
     const nairaPack = nigerianPacks.find((pack) => pack.id === "builtin-trivia-naira-history");
     expect(nairaPack?.items.every((item) => item.id.startsWith("naira-"))).toBe(true);
@@ -544,6 +548,159 @@ describe("TRIVIA_BUILTIN_PACKS", () => {
     expect(popPack?.items.some((item) => item.category === "Nollywood")).toBe(true);
     expect(popPack?.items.some((item) => item.category === "Naija Slang")).toBe(true);
     expect(popPack?.items.some((item) => item.category === "Nigerian Cuisine")).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Cross-pack uniqueness & schema integrity                                   */
+/* -------------------------------------------------------------------------- */
+
+const EXPECTED_BUILTIN_PACK_SIZES: ReadonlyArray<[string, number]> = [
+  ["builtin-trivia-nigeria", 35],
+  ["builtin-trivia-naira-history", 33],
+  ["builtin-trivia-naija-pop", 35],
+  ["builtin-trivia-movies", 35],
+  ["builtin-trivia-occupations", 33],
+  ["builtin-trivia-general", 30],
+  ["builtin-trivia-science", 30],
+  ["builtin-trivia-world", 30],
+  ["builtin-trivia-music-sports", 30],
+];
+
+function normalizePrompt(prompt: string): string {
+  return prompt
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+describe("built-in pack integrity", () => {
+  it("matches the expected question count for every built-in pack", () => {
+    expect(TRIVIA_BUILTIN_PACKS.map((pack) => [pack.id, pack.items.length])).toEqual(
+      EXPECTED_BUILTIN_PACK_SIZES,
+    );
+    for (const pack of TRIVIA_BUILTIN_PACKS) {
+      expect(pack.itemCount).toBe(pack.items.length);
+      expect(pack.items.length).toBeGreaterThanOrEqual(30);
+    }
+    expect(TRIVIA_BUILTIN_PACKS.reduce((sum, pack) => sum + pack.items.length, 0)).toBe(291);
+  });
+
+  it("has unique question IDs across all nine packs", () => {
+    const seen = new Map<string, string>();
+    const duplicates: string[] = [];
+    for (const pack of TRIVIA_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        const owner = seen.get(item.id);
+        if (owner) {
+          duplicates.push(`${item.id} in ${owner} and ${pack.id}`);
+        }
+        seen.set(item.id, pack.id);
+      }
+    }
+    expect(duplicates).toEqual([]);
+    expect(seen.size).toBe(291);
+  });
+
+  it("has unique normalized prompts across all nine packs", () => {
+    const seen = new Map<string, string>();
+    const duplicates: string[] = [];
+    for (const pack of TRIVIA_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        const key = normalizePrompt(item.prompt);
+        expect(key.length).toBeGreaterThan(0);
+        const owner = seen.get(key);
+        if (owner) {
+          duplicates.push(`${item.id} duplicates ${owner}: “${item.prompt}”`);
+        }
+        seen.set(key, item.id);
+      }
+    }
+    expect(duplicates).toEqual([]);
+    expect(seen.size).toBe(291);
+  });
+
+  it("gives every built-in question valid schema shape, options, answers and explanations", () => {
+    for (const pack of TRIVIA_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        const parsed = TriviaQuestionSchema.safeParse(item);
+        expect(parsed.success, `${item.id} fails TriviaQuestionSchema`).toBe(true);
+        expect(item.prompt.trim().length).toBeGreaterThan(0);
+        expect(item.explanation?.trim().length ?? 0).toBeGreaterThan(0);
+        expect(item.category?.trim().length ?? 0).toBeGreaterThan(0);
+        expect(["easy", "medium", "hard"]).toContain(item.difficulty);
+        if (item.pointsMultiplier !== undefined) {
+          expect(item.pointsMultiplier).toBeGreaterThan(0);
+        }
+
+        if (item.type === "multiple_choice") {
+          const options = item.options ?? [];
+          expect(options.length, `${item.id} must offer four options`).toBe(4);
+          for (const option of options) {
+            expect(option.trim().length).toBeGreaterThan(0);
+          }
+          const lowered = options.map((option) => option.trim().toLowerCase());
+          expect(new Set(lowered).size, `${item.id} has duplicate options`).toBe(options.length);
+          expect(Number.isInteger(item.correctIndex)).toBe(true);
+          expect(item.correctIndex).toBeGreaterThanOrEqual(0);
+          expect(item.correctIndex).toBeLessThan(options.length);
+          expect(item.correctBool).toBeUndefined();
+          expect(item.acceptedAnswers).toBeUndefined();
+        } else if (item.type === "true_false") {
+          expect(typeof item.correctBool).toBe("boolean");
+          expect(item.options).toBeUndefined();
+          expect(item.correctIndex).toBeUndefined();
+          expect(item.acceptedAnswers).toBeUndefined();
+        } else {
+          const accepted = item.acceptedAnswers ?? [];
+          expect(accepted.length, `${item.id} needs accepted answers`).toBeGreaterThan(0);
+          for (const answer of accepted) {
+            expect(answer.trim().length).toBeGreaterThan(0);
+          }
+          expect(item.options).toBeUndefined();
+          expect(item.correctIndex).toBeUndefined();
+          expect(item.correctBool).toBeUndefined();
+        }
+      }
+    }
+  });
+
+  it("keeps every pack diverse in question type and difficulty", () => {
+    for (const pack of TRIVIA_BUILTIN_PACKS) {
+      const types = pack.items.map((item) => item.type);
+      const difficulties = pack.items.map((item) => item.difficulty);
+      expect(types.filter((type) => type === "multiple_choice").length).toBeGreaterThanOrEqual(16);
+      expect(types.filter((type) => type === "true_false").length).toBeGreaterThanOrEqual(5);
+      expect(types.filter((type) => type === "open_text").length).toBeGreaterThanOrEqual(5);
+      for (const difficulty of ["easy", "medium", "hard"] as const) {
+        expect(
+          difficulties.filter((value) => value === difficulty).length,
+          `${pack.id} is missing ${difficulty} questions`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("prefixes every question ID with its pack's slug", () => {
+    const expectedPrefixes: Record<string, string> = {
+      "builtin-trivia-nigeria": "nigeria-",
+      "builtin-trivia-naira-history": "naira-",
+      "builtin-trivia-naija-pop": "naijapop-",
+      "builtin-trivia-movies": "movies-",
+      "builtin-trivia-occupations": "occupations-",
+      "builtin-trivia-general": "general-",
+      "builtin-trivia-science": "science-",
+      "builtin-trivia-world": "world-",
+      "builtin-trivia-music-sports": "sports-",
+    };
+    for (const pack of TRIVIA_BUILTIN_PACKS) {
+      const prefix = expectedPrefixes[pack.id];
+      expect(prefix, `no prefix mapping for ${pack.id}`).toBeDefined();
+      for (const item of pack.items) {
+        expect(item.id.startsWith(prefix ?? ""), `${item.id} breaks pack prefix`).toBe(true);
+      }
+    }
   });
 });
 

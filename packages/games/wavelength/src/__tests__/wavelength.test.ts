@@ -284,7 +284,7 @@ describe("manifest, config & built-in packs", () => {
     expect(WavelengthActionSchema.safeParse({ type: "force_reveal" }).success).toBe(true);
   });
 
-  it("ships 5 vibrant built-in packs with ~92 unique spectra", () => {
+  it("ships 5 enriched built-in packs with 164 unique spectra", () => {
     expect(WAVELENGTH_BUILTIN_PACKS).toHaveLength(5);
     expect(WAVELENGTH_BUILTIN_PACK_IDS).toHaveLength(5);
 
@@ -295,8 +295,8 @@ describe("manifest, config & built-in packs", () => {
     for (const pack of WAVELENGTH_BUILTIN_PACKS) {
       expect(pack.gameId).toBe("wavelength");
       expect(pack.isBuiltin).toBe(true);
-      expect(pack.items.length).toBeGreaterThanOrEqual(18);
-      expect(pack.items.length).toBeLessThanOrEqual(20);
+      expect(pack.items.length).toBeGreaterThanOrEqual(32);
+      expect(pack.items.length).toBeLessThanOrEqual(34);
       expect(pack.itemCount).toBe(pack.items.length);
       categories[pack.category] = (categories[pack.category] ?? 0) + 1;
       total += pack.items.length;
@@ -310,7 +310,7 @@ describe("manifest, config & built-in packs", () => {
       }
     }
 
-    expect(total).toBe(92);
+    expect(total).toBe(164);
     expect(categories["Naija Edition"]).toBe(2);
     expect(categories["Global"]).toBe(2);
     expect(categories["After Dark"]).toBe(1);
@@ -327,6 +327,28 @@ describe("manifest, config & built-in packs", () => {
     expect(hasPair("wavelength-food-pop", "Midnight Snack", "5-Star Feast")).toBe(true);
     expect(hasPair("wavelength-after-dark", "Acceptable at 9am", "Only at 2am")).toBe(true);
     expect(getBuiltinWavelengthPack("nope")).toBeNull();
+  });
+
+  it("keeps every spectrum pole unique across all packs and legible on TV and phone", () => {
+    const seenPairKeys = new Map<string, string>();
+    const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+
+    for (const pack of WAVELENGTH_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        const left = item.leftLabel.trim();
+        const right = item.rightLabel.trim();
+        expect(left.length).toBeGreaterThan(0);
+        expect(right.length).toBeGreaterThan(0);
+        expect(left.length).toBeLessThanOrEqual(26);
+        expect(right.length).toBeLessThanOrEqual(26);
+
+        // Order-insensitive key catches both duplicate and reversed-duplicate pairs.
+        const key = [normalize(left), normalize(right)].sort().join(" || ");
+        const existing = seenPairKeys.get(key);
+        expect(existing, `duplicate spectrum pair: ${item.id} (${left} / ${right})`).toBeUndefined();
+        seenPairKeys.set(key, item.id);
+      }
+    }
   });
 
   it("scores exact tier thresholds and labels", () => {

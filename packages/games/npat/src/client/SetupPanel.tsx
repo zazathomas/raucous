@@ -63,6 +63,22 @@ const BUILTIN_PACK_FALLBACK: ReadonlyArray<{
     category: "Naija Edition",
     itemCount: 6,
   },
+  {
+    id: NPAT_BUILTIN_PACK_IDS[3],
+    title: "Pop Culture & Vibes — 5 Columns",
+    description:
+      "Five fast columns of celebrities, screen favourites, chart hits, snacks and the apps in your pocket.",
+    category: "Global",
+    itemCount: 5,
+  },
+  {
+    id: NPAT_BUILTIN_PACK_IDS[4],
+    title: "Afro-Diaspora Mix — 5 Columns",
+    description:
+      "From Peckham to Houston: African names, diaspora hubs, Afrobeats, snacks and everyday slang.",
+    category: "Naija Edition",
+    itemCount: 5,
+  },
 ];
 
 interface PackOption {

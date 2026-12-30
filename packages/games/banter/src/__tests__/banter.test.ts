@@ -438,7 +438,7 @@ describe("Banter Battle manifest & schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Banter built-in prompt packs", () => {
-  it("ships six curated packs with 155 validated prompts", () => {
+  it("ships six curated packs with 235 validated prompts", () => {
     expect(BANTER_BUILTIN_PACKS).toHaveLength(6);
     const expected = [
       {
@@ -446,42 +446,42 @@ describe("Banter built-in prompt packs", () => {
         title: "Lagos & Everyday Madness",
         category: "Naija Banter",
         roundType: "standard",
-        count: 30,
+        count: 45,
       },
       {
         id: "builtin-banter-home",
         title: "Nigerian Parents & Aunties",
         category: "Naija Banter",
         roundType: "standard",
-        count: 30,
+        count: 45,
       },
       {
         id: "builtin-banter-dating",
         title: "Love, Talking Stages & Soft Life",
         category: "Naija Banter",
         roundType: "standard",
-        count: 30,
+        count: 45,
       },
       {
         id: "builtin-banter-final",
         title: "Grand Finale Showdowns",
         category: "Naija Banter",
         roundType: "final",
-        count: 20,
+        count: 30,
       },
       {
         id: "builtin-banter-global",
         title: "Global Party Captions",
         category: "Global Banter",
         roundType: "standard",
-        count: 30,
+        count: 45,
       },
       {
         id: "builtin-banter-global-final",
         title: "Global Grand Finale",
         category: "Global Banter",
         roundType: "final",
-        count: 15,
+        count: 25,
       },
     ] as const;
 
@@ -515,10 +515,49 @@ describe("Banter built-in prompt packs", () => {
       }
     });
 
-    expect(total).toBe(155);
+    expect(total).toBe(235);
     const categories = new Set(BANTER_BUILTIN_PACKS.map((pack) => pack.category));
     expect(categories.has("Naija Banter")).toBe(true);
     expect(categories.has("Global Banter")).toBe(true);
+  });
+
+  it("keeps every prompt across all built-in packs unique after normalisation", () => {
+    const seenPromptKeys = new Map<string, string>();
+    const seenItemIds = new Set<string>();
+
+    for (const pack of BANTER_BUILTIN_PACKS) {
+      expect(pack.itemCount).toBe(pack.items.length);
+      expect(pack.items.length).toBeGreaterThanOrEqual(25);
+      const expectedRoundType = pack.id.includes("final") ? "final" : "standard";
+      expect(pack.items.every((item) => item.roundType === expectedRoundType)).toBe(true);
+
+      pack.items.forEach((raw, index) => {
+        const parsed = BanterPromptSchema.safeParse(raw);
+        expect(parsed.success).toBe(true);
+        if (!parsed.success) return;
+        const item = parsed.data;
+
+        expect(item.id).toBe(`${pack.id}-${String(index + 1).padStart(2, "0")}`);
+        expect(seenItemIds.has(item.id)).toBe(false);
+        seenItemIds.add(item.id);
+
+        expect(item.category.trim().length).toBeGreaterThan(0);
+        expect(item.prompt.trim().length).toBeGreaterThan(10);
+
+        const key = item.prompt
+          .toLowerCase()
+          .replace(/[\u2018\u2019]/g, "'")
+          .replace(/[^a-z0-9]+/g, " ")
+          .trim();
+        expect(key.length).toBeGreaterThan(0);
+        const existingOwner = seenPromptKeys.get(key);
+        expect(existingOwner, `Duplicate prompt in ${pack.id}: "${item.prompt}"`).toBeUndefined();
+        seenPromptKeys.set(key, `${pack.id}/${item.id}`);
+      });
+    }
+
+    expect(seenItemIds.size).toBe(235);
+    expect(seenPromptKeys.size).toBe(235);
   });
 
   it("includes the signature prompts called out in the spec", () => {
@@ -603,8 +642,8 @@ describe("Banter built-in prompt packs", () => {
       "builtin-banter-global",
       "builtin-banter-global-final",
     ]);
-    expect(naija.reduce((sum, pack) => sum + pack.items.length, 0)).toBe(110);
-    expect(global.reduce((sum, pack) => sum + pack.items.length, 0)).toBe(45);
+    expect(naija.reduce((sum, pack) => sum + pack.items.length, 0)).toBe(165);
+    expect(global.reduce((sum, pack) => sum + pack.items.length, 0)).toBe(70);
   });
 });
 

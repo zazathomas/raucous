@@ -48,7 +48,7 @@ function buildPack(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 1. Lagos & Everyday Madness (30)                                           */
+/* 1. Lagos & Everyday Madness (45)                                           */
 /* -------------------------------------------------------------------------- */
 
 const LAGOS_PACK = buildPack(
@@ -113,11 +113,46 @@ const LAGOS_PACK = buildPack(
         "The mechanic sucked his teeth and said 'Oga, it's not the engine' — it was actually ______.",
       ],
     },
+    {
+      category: "Adulting, Office & New Flats",
+      prompts: [
+        "You finally moved into your own flat and the first thing to break was ______.",
+        "Your first day at a Lagos office and the 'company bus' turned out to be ______.",
+        "The office generator died during the CEO's speech, so the IT guy stood up and announced ______.",
+      ],
+    },
+    {
+      category: "Parties & Owambe",
+      prompts: [
+        "A Lagos 'small get-together' invitation quickly turned into ______.",
+        "The DJ at the owambe ran out of Afrobeats and pulled out ______.",
+      ],
+    },
+    {
+      category: "Transport & Gadgets",
+      prompts: [
+        "You tapped 'confirm' on the ride app and the driver immediately called to ask ______.",
+        "The man selling 'one thousand, one thousand' opened his box and it was actually ______.",
+        "The Computer Village guy said 'Oga, it's original' — that was the exact moment you noticed ______.",
+      ],
+    },
+    {
+      category: "Compound, Church & Cousins",
+      prompts: [
+        "Every Nigerian home has one plastic chair that is reserved strictly for ______.",
+        "Saturday morning in the compound means the neighbour's speaker is already playing ______.",
+        "You tried explaining Lagos traffic to a foreign colleague and ended up describing ______.",
+        "Church 'short service' ended right after ______.",
+        "Your cousin came to Lagos for 'two weeks' and is still here because ______.",
+        "NEPA took the light during the second half and the whole viewing centre did ______.",
+        "The passport office opened a 'fast track' lane, and the fastest thing about it was ______.",
+      ],
+    },
   ],
 );
 
 /* -------------------------------------------------------------------------- */
-/* 2. Nigerian Parents & Aunties (30)                                         */
+/* 2. Nigerian Parents & Aunties (45)                                         */
 /* -------------------------------------------------------------------------- */
 
 const HOME_PACK = buildPack(
@@ -182,11 +217,46 @@ const HOME_PACK = buildPack(
         "The class clown opened his mouth during assembly, and the entire block did ______.",
       ],
     },
+    {
+      category: "Mummy & Daddy Logic",
+      prompts: [
+        "The exact moment Mummy switches to native language in public is when you know ______.",
+        "Mummy's 'small errand' to the shop came back with a receipt long enough to ______.",
+        "Dad's advice before any trip is always one sentence: ______.",
+        "The first thing Dad checks when you buy a new phone is ______.",
+        "Nigerian parents never say 'I love you' — instead they show up with ______.",
+      ],
+    },
+    {
+      category: "Aunties, Uncles & Cousins",
+      prompts: [
+        "The Aunty from the village arrived unannounced and brought with her ______.",
+        "Uncle's 'I know someone who can help you' contact turned out to be ______.",
+        "The cousin who is 'doing well abroad' came home and was actually doing ______.",
+      ],
+    },
+    {
+      category: "Family WhatsApp & Visits",
+      prompts: [
+        "The family WhatsApp group's morning broadcast is always a picture of ______.",
+        "When you leave the family group chat, the first message you get is always ______.",
+        "Sunday afternoon visitors arrived exactly when Mummy's soup was ______.",
+        "The Christmas rice pot had to be guarded at all times because of ______.",
+      ],
+    },
+    {
+      category: "Boarding School & Report Cards",
+      prompts: [
+        "Boarding school lights-out was at 9pm, which is when the real business of ______ began.",
+        "The hostel 'senior' demanded your provisions and left you with ______.",
+        "The teacher's report card comment 'He is intelligent but ______' followed you for years.",
+      ],
+    },
   ],
 );
 
 /* -------------------------------------------------------------------------- */
-/* 3. Love, Talking Stages & Soft Life (30)                                   */
+/* 3. Love, Talking Stages & Soft Life (45)                                   */
 /* -------------------------------------------------------------------------- */
 
 const DATING_PACK = buildPack(
@@ -246,17 +316,52 @@ const DATING_PACK = buildPack(
         "The afterparty didn't settle until the DJ shouted, 'If you're not tired, buy me ______!'",
       ],
     },
+    {
+      category: "Modern Love & Dates",
+      prompts: [
+        "Your partner posted a photo of the two of you and your first instinct was to check ______.",
+        "The moment your date starts checking their phone under the table, you know they are doing ______.",
+        "The soft life is real the day your partner says 'don't worry about it' about ______.",
+        "Valentine's Day in Lagos is really just Surulere traffic and ______.",
+      ],
+    },
+    {
+      category: "Long Distance & Weddings",
+      prompts: [
+        "Lagos-to-London long distance survived the time zones and finally died over ______.",
+        "Their wedding invite said '______ plus one' and you immediately started checking your contacts.",
+        "The couple wearing matching outfits at an owambe is announcing to the world that ______.",
+        "The first trip together always reveals which of you cannot ______.",
+      ],
+    },
+    {
+      category: "Meeting the Parents & Breakups",
+      prompts: [
+        "Your partner's mum called you 'my in-law' for the first time and you nearly ______.",
+        "Meeting their parents went perfectly until somebody brought up ______.",
+        "The relationship ended the moment they replied to 'I miss you' with ______.",
+        "Your ex walked into the party and the DJ immediately played ______.",
+      ],
+    },
+    {
+      category: "Talking Stages & Couple Culture",
+      prompts: [
+        "Asking someone to be your official girlfriend in Lagos costs at least ______.",
+        "The couple's WhatsApp group chat name three months into dating is always ______.",
+        "If a Lagos aunty described your love language, she would call it '______'.",
+      ],
+    },
   ],
 );
 
 /* -------------------------------------------------------------------------- */
-/* 4. Grand Finale Showdowns (20) — double-points All-In finale               */
+/* 4. Grand Finale Showdowns (30) — double-points All-In finale               */
 /* -------------------------------------------------------------------------- */
 
 const FINAL_PACK = buildPack(
   "builtin-banter-final",
   "Grand Finale Showdowns",
-  "Twenty iconic all-in prompts for the double-points Grand Finale. No hiding, no mercy.",
+  "Thirty iconic all-in prompts for the double-points Grand Finale. No hiding, no mercy.",
   "Naija Banter",
   "final",
   [
@@ -295,12 +400,37 @@ const FINAL_PACK = buildPack(
         "Imagine the whole country agreed to be stuck in a single week of traffic — it would turn into ______.",
       ],
     },
+    {
+      category: "Big Finale Energy II",
+      prompts: [
+        "The official Lagos anthem for a Monday morning begins: ______.",
+        "You are handed the microphone at the afterparty and your only sentence is ______.",
+        "The most Nigerian thing you could announce at an international summit: ______.",
+        "A new law made it compulsory for every Nigerian wedding to include ______.",
+        "The sentence that ends every Nigerian argument about money is always: ______.",
+      ],
+    },
+    {
+      category: "Family & Pop Culture Finale",
+      prompts: [
+        "If your family's WhatsApp group were a court case, the judge would declare ______.",
+        "How to win any argument at a Nigerian family meeting: ______.",
+        "A Lagos superhero's only superpower is ______.",
+      ],
+    },
+    {
+      category: "Chaos & What-Ifs II",
+      prompts: [
+        "The most dramatic Nigerian exit ever seen was the day someone ______.",
+        "You are given one minute on national TV to fix Nigeria; you begin by ______.",
+      ],
+    },
   ],
 );
 
 
 /* -------------------------------------------------------------------------- */
-/* 5. Global Party Captions (30)                                              */
+/* 5. Global Party Captions (45)                                              */
 /* -------------------------------------------------------------------------- */
 
 const GLOBAL_PACK = buildPack(
@@ -370,17 +500,52 @@ const GLOBAL_PACK = buildPack(
         "The family group photo took eleven attempts because somebody kept ______.",
       ],
     },
+    {
+      category: "Gym, Brunch & Deliveries",
+      prompts: [
+        "My gym membership has been active for eight months and my only exercise is ______.",
+        "My food delivery driver dropped the bag on the doorstep and simply said ______.",
+        "Brunch is at 11am, which means the table is not seated until ______.",
+      ],
+    },
+    {
+      category: "Everyday Tech & Customer Service",
+      prompts: [
+        "The supermarket self-checkout machine has one job, and it is ______.",
+        "Customer service said my call was 'important' and then played ______.",
+        "The AI assistant apologised for its mistake by saying ______.",
+        "My streaming service saw me fall asleep and offered me ______.",
+      ],
+    },
+    {
+      category: "Neighbours, Kitchens & Gifts",
+      prompts: [
+        "The neighbour upstairs is doing renovations again, which is how I know ______.",
+        "My fridge has one mystery jar from last year and it is officially ______.",
+        "The gift I brought to the dinner party looked expensive until ______.",
+      ],
+    },
+    {
+      category: "Weddings, Trips & Pop Culture",
+      prompts: [
+        "The most awkward part of any wedding is always ______.",
+        "A group holiday spreadsheet goes off the rails the moment someone adds ______.",
+        "The hotel breakfast buffet is a competition and the first event is ______.",
+        "The scariest thing in any horror film is actually just ______.",
+        "Your 'out of office' reply was supposed to sound professional but ended up saying ______.",
+      ],
+    },
   ],
 );
 
 /* -------------------------------------------------------------------------- */
-/* 6. Global Grand Finale (15) — double-points All-In finale                  */
+/* 6. Global Grand Finale (25) — double-points All-In finale                  */
 /* -------------------------------------------------------------------------- */
 
 const GLOBAL_FINAL_PACK = buildPack(
   "builtin-banter-global-final",
   "Global Grand Finale",
-  "Fifteen punchy universal prompts for the double-points All-In finale. Last chance to steal the crown.",
+  "Twenty-five punchy universal prompts for the double-points All-In finale. Last chance to steal the crown.",
   "Global Banter",
   "final",
   [
@@ -412,6 +577,31 @@ const GLOBAL_FINAL_PACK = buildPack(
         "A new phone notification sound that would ruin everyone's day:",
         "Design the worst possible group costume for five friends:",
         "The one thing every hotel lobby needs, according to you:",
+      ],
+    },
+    {
+      category: "Finale Chaos II",
+      prompts: [
+        "Every award show needs a new category: 'Most Likely To ______.'",
+        "The last thing you want to hear at 3am in a hotel is ______.",
+        "You must survive one full day without your phone. The first hour involves ______.",
+        "The official warning label on my personality would read: 'Caution: may ______.'",
+      ],
+    },
+    {
+      category: "What-I-Actually-Mean II",
+      prompts: [
+        "The one text you should never send after midnight is ______.",
+        "The most honest answer to 'where do you see yourself in five years?' is ______.",
+        "The last thing you would say if you were stranded on a desert island with your ex: ______.",
+      ],
+    },
+    {
+      category: "Pitch It II",
+      prompts: [
+        "You have ten seconds to convince a stranger to hand over a million dollars. Your opening line: ______.",
+        "You get to invent the last public holiday of the year — it is called ______.",
+        "A new sport just got approved for the Olympics and its only rule is ______.",
       ],
     },
   ],

@@ -418,7 +418,7 @@ describe("Do or Drink manifest, config & action schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Do or Drink built-in card packs", () => {
-  it("ships 4 built-in packs with 130 total cards and exact editions", () => {
+  it("ships 4 built-in packs with 190 total cards and exact editions", () => {
     expect(DOORDRINK_BUILTIN_PACKS).toHaveLength(4);
     expect(DOORDRINK_BUILTIN_PACK_IDS).toEqual([
       "builtin-doordrink-naija-chill",
@@ -441,36 +441,36 @@ describe("Do or Drink built-in card packs", () => {
         title: "Naija Warm-Up",
         category: "Naija Edition",
         spice: "chill",
-        count: 30,
-        solo: 20,
-        table: 10,
+        count: 45,
+        solo: 30,
+        table: 15,
       },
       {
         id: "builtin-doordrink-naija-chaos",
         title: "Lagos & Owambe Chaos",
         category: "Naija Edition",
         spice: "chaos",
-        count: 35,
-        solo: 23,
-        table: 12,
+        count: 50,
+        solo: 33,
+        table: 17,
       },
       {
         id: "builtin-doordrink-naija-spicy",
         title: "After Dark Spicy",
         category: "Naija Edition",
         spice: "spicy",
-        count: 30,
-        solo: 20,
-        table: 10,
+        count: 45,
+        solo: 30,
+        table: 15,
       },
       {
         id: "builtin-doordrink-global",
         title: "Global Party Mix",
         category: "Global Party",
         spice: "mixed",
-        count: 35,
-        solo: 23,
-        table: 12,
+        count: 50,
+        solo: 33,
+        table: 17,
       },
     ];
 
@@ -522,7 +522,7 @@ describe("Do or Drink built-in card packs", () => {
       }
       total += pack.items.length;
     });
-    expect(total).toBe(130);
+    expect(total).toBe(190);
   });
 
   it("has globally unique ids and unique prompt text", () => {
@@ -537,8 +537,90 @@ describe("Do or Drink built-in card packs", () => {
         prompts.add(normalized);
       }
     }
-    expect(ids.size).toBe(130);
-    expect(prompts.size).toBe(130);
+    expect(ids.size).toBe(190);
+    expect(prompts.size).toBe(190);
+  });
+
+  it("keeps every built-in card schema-valid, unique across ALL packs and Zero-Alcohol clean", () => {
+    // Permanent regression guard: no duplicate ids or near-identical card wording
+    // across the built-in packs, and every card must survive Zero-Alcohol Mode
+    // without leftover alcohol wording.
+    const ids = new Set<string>();
+    const exactPrompts = new Set<string>();
+    const loosePrompts = new Map<string, string>();
+    const looseKey = (text: string): string =>
+      text
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    for (const pack of DOORDRINK_BUILTIN_PACKS) {
+      expect(pack.itemCount).toBe(pack.items.length);
+      expect(pack.items.length).toBeGreaterThanOrEqual(45);
+
+      for (const raw of pack.items) {
+        const parsed = DoOrDrinkCardSchema.safeParse(raw);
+        expect(parsed.success).toBe(true);
+        if (!parsed.success) continue;
+        const card = parsed.data;
+
+        expect(ids.has(card.id)).toBe(false);
+        ids.add(card.id);
+        expect(card.id.startsWith(`${pack.id}-`)).toBe(true);
+
+        expect(["solo", "table"]).toContain(card.type);
+        expect(["chill", "chaos", "spicy"]).toContain(card.spice);
+        expect(Number.isInteger(card.shots)).toBe(true);
+        expect(card.shots).toBeGreaterThanOrEqual(1);
+        expect(card.shots).toBeLessThanOrEqual(3);
+        expect(card.category).toBe(pack.category);
+        expect(card.prompt).toBe(card.prompt.trim());
+        expect(card.prompt.length).toBeGreaterThan(10);
+        expect(card.prompt.length).toBeLessThanOrEqual(180);
+        expect(/\s{2,}/.test(card.prompt)).toBe(false);
+
+        // Table cards are "Take N shot(s) if ..." and solo dares never mention shots.
+        if (card.type === "table") {
+          expect(card.prompt).toMatch(/^Take [1-3] shots? if\b/);
+        } else {
+          expect(/\bshots?\b/i.test(card.prompt)).toBe(false);
+        }
+
+        // No "sip" language anywhere in the built-in deck.
+        expect(/sip/i.test(card.prompt)).toBe(false);
+        expect(/sip/i.test(card.altNonAlcohol ?? "")).toBe(false);
+
+        // Zero-Alcohol wording must be clean and fully de-alcoholised.
+        const zeroPrompt = doOrDrinkCardPrompt(card, true);
+        expect(/\bshots?\b/i.test(zeroPrompt)).toBe(false);
+        expect(/sip/i.test(zeroPrompt)).toBe(false);
+        if (card.type === "table") {
+          expect(zeroPrompt).not.toBe(card.prompt);
+          expect(zeroPrompt).toMatch(/pass penalt/i);
+        } else {
+          expect(zeroPrompt).toBe(card.prompt);
+        }
+
+        const exact = card.prompt.toLowerCase();
+        expect(exactPrompts.has(exact)).toBe(false);
+        exactPrompts.add(exact);
+
+        const loose = looseKey(card.prompt);
+        expect(loose.length).toBeGreaterThan(10);
+        const collision = loosePrompts.get(loose);
+        if (collision !== undefined) {
+          throw new Error(
+            `Duplicate built-in card concept: "${card.prompt}" (${card.id}) collides with "${collision}"`,
+          );
+        }
+        loosePrompts.set(loose, `${card.id}: ${card.prompt}`);
+      }
+    }
+
+    expect(ids.size).toBe(190);
+    expect(exactPrompts.size).toBe(190);
+    expect(loosePrompts.size).toBe(190);
   });
 
   it("never uses the word sip anywhere in built-in packs", () => {
@@ -589,7 +671,7 @@ describe("Do or Drink built-in card packs", () => {
     const global =
       DOORDRINK_BUILTIN_PACKS.find((p) => p.id === DOORDRINK_BUILTIN_PACK_ID_GLOBAL)?.items ??
       [];
-    expect(global).toHaveLength(35);
+    expect(global).toHaveLength(50);
     for (const item of global) {
       expect(/owambe|lagos|naija|nepa|jollof|aso-ebi|₦|naira/i.test(item.prompt)).toBe(false);
     }

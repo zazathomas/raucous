@@ -348,7 +348,7 @@ describe("Word Shake board generation", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Word Shake built-in packs", () => {
-  it("ships 4 curated, valid 26-30 item packs", () => {
+  it("ships 4 curated, valid 46-48 item packs", () => {
     expect(WORDSHAKE_BUILTIN_PACKS).toHaveLength(4);
     const ids = WORDSHAKE_BUILTIN_PACKS.map((pack) => pack.id);
     expect(new Set(ids).size).toBe(4);
@@ -367,18 +367,43 @@ describe("Word Shake built-in packs", () => {
       expect(pack.authorProfileId).toBeNull();
       expect(pack.authorName).toBe("Raucous Curated");
       expect(pack.category.trim().length).toBeGreaterThan(0);
-      expect(pack.items.length).toBeGreaterThanOrEqual(26);
-      expect(pack.items.length).toBeLessThanOrEqual(30);
+      expect(pack.items.length).toBeGreaterThanOrEqual(46);
+      expect(pack.items.length).toBeLessThanOrEqual(48);
       expect(pack.itemCount).toBe(pack.items.length);
 
       const seenWords = new Set<string>();
       for (const item of pack.items) {
         const parsed = WordShakeWordSchema.safeParse(item);
         expect(parsed.success).toBe(true);
-        expect(item.word).toMatch(/^[A-Z]{3,10}$/);
+        expect(item.word).toMatch(/^[A-Z]{4,9}$/);
         expect(seenWords.has(item.word)).toBe(false);
         seenWords.add(item.word);
         expect(item.hint && item.hint.length > 0).toBe(true);
+        expect(item.hint!.length).toBeLessThan(100);
+      }
+    }
+  });
+
+  it("keeps ids, words and hints unique across every built-in pack", () => {
+    expect(WORDSHAKE_BUILTIN_PACKS.map((pack) => pack.items.length)).toEqual([48, 46, 46, 48]);
+    expect(WORDSHAKE_BUILTIN_PACKS.reduce((sum, pack) => sum + pack.items.length, 0)).toBe(188);
+
+    const seenIds = new Set<string>();
+    const seenWords = new Set<string>();
+    const seenHints = new Set<string>();
+    for (const pack of WORDSHAKE_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        expect(seenIds.has(item.id)).toBe(false);
+        seenIds.add(item.id);
+
+        const normalizedWord = item.word.trim().toUpperCase();
+        expect(seenWords.has(normalizedWord)).toBe(false);
+        seenWords.add(normalizedWord);
+
+        const normalizedHint = item.hint?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
+        expect(normalizedHint.length).toBeGreaterThan(0);
+        expect(seenHints.has(normalizedHint)).toBe(false);
+        seenHints.add(normalizedHint);
       }
     }
   });

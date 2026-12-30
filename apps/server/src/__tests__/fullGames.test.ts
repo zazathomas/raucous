@@ -182,18 +182,18 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     ]);
 
     const packsRes = await fetchJson<{ packs: ContentPackMeta[] }>(`${address}/api/packs`);
-    expect(packsRes.packs).toHaveLength(59);
+    expect(packsRes.packs).toHaveLength(61);
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-nigeria")?.category).toBe(
       "Nigerian Trivia",
     );
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-naira-history")?.category).toBe(
       "Nigerian Trivia",
     );
-    expect(packsRes.packs.find((p) => p.id === "builtin-trivia-naira-history")?.itemCount).toBe(20);
+    expect(packsRes.packs.find((p) => p.id === "builtin-trivia-naira-history")?.itemCount).toBe(33);
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-naija-pop")?.category).toBe(
       "Nigerian Trivia",
     );
-    expect(packsRes.packs.find((p) => p.id === "builtin-trivia-naija-pop")?.itemCount).toBe(20);
+    expect(packsRes.packs.find((p) => p.id === "builtin-trivia-naija-pop")?.itemCount).toBe(35);
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-occupations")?.category).toBe(
       "Occupations & Careers",
     );
@@ -202,7 +202,7 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     expect(packsRes.packs.filter((p) => p.gameId === "charades")).toHaveLength(6);
     expect(packsRes.packs.filter((p) => p.gameId === "imposter")).toHaveLength(4);
     expect(packsRes.packs.filter((p) => p.gameId === "debate")).toHaveLength(4);
-    expect(packsRes.packs.filter((p) => p.gameId === "npat")).toHaveLength(3);
+    expect(packsRes.packs.filter((p) => p.gameId === "npat")).toHaveLength(5);
     expect(packsRes.packs.filter((p) => p.gameId === "taboo")).toHaveLength(4);
     expect(packsRes.packs.filter((p) => p.gameId === "nawho")).toHaveLength(4);
     expect(packsRes.packs.filter((p) => p.gameId === "banter")).toHaveLength(6);
@@ -219,15 +219,15 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     ).toHaveLength(2);
     expect(
       packsRes.packs.find((p) => p.id === "wavelength-naija-culture")?.itemCount,
-    ).toBe(19);
+    ).toBe(34);
     expect(packsRes.packs.filter((p) => p.gameId === "wordshake")).toHaveLength(4);
     expect(
       packsRes.packs.filter((p) => p.gameId === "wordshake" && p.category === "Naija Edition"),
     ).toHaveLength(1);
-    expect(packsRes.packs.find((p) => p.id === "wordshake-naija-vibes")?.itemCount).toBe(30);
+    expect(packsRes.packs.find((p) => p.id === "wordshake-naija-vibes")?.itemCount).toBe(48);
     expect(packsRes.packs.filter((p) => p.gameId === "riddles")).toHaveLength(6);
-    expect(packsRes.packs.find((p) => p.id === "riddles-classic-global")?.itemCount).toBe(30);
-    expect(packsRes.packs.find((p) => p.id === "riddles-naija-folktale")?.itemCount).toBe(20);
+    expect(packsRes.packs.find((p) => p.id === "riddles-classic-global")?.itemCount).toBe(35);
+    expect(packsRes.packs.find((p) => p.id === "riddles-naija-folktale")?.itemCount).toBe(32);
 
     // 2. Claim Club Profiles for Alice & Bob
     const aliceClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {

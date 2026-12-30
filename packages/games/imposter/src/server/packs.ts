@@ -108,6 +108,53 @@ const NIGERIA_PACK = buildPack(
     ["Agbero", "hard", "Naija Street & Life", "Bus park tout collecting levies"],
     ["NYSC", "medium", "Naija Street & Life", "National youth service year"],
     ["Aso Rock", "medium", "Naija Street & Life", "Monolithic rock in Abuja"],
+
+    // Diaspora, UK & New Classics
+    ["Zobo", "easy", "Nigerian Food", "Deep red hibiscus drink poured cold"],
+    ["Palm Wine", "medium", "Nigerian Food", "Frothy drink tapped from a tree"],
+    ["Boli", "easy", "Nigerian Food", "Roasted plantain sold at street corners"],
+    ["Ogbono Soup", "medium", "Nigerian Food", "Drawy soup with assorted meat"],
+    [
+      "Balogun Market",
+      "medium",
+      "Cities & Landmarks",
+      "Bustling Lagos Island fabric bazaar",
+    ],
+    ["Jos", "medium", "Cities & Landmarks", "Cool plateau city famous for tin mines"],
+    ["Benin City", "hard", "Cities & Landmarks", "Home of ancient bronze artworks"],
+    ["Tiwa Savage", "medium", "Entertainment & Culture", "Celebrated female Afrobeats star"],
+    [
+      "Detty December",
+      "medium",
+      "Entertainment & Culture",
+      "Festive Lagos party season of concerts",
+    ],
+    [
+      "Asake",
+      "hard",
+      "Entertainment & Culture",
+      "Afrobeats singer behind 'Lonely at the Top'",
+    ],
+    ["Japa", "medium", "Naija Street & Life", "Jetting abroad for a better life"],
+    ["Pure Water", "easy", "Naija Street & Life", "Sachet water sold in traffic"],
+    [
+      "Naming Ceremony",
+      "medium",
+      "Weddings & Traditions",
+      "Baby's first outdoor celebration",
+    ],
+    [
+      "Aunty in London",
+      "medium",
+      "UK & Diaspora",
+      "Relative abroad with a spare room and gifts",
+    ],
+    [
+      "Peckham",
+      "hard",
+      "UK & Diaspora",
+      "South London area with a huge Naija community",
+    ],
   ],
 );
 
@@ -170,6 +217,23 @@ const EVERYDAY_PACK = buildPack(
     ["Smartphone", "easy", "Everyday Life", "Pocket screen with endless notifications"],
     ["Toothbrush", "easy", "Everyday Life", "Twice-daily bristle routine"],
     ["Shopping Cart", "easy", "Everyday Life", "Wobbly wheeled basket in a store"],
+
+    // 2020s Trends & Modern Staples
+    ["Bubble Tea", "medium", "Food & Drink", "Chewy pearls sucked through a wide straw"],
+    ["Avocado Toast", "medium", "Food & Drink", "Mashed green brunch on sourdough"],
+    ["Tacos", "easy", "Food & Drink", "Folded tortilla with a spicy filling"],
+    ["Rooftop Bar", "medium", "Places", "Skyline drinks high above the city"],
+    ["Train Station", "medium", "Places", "Platforms, departure board and delays"],
+    ["Night Market", "hard", "Places", "Lantern-lit stalls selling street food"],
+    ["TikTok", "easy", "Pop Culture", "Short vertical videos and viral dances"],
+    ["Podcast", "medium", "Pop Culture", "Two hosts talking into big microphones"],
+    ["Streaming Binge", "medium", "Pop Culture", "Watching a whole season in one night"],
+    ["AI Chatbot", "hard", "Pop Culture", "Answers typed instantly from a prompt"],
+    ["Food Delivery", "easy", "Everyday Life", "Rider at the door with a warm bag"],
+    ["QR Code", "medium", "Everyday Life", "Black-and-white square you scan to pay"],
+    ["Wireless Earbuds", "easy", "Everyday Life", "Tiny buds that fall out on the bus"],
+    ["Barbie", "easy", "Movies & Shows", "Pink doll's dreamhouse world"],
+    ["Wednesday", "medium", "Movies & Shows", "Braids, deadpan stare and finger snaps"],
   ],
 );
 
@@ -230,6 +294,23 @@ const OCCUPATIONS_PACK = buildPack(
     ["DJ", "medium", "Music & Instruments", "Turntables and a packed dance floor"],
     ["Flute", "medium", "Music & Instruments", "Blowing across a silver tube"],
     ["Trumpet", "medium", "Music & Instruments", "Brassy horn in jazz bands"],
+
+    // New Professions, Sports & Hobbies
+    ["Barista", "easy", "Professions", "Latte art and a long espresso line"],
+    ["Plumber", "medium", "Professions", "Leaky pipe and a heavy wrench"],
+    ["Tattoo Artist", "hard", "Professions", "Ink needle and very steady hands"],
+    ["Flight Attendant", "medium", "Professions", "Safety demo before takeoff"],
+    ["Surfing", "medium", "Sports", "Balancing on a board on a wave"],
+    ["Archery", "medium", "Sports", "Bow, arrow and a bullseye"],
+    ["Volleyball", "easy", "Sports", "Spike over a high net on sand"],
+    ["Skateboarding", "medium", "Sports", "Kickflip and grinding rails"],
+    ["Poker", "easy", "Games & Hobbies", "Bluffing with cards and hidden hands"],
+    ["Sudoku", "medium", "Games & Hobbies", "Nine boxes filled with numbers"],
+    ["Pottery", "medium", "Games & Hobbies", "Clay spinning on a wheel"],
+    ["Birdwatching", "hard", "Games & Hobbies", "Binoculars up, notebook out, quiet"],
+    ["Cello", "medium", "Music & Instruments", "Big bowed instrument between the knees"],
+    ["Harmonica", "medium", "Music & Instruments", "Small mouth harp cupped in two hands"],
+    ["Conductor", "hard", "Music & Instruments", "Baton waved at a full orchestra"],
   ],
 );
 
@@ -325,6 +406,29 @@ const TRICKY_PACK = buildPack(
     ],
     ["Wi-Fi Password", "medium", "Club Curveballs", "The sacred string everyone asks for"],
     ["Last Slice", "easy", "Club Curveballs", "The final piece everyone eyes quietly"],
+
+    // Extra Social Tension
+    ["Read Receipt", "medium", "Social Moments", "Two blue ticks that say everything"],
+    ["Plus One", "easy", "Social Moments", "The guest you bring to somebody else's party"],
+    ["Third Wheel", "medium", "Social Moments", "The extra friend tagging along on a date"],
+
+    // Extra Everyday Concepts
+    ["Low Battery", "easy", "Everyday Concepts", "One red percent and a hunt for a plug"],
+    ["Muscle Memory", "medium", "Everyday Concepts", "Hands doing it without asking your brain"],
+    ["Earworm", "medium", "Everyday Concepts", "A song looping in your head all day"],
+    ["Speed Bump", "easy", "Everyday Concepts", "Raised hump that makes drivers slow down"],
+
+    // Extra Tricky Curveballs
+    ["Murphy's Law", "medium", "Tricky Curveballs", "Anything that can go wrong, does"],
+    ["Placebo Effect", "hard", "Tricky Curveballs", "The sugar pill that somehow still works"],
+    ["Mandela Effect", "hard", "Tricky Curveballs", "Everyone swears they remember it differently"],
+    ["Lucky Streak", "easy", "Tricky Curveballs", "Everything keeps going your way for once"],
+
+    // Extra Club Curveballs
+    ["Hot Seat", "medium", "Club Curveballs", "Everyone fires questions at one person"],
+    ["Split Bill", "medium", "Club Curveballs", "Who ordered what? Out comes the calculator"],
+    ["Awkward Hug", "medium", "Club Curveballs", "Half-armed lean that lasts too long"],
+    ["Unspoken Rule", "hard", "Club Curveballs", "Everyone knows it, nobody wrote it down"],
   ],
 );
 

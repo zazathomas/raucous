@@ -12,7 +12,7 @@
 [![CI & Docker Release](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml/badge.svg)](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml)
 [![GHCR Image](https://img.shields.io/badge/ghcr.io-raucous-111111?logo=docker&logoColor=white)](https://github.com/zazathomas/raucous/pkgs/container/raucous)
 [![Multi-Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-234DF2)](#docker-compose)
-[![Games](https://img.shields.io/badge/games-12%20%C2%B7%2059%20packs-FF4D29)](#games-in-the-box)
+[![Games](https://img.shields.io/badge/games-12%20%C2%B7%2061%20packs-FF4D29)](#games-in-the-box)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22-1D7A2E?logo=node.js&logoColor=white)](#local-development)
 [![License: MIT](https://img.shields.io/badge/license-MIT-FFD400)](LICENSE)
 
@@ -74,7 +74,7 @@ Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight i
 
 ## Games in the Box
 
-**12 modular games · 59 built-in packs** (Naija-first editions alongside Global decks, plus custom categories):
+**12 modular games · 61 built-in packs** (Naija-first editions alongside Global decks, plus custom categories):
 
 | Game | Packs | Players | Modes & Highlights |
 | --- | :---: | :---: | --- |

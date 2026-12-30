@@ -43,6 +43,8 @@ export const NPAT_BUILTIN_PACK_IDS = [
   "builtin-npat-naija",
   "builtin-npat-classic",
   "builtin-npat-party",
+  "builtin-npat-pop",
+  "builtin-npat-diaspora",
 ] as const;
 
 /**

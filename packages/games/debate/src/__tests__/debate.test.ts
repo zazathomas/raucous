@@ -343,7 +343,7 @@ describe("Debate manifest & schemas", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Curated built-in debate decks", () => {
-  it("ships four curated decks with 30 topics each (120 total)", () => {
+  it("ships four curated decks with 45 topics each (180 total)", () => {
     expect(DEBATE_BUILTIN_PACKS).toHaveLength(4);
     expect(DEBATE_BUILTIN_PACKS.map((p) => p.id)).toEqual([...DEBATE_BUILTIN_PACK_IDS]);
     expect([...DEBATE_BUILTIN_PACK_IDS]).toEqual([
@@ -357,11 +357,11 @@ describe("Curated built-in debate decks", () => {
     for (const pack of DEBATE_BUILTIN_PACKS) {
       expect(pack.gameId).toBe("debate");
       expect(pack.isBuiltin).toBe(true);
-      expect(pack.items).toHaveLength(30);
-      expect(pack.itemCount).toBe(30);
+      expect(pack.items).toHaveLength(45);
+      expect(pack.itemCount).toBe(45);
       total += pack.items.length;
     }
-    expect(total).toBe(120);
+    expect(total).toBe(180);
   });
 
   it("has unique ids and motions with valid payloads across all difficulties", () => {
@@ -388,8 +388,51 @@ describe("Curated built-in debate decks", () => {
         }
       }
     }
-    expect(seenIds.size).toBe(120);
-    expect(seenMotions.size).toBe(120);
+    expect(seenIds.size).toBe(180);
+    expect(seenMotions.size).toBe(180);
+  });
+
+  it("keeps every motion across all built-in decks unique, schema-valid, and fully annotated", () => {
+    const seenMotionKeys = new Map<string, string>();
+    const seenTopicIds = new Set<string>();
+
+    for (const pack of DEBATE_BUILTIN_PACKS) {
+      // Metadata stays in lockstep with the items array.
+      expect(pack.itemCount).toBe(pack.items.length);
+      expect(pack.items.length).toBeGreaterThanOrEqual(45);
+
+      const categories = new Set(pack.items.map((item) => item.category));
+      expect(categories.size).toBeGreaterThanOrEqual(4);
+
+      pack.items.forEach((item, index) => {
+        const parsed = DebateTopicSchema.safeParse(item);
+        expect(parsed.success).toBe(true);
+        if (!parsed.success) return;
+
+        const topic = parsed.data;
+        expect(topic.id).toBe(`${pack.id}-${String(index + 1).padStart(2, "0")}`);
+        expect(seenTopicIds.has(topic.id)).toBe(false);
+        seenTopicIds.add(topic.id);
+
+        expect(topic.motion.trim().length).toBeGreaterThan(12);
+        expect(topic.category.trim().length).toBeGreaterThan(0);
+        expect(topic.context?.trim().length ?? 0).toBeGreaterThan(0);
+
+        // Normalize whitespace, case and trailing punctuation before comparing motions.
+        const key = topic.motion
+          .toLowerCase()
+          .replace(/[\u2018\u2019]/g, "'")
+          .replace(/[^a-z0-9]+/g, " ")
+          .trim();
+        expect(key.length).toBeGreaterThan(0);
+        const existingOwner = seenMotionKeys.get(key);
+        expect(existingOwner, `Duplicate motion in ${pack.id}: "${topic.motion}"`).toBeUndefined();
+        seenMotionKeys.set(key, `${pack.id}/${topic.id}`);
+      });
+    }
+
+    expect(seenTopicIds.size).toBe(180);
+    expect(seenMotionKeys.size).toBe(180);
   });
 });
 
@@ -880,10 +923,14 @@ describe("judging & verdict scoring", () => {
     let state = noError(act(autoOff.ctx, autoOff.state, actorOf(MOD_GM), { type: "gm_next" }));
     state = noError(act(autoOff.ctx, state, actorOf(MOD_GM), { type: "gm_next" }));
     expect(state.phase).toBe("judging");
+    // Derive the eligible voter from this game's own random speaker assignment.
+    const autoSpeakerId = state.currentSpeakerEntityId;
+    expect(autoSpeakerId).toBeTruthy();
+    const autoVoter = autoSpeakerId === ADA.id ? BEN : ADA;
     const first = noError(
-      act(autoOff.ctx, state, actorOf(voter), { type: "submit_verdict", vote: "valid" }),
+      act(autoOff.ctx, state, actorOf(autoVoter), { type: "submit_verdict", vote: "valid" }),
     );
-    const duplicate = act(autoOff.ctx, first, actorOf(voter), {
+    const duplicate = act(autoOff.ctx, first, actorOf(autoVoter), {
       type: "submit_verdict",
       vote: "invalid",
     });
