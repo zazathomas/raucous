@@ -114,6 +114,36 @@ function solveBoardWords(board, gridSize, minLen, dict) {
   return [...found];
 }
 
+/** Find an exact 8-way non-repeating board tile path spelling `word` (supports "qu" tiles). */
+function findWordPath(board, gridSize, word) {
+  const target = String(word || "").toLowerCase();
+  const max = gridSize * gridSize;
+  if (!target || !Array.isArray(board) || board.length !== max) return null;
+  const lower = board.map((tile) => String(tile).toLowerCase());
+  const visited = new Uint8Array(max);
+  const path = [];
+
+  const dfs = (idx, offset) => {
+    const tile = lower[idx];
+    if (!target.startsWith(tile, offset)) return false;
+    visited[idx] = 1;
+    path.push(idx);
+    const nextOffset = offset + tile.length;
+    if (nextOffset === target.length) return true;
+    for (const nextIdx of neighborsOf(idx, gridSize)) {
+      if (!visited[nextIdx] && dfs(nextIdx, nextOffset)) return true;
+    }
+    path.pop();
+    visited[idx] = 0;
+    return false;
+  };
+
+  for (let i = 0; i < max; i += 1) {
+    if (dfs(i, 0)) return [...path];
+  }
+  return null;
+}
+
 /** Words that could plausibly appear as ordinary UI chrome copy on a TV stage. */
 const CHROME_WORDS = new Set([
   "word",
@@ -466,7 +496,7 @@ export default {
    * unique_only duplicate cancellation vs keep_all full marks.
    */
   async guards(ctx) {
-    const { seats, host, p2, p3, all, report, returnToLobby } = ctx;
+    const { seats, host, p2, p3, all, hostPhone, report, returnToLobby } = ctx;
 
     await ensureConnected(p2);
     await ensureConnected(p3);
@@ -605,6 +635,188 @@ export default {
       host.view?.phase === "playing" && host.view?.roundNumber === 2 && host.view?.roundVersion === 2,
       `phase=${host.view?.phase} round=${host.view?.roundNumber} version=${host.view?.roundVersion}`,
     );
+
+    /* ================================================================ */
+    /* Real Playwright Browser Gestures on 390x844 phone (Round 2):     */
+    /*   1. Pointer swipe/drag + backtrack undo                         */
+    /*   2. Tap-to-build + Submit button                                */
+    /*   3. Keyboard typing + Backspace undo + Enter                    */
+    /*   4. 90° board rotation + post-rotation swipe/tap submission     */
+    /* ================================================================ */
+    if (hostPhone?.page) {
+      const page = hostPhone.page;
+      await page.waitForSelector('[role="grid"] [data-wsh-tile]', { timeout: 8000 });
+      await sleep(250);
+
+      const boardR2 = host.view?.board || [];
+      const gridSizeR2 = host.view?.gridSize || 4;
+      const r2Candidates = pickBoardWords(boardR2, gridSizeR2, 3)
+        .map((word) => ({ word, path: findWordPath(boardR2, gridSizeR2, word) }))
+        .filter((item) => Array.isArray(item.path) && item.path.length >= 2);
+      // Prefer a word with >=3 tiles for swipe-backtrack testing
+      const swipeCand =
+        r2Candidates.find((c) => c.path.length >= 3) || r2Candidates[0] || null;
+      const tapCand =
+        r2Candidates.find((c) => c.word !== swipeCand?.word) || null;
+      const typeCand =
+        r2Candidates.find(
+          (c) => c.word !== swipeCand?.word && c.word !== tapCand?.word,
+        ) || null;
+      const rotCand =
+        r2Candidates.find(
+          (c) =>
+            c.word !== swipeCand?.word &&
+            c.word !== tapCand?.word &&
+            c.word !== typeCand?.word,
+        ) || null;
+
+      const tileCenter = async (boardIdx) => {
+        const loc = page.locator(`[data-wsh-tile="${boardIdx}"]`).first();
+        await loc.scrollIntoViewIfNeeded();
+        const box = await loc.boundingBox();
+        if (!box) throw new Error(`Missing boundingBox for tile ${boardIdx}`);
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+
+      // 1) Pointer swipe / drag across tiles (with drag-back undo on step 1 -> 0 -> 1!)
+      if (swipeCand) {
+        const pts = [];
+        for (const idx of swipeCand.path) pts.push(await tileCenter(idx));
+        await page.mouse.move(pts[0].x, pts[0].y);
+        await page.mouse.down();
+        await page.mouse.move(pts[1].x, pts[1].y, { steps: 5 });
+        // Backtrack to tile 0, then forward again to prove drag-back undo works cleanly
+        await page.mouse.move(pts[0].x, pts[0].y, { steps: 5 });
+        await page.mouse.move(pts[1].x, pts[1].y, { steps: 5 });
+        for (let k = 2; k < pts.length; k += 1) {
+          await page.mouse.move(pts[k].x, pts[k].y, { steps: 5 });
+        }
+        await page.mouse.up();
+        const swipeOk = await host
+          .waitView(
+            (v) =>
+              v.phase === "playing" &&
+              (v.myWords || []).some((entry) => entry.word === swipeCand.word),
+            4000,
+          )
+          .catch(() => false);
+        report.check(
+          "P1",
+          "C1",
+          "Word Shake Playwright pointer swipe/drag + backtrack undo submits word",
+          swipeOk,
+          `word=${swipeCand.word} path=${JSON.stringify(swipeCand.path)} myWords=${JSON.stringify((host.view?.myWords || []).map((w) => w.word))}`,
+        );
+      }
+
+      // 2) Tap-to-build + Submit button
+      if (tapCand) {
+        for (const idx of tapCand.path) {
+          const pt = await tileCenter(idx);
+          await page.mouse.click(pt.x, pt.y);
+          await sleep(40);
+        }
+        const tappedCount = await page
+          .locator('[data-wsh-tile][aria-pressed="true"]')
+          .count();
+        const submitBtn = page.locator("button", { hasText: /^\s*Submit\s*$/i }).first();
+        const submitEnabled = await submitBtn.isEnabled({ timeout: 3000 }).catch(() => false);
+        if (submitEnabled) await submitBtn.click();
+        const tapOk = await host
+          .waitView(
+            (v) =>
+              v.phase === "playing" &&
+              (v.myWords || []).some((entry) => entry.word === tapCand.word),
+            4000,
+          )
+          .catch(() => false);
+        report.check(
+          "P1",
+          "C1",
+          "Word Shake Playwright tap-to-build + Submit button submits word",
+          tappedCount === tapCand.path.length && submitEnabled && tapOk,
+          `word=${tapCand.word} tapped=${tappedCount}/${tapCand.path.length} submitEnabled=${submitEnabled} myWords=${JSON.stringify((host.view?.myWords || []).map((w) => w.word))}`,
+        );
+      }
+
+      // 3) Keyboard typing + Backspace undo + live board highlight + Enter
+      if (typeCand) {
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        });
+        await sleep(60);
+        // Type full word, press Backspace to remove last char, retype last char, verify highlight, press Enter
+        await page.keyboard.type(typeCand.word, { delay: 25 });
+        await page.keyboard.press("Backspace");
+        await page.keyboard.type(typeCand.word.slice(-1), { delay: 25 });
+        await sleep(80);
+        const highlightedCount = await page
+          .locator('[data-wsh-tile][aria-pressed="true"]')
+          .count();
+        await page.keyboard.press("Enter");
+        const typeOk = await host
+          .waitView(
+            (v) =>
+              v.phase === "playing" &&
+              (v.myWords || []).some((entry) => entry.word === typeCand.word),
+            4000,
+          )
+          .catch(() => false);
+        report.check(
+          "P1",
+          "C1",
+          "Word Shake Playwright keyboard typing + Backspace + Enter highlights board and submits word",
+          highlightedCount >= 2 && typeOk,
+          `word=${typeCand.word} highlighted=${highlightedCount} myWords=${JSON.stringify((host.view?.myWords || []).map((w) => w.word))}`,
+        );
+      }
+
+      // 4) Local 90° board rotation + post-rotation swipe submission
+      if (rotCand) {
+        const orderBefore = await page.evaluate(() =>
+          [...document.querySelectorAll("[data-wsh-tile]")].map((el) =>
+            Number(el.getAttribute("data-wsh-tile")),
+          ),
+        );
+        const rotateBtn = page.locator('button[aria-label="Rotate board 90 degrees"]').first();
+        await rotateBtn.click();
+        await sleep(120);
+        const orderAfter = await page.evaluate(() =>
+          [...document.querySelectorAll("[data-wsh-tile]")].map((el) =>
+            Number(el.getAttribute("data-wsh-tile")),
+          ),
+        );
+        const rotated =
+          orderBefore.length === gridSizeR2 * gridSizeR2 &&
+          orderAfter.length === orderBefore.length &&
+          orderBefore.some((val, idx) => orderAfter[idx] !== val);
+
+        // Swipe across the word's canonical board tiles at their NEW rotated screen positions!
+        const rotPts = [];
+        for (const idx of rotCand.path) rotPts.push(await tileCenter(idx));
+        await page.mouse.move(rotPts[0].x, rotPts[0].y);
+        await page.mouse.down();
+        for (let k = 1; k < rotPts.length; k += 1) {
+          await page.mouse.move(rotPts[k].x, rotPts[k].y, { steps: 5 });
+        }
+        await page.mouse.up();
+        const rotOk = await host
+          .waitView(
+            (v) =>
+              v.phase === "playing" &&
+              (v.myWords || []).some((entry) => entry.word === rotCand.word),
+            4000,
+          )
+          .catch(() => false);
+        report.check(
+          "P1",
+          "C1",
+          "Word Shake Playwright 90° rotation reorders grid and post-rotation swipe submits word",
+          rotated && rotOk,
+          `word=${rotCand.word} rotated=${rotated} before=${orderBefore.slice(0, 4).join(",")} after=${orderAfter.slice(0, 4).join(",")} myWords=${JSON.stringify((host.view?.myWords || []).map((w) => w.word))}`,
+        );
+      }
+    }
 
     await returnToLobby(host, all);
 

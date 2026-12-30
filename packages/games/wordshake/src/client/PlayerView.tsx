@@ -1256,8 +1256,10 @@ function PlayingPhase({
         return;
       }
       if (event.key === "Enter") {
-        event.preventDefault();
-        actionsRef.current.submitCurrent();
+        if (typedRef.current.length > 0 || pathRef.current.length > 0) {
+          event.preventDefault();
+          actionsRef.current.submitCurrent();
+        }
         return;
       }
       if (event.key.length !== 1) return;
@@ -1283,10 +1285,10 @@ function PlayingPhase({
 
   /* ----------------------------- Pointer input -------------------------- */
 
-  const hitTestTile = (clientX: number, clientY: number): number | null => {
+  const hitTestTile = (clientX: number, clientY: number, isDrag = false): number | null => {
     const grid = gridRef.current;
     if (!grid) return null;
-    if (typeof document !== "undefined" && typeof document.elementFromPoint === "function") {
+    if (!isDrag && typeof document !== "undefined" && typeof document.elementFromPoint === "function") {
       const el = document.elementFromPoint(clientX, clientY);
       const cell = el?.closest?.("[data-wsh-tile]") as HTMLElement | null;
       if (cell && grid.contains(cell)) {
@@ -1295,7 +1297,8 @@ function PlayingPhase({
         if (Number.isInteger(idx) && idx >= 0 && idx < board.length) return idx;
       }
     }
-    // Forgiving ~78% inner-circle hit test so diagonal swipes glide across corners.
+    // Inner-circle hit zone (~82% diameter = 0.41 radius) during drag so diagonal
+    // swipes glide cleanly across tile corners without clipping orthogonal neighbors.
     const cells = grid.querySelectorAll<HTMLElement>("[data-wsh-tile]");
     let bestIdx: number | null = null;
     let bestDist = Number.POSITIVE_INFINITY;
@@ -1313,7 +1316,8 @@ function PlayingPhase({
         bestIdx = Number.isInteger(idx) ? idx : null;
       }
     });
-    if (bestIdx !== null && bestSize > 0 && bestDist <= bestSize * 0.78) return bestIdx;
+    const maxRadiusRatio = isDrag ? 0.41 : 0.56;
+    if (bestIdx !== null && bestSize > 0 && bestDist <= bestSize * maxRadiusRatio) return bestIdx;
     return null;
   };
 
@@ -1334,7 +1338,7 @@ function PlayingPhase({
     if (cur.length > 0) {
       const last = cur[cur.length - 1]!;
       if (idx === last) {
-        tapAction = cur.length >= minWordLength ? "submit" : "none";
+        tapAction = spellWordFromPath(board, cur).length >= minWordLength ? "submit" : "none";
         applyPath(cur);
       } else if (cur.length >= 2 && idx === cur[cur.length - 2]) {
         tapAction = "pop";
@@ -1354,7 +1358,7 @@ function PlayingPhase({
     const drag = dragRef.current;
     if (!drag || !canInput) return;
     if (drag.pointerId !== event.pointerId) return;
-    const idx = hitTestTile(event.clientX, event.clientY);
+    const idx = hitTestTile(event.clientX, event.clientY, true);
     if (idx === null) return;
     const cur = pathRef.current;
     if (cur.length === 0) {
@@ -1387,14 +1391,15 @@ function PlayingPhase({
       /* ignore */
     }
     const cur = pathRef.current;
+    const spelled = spellWordFromPath(board, cur);
     if (drag.moved) {
-      if (cur.length >= minWordLength) {
-        submitWord(spellWordFromPath(board, cur), cur);
+      if (spelled.length >= minWordLength) {
+        submitWord(spelled, cur);
       }
       return;
     }
-    if (drag.tapAction === "submit" && cur.length >= minWordLength) {
-      submitWord(spellWordFromPath(board, cur), cur);
+    if (drag.tapAction === "submit" && spelled.length >= minWordLength) {
+      submitWord(spelled, cur);
     }
   };
 
