@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   name TEXT NOT NULL,
   status TEXT NOT NULL,
   session_scoring_mode TEXT NOT NULL,
+  host_participant_id TEXT,
   room_teams_json TEXT,
   created_at INTEGER NOT NULL,
   closed_at INTEGER
@@ -115,10 +116,13 @@ export function createDatabase(dbPath: string): DatabaseHandle {
   }
   sqlite.exec(CREATE_TABLES_SQL);
 
-  // Additive migration for pre-existing SQLite databases lacking room_teams_json.
+  // Additive migrations for pre-existing SQLite databases.
   const roomCols = sqlite.prepare("PRAGMA table_info(rooms)").all() as Array<{ name: string }>;
   if (!roomCols.some((c) => c.name === "room_teams_json")) {
     sqlite.exec("ALTER TABLE rooms ADD COLUMN room_teams_json TEXT");
+  }
+  if (!roomCols.some((c) => c.name === "host_participant_id")) {
+    sqlite.exec("ALTER TABLE rooms ADD COLUMN host_participant_id TEXT");
   }
 
   // Additive migration for pre-existing SQLite databases lacking win_streak.

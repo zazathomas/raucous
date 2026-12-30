@@ -418,6 +418,47 @@ describe("RIDDLES_BUILTIN_PACKS", () => {
     expect(totalItems).toBeGreaterThanOrEqual(120);
   });
 
+  it("locks in enriched pack sizes with zero duplicate ids, prompts or answers across all packs", () => {
+    expect(RIDDLES_BUILTIN_PACKS.map((pack) => [pack.id, pack.items.length])).toEqual([
+      ["riddles-classic-global", 35],
+      ["riddles-naija-folktale", 32],
+      ["riddles-wordplay-puns", 34],
+      ["riddles-lateral-trick", 34],
+      ["riddles-everyday-objects", 34],
+      ["riddles-naija-brainbusters", 30],
+    ]);
+
+    const allItems = RIDDLES_BUILTIN_PACKS.flatMap((pack) => pack.items);
+    expect(allItems).toHaveLength(199);
+
+    const idOwners = new Map<string, string>();
+    const answerOwners = new Map<string, string>();
+    const promptOwners = new Map<string, string>();
+    for (const pack of RIDDLES_BUILTIN_PACKS) {
+      for (const item of pack.items) {
+        expect(idOwners.has(item.id), `duplicate id ${item.id}`).toBe(false);
+        idOwners.set(item.id, pack.id);
+
+        const answerKey = normalizeRiddleText(item.answer);
+        expect(
+          answerOwners.has(answerKey),
+          `duplicate canonical answer "${item.answer}" in ${item.id} (already in ${answerOwners.get(answerKey)})`,
+        ).toBe(false);
+        answerOwners.set(answerKey, item.id);
+
+        const promptKey = normalizeRiddleText(item.riddle);
+        expect(
+          promptOwners.has(promptKey),
+          `duplicate riddle prompt in ${item.id} (already in ${promptOwners.get(promptKey)})`,
+        ).toBe(false);
+        promptOwners.set(promptKey, item.id);
+      }
+    }
+    expect(idOwners.size).toBe(199);
+    expect(answerOwners.size).toBe(199);
+    expect(promptOwners.size).toBe(199);
+  });
+
   it("matches natural variations against every built-in riddle answer", () => {
     for (const pack of RIDDLES_BUILTIN_PACKS) {
       for (const item of pack.items) {

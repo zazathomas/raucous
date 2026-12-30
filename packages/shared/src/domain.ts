@@ -94,6 +94,7 @@ export const ParticipantPublicSchema = z.object({
   avatarColor: AvatarColorSchema,
   avatarIcon: AvatarIconSchema,
   isGm: z.boolean(),
+  isHost: z.boolean().optional(),
   gmMode: GmModeSchema,
   connected: z.boolean(),
   sessionPoints: z.number(),
@@ -239,6 +240,7 @@ export const RoomStatePublicSchema = z.object({
   selectedGameConfig: z.unknown(),
   gameHistoryCount: z.number(),
   createdAt: z.number(),
+  hostParticipantId: z.string().nullable().optional(),
   roomTeams: RoomTeamsStateSchema.default({ enabled: false, teamCount: 2, teams: [] }),
   allGmsDisconnectedSince: z.number().nullable().optional(),
 });

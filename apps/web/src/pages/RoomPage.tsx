@@ -1336,7 +1336,10 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                           </span>
                           {participant.isGm ? (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-ochre-soft px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-ochre">
-                              <Crown size={10} /> GM
+                              <Crown size={10} />{" "}
+                              {participant.isHost || room.hostParticipantId === participant.id
+                                ? "Host"
+                                : "Co-GM"}
                             </span>
                           ) : null}
                           {participant.isGm ? (
@@ -1367,7 +1370,13 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                           ) : null}
                         </div>
                       </div>
-                      {isGm && selfParticipantId !== null && participant.id !== selfParticipantId ? (
+                      {isGm &&
+                      selfParticipantId !== null &&
+                      participant.id !== selfParticipantId &&
+                      !(
+                        participant.isGm &&
+                        (participant.isHost || room.hostParticipantId === participant.id)
+                      ) ? (
                         <Button
                           type="button"
                           variant={participant.isGm ? "ghost" : "secondary"}
@@ -2149,6 +2158,18 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
             <ul className="space-y-2">
               {room.participants.map((participant) => {
                 const isSelfRow = participant.id === selfParticipantId;
+                const isOriginalHost =
+                  participant.isHost === true || room.hostParticipantId === participant.id;
+                const canToggleGm =
+                  isGm &&
+                  selfParticipantId !== null &&
+                  participant.id !== selfParticipantId &&
+                  !(isOriginalHost && participant.isGm);
+                const canKick =
+                  isGm &&
+                  selfParticipantId !== null &&
+                  participant.id !== selfParticipantId &&
+                  !isOriginalHost;
                 return (
                   <li
                     key={participant.id}
@@ -2169,7 +2190,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                         </span>
                         {participant.isGm ? (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-ochre-soft px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-ochre">
-                            <Crown size={10} /> GM
+                            <Crown size={10} /> {isOriginalHost ? "Host" : "Co-GM"}
                           </span>
                         ) : null}
                       </div>
@@ -2179,58 +2200,62 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                         </div>
                       ) : null}
                     </div>
-                    {isGm && selfParticipantId !== null && participant.id !== selfParticipantId ? (
+                    {canToggleGm || canKick ? (
                       <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant={participant.isGm ? "ghost" : "secondary"}
-                          size="sm"
-                          onClick={() =>
-                            send({
-                              type: "room:set_gm",
-                              targetParticipantId: participant.id,
-                              isGm: !participant.isGm,
-                            })
-                          }
-                        >
-                          {participant.isGm ? (
-                            <>
-                              <UserMinus size={13} /> Remove GM
-                            </>
-                          ) : (
-                            <>
-                              <UserPlus size={13} /> Promote
-                            </>
-                          )}
-                        </Button>
-                        {kickConfirmId === participant.id ? (
+                        {canToggleGm ? (
                           <Button
                             type="button"
-                            variant="danger"
+                            variant={participant.isGm ? "ghost" : "secondary"}
                             size="sm"
-                            data-armed-confirm="kick"
-                            aria-label={`Confirm? Kick ${participant.nickname}`}
-                            onClick={() => {
+                            onClick={() =>
                               send({
-                                type: "room:kick_participant",
+                                type: "room:set_gm",
                                 targetParticipantId: participant.id,
-                              });
-                              setKickConfirmId(null);
-                            }}
+                                isGm: !participant.isGm,
+                              })
+                            }
                           >
-                            Confirm?
+                            {participant.isGm ? (
+                              <>
+                                <UserMinus size={13} /> Remove GM
+                              </>
+                            ) : (
+                              <>
+                                <UserPlus size={13} /> Promote
+                              </>
+                            )}
                           </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="danger"
-                            size="sm"
-                            aria-label={`Kick ${participant.nickname}`}
-                            onClick={() => setKickConfirmId(participant.id)}
-                          >
-                            Kick
-                          </Button>
-                        )}
+                        ) : null}
+                        {canKick ? (
+                          kickConfirmId === participant.id ? (
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              data-armed-confirm="kick"
+                              aria-label={`Confirm? Kick ${participant.nickname}`}
+                              onClick={() => {
+                                send({
+                                  type: "room:kick_participant",
+                                  targetParticipantId: participant.id,
+                                });
+                                setKickConfirmId(null);
+                              }}
+                            >
+                              Confirm?
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              aria-label={`Kick ${participant.nickname}`}
+                              onClick={() => setKickConfirmId(participant.id)}
+                            >
+                              Kick
+                            </Button>
+                          )
+                        ) : null}
                       </div>
                     ) : null}
                   </li>

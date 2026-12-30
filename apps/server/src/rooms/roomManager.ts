@@ -173,6 +173,7 @@ interface RoomRuntime {
   name: string;
   status: RoomStatus;
   sessionScoringMode: SessionScoringMode;
+  hostParticipantId: string | null;
   roomTeams: RoomTeamsRuntime;
   createdAt: number;
   closedAt: number | null;
@@ -340,12 +341,14 @@ export class RoomManager {
     const sessionScoringMode: SessionScoringMode = input.sessionScoringMode ?? "placement";
 
     const roomTeams = createDefaultRoomTeams();
+    const hostId = generateId();
     const room: RoomRuntime = {
       id: roomId,
       code,
       name,
       status: "lobby",
       sessionScoringMode,
+      hostParticipantId: hostId,
       roomTeams,
       createdAt: now,
       closedAt: null,
@@ -363,7 +366,7 @@ export class RoomManager {
 
     const deviceToken = generateDeviceToken();
     const participant: ParticipantRuntime = {
-      id: generateId(),
+      id: hostId,
       roomId,
       deviceTokenHash: hashDeviceToken(deviceToken),
       clubProfileId: profile?.id ?? null,
@@ -391,6 +394,7 @@ export class RoomManager {
         name,
         status: "lobby",
         sessionScoringMode,
+        hostParticipantId: hostId,
         roomTeamsJson: JSON.stringify(roomTeams),
         createdAt: now,
         closedAt: null,
@@ -905,6 +909,18 @@ export class RoomManager {
       return;
     }
     if (!msg.isGm && target.isGm) {
+      if (
+        room.hostParticipantId !== null &&
+        target.id === room.hostParticipantId &&
+        actor.id !== room.hostParticipantId
+      ) {
+        this.sendError(
+          socket,
+          "CANNOT_DEMOTE_HOST",
+          "The original host cannot be removed as Game Master by a Co-GM.",
+        );
+        return;
+      }
       let gmCount = 0;
       for (const participant of room.participants.values()) {
         if (participant.isGm) gmCount += 1;
@@ -1033,6 +1049,14 @@ export class RoomManager {
     const target = room.participants.get(msg.targetParticipantId);
     if (!target) {
       this.sendError(socket, "PARTICIPANT_NOT_FOUND", "That participant is not in the room.");
+      return;
+    }
+    if (room.hostParticipantId !== null && target.id === room.hostParticipantId) {
+      this.sendError(
+        socket,
+        "CANNOT_KICK_HOST",
+        "The original host cannot be removed from the room.",
+      );
       return;
     }
 
@@ -2137,12 +2161,15 @@ export class RoomManager {
       name: room.name,
       status: room.status,
       sessionScoringMode: room.sessionScoringMode,
-      participants: [...room.participants.values()].map((p) => this.toPublicParticipant(p)),
+      participants: [...room.participants.values()].map((p) =>
+        this.toPublicParticipant(p, room.hostParticipantId),
+      ),
       activeGameId: room.activeGame?.gameId ?? null,
       selectedGameId: room.selectedGameId,
       selectedGameConfig: room.selectedGameConfig,
       gameHistoryCount: room.gameHistoryCount,
       createdAt: room.createdAt,
+      hostParticipantId: room.hostParticipantId,
       roomTeams: this.resolveRoomTeamsPublic(room),
       allGmsDisconnectedSince: room.allGmsDisconnectedSince,
     };
@@ -2293,13 +2320,17 @@ export class RoomManager {
     }));
   }
 
-  private toPublicParticipant(participant: ParticipantRuntime): ParticipantPublic {
+  private toPublicParticipant(
+    participant: ParticipantRuntime,
+    hostParticipantId: string | null = null,
+  ): ParticipantPublic {
     return {
       id: participant.id,
       nickname: participant.nickname,
       avatarColor: participant.avatarColor,
       avatarIcon: participant.avatarIcon,
       isGm: participant.isGm,
+      isHost: hostParticipantId !== null && participant.id === hostParticipantId,
       gmMode: participant.gmMode,
       connected: participant.connected,
       sessionPoints: participant.sessionPoints,
@@ -2637,12 +2668,19 @@ export class RoomManager {
       .where(eq(gameResults.roomId, roomRow.id))
       .get();
 
+    const restoredHostId =
+      roomRow.hostParticipantId ??
+      participantRows.find((row) => row.isGm)?.id ??
+      participantRows[0]?.id ??
+      null;
+
     const room: RoomRuntime = {
       id: roomRow.id,
       code: roomRow.code,
       name: roomRow.name,
       status,
       sessionScoringMode,
+      hostParticipantId: restoredHostId,
       roomTeams: parseRoomTeamsJson(roomRow.roomTeamsJson),
       createdAt: roomRow.createdAt,
       closedAt: roomRow.closedAt,

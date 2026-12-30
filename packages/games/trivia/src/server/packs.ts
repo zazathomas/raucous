@@ -1477,7 +1477,7 @@ const musicSportsQuestions: TriviaQuestion[] = [
   {
     id: "sports-21",
     type: "multiple_choice",
-    prompt: "Which artist holds the record for the most Grammy Awards won?",
+    prompt: "As of 2026, which artist holds the record for the most Grammy Awards won?",
     options: ["Beyoncé", "Taylor Swift", "Jay-Z", "Alison Krauss"],
     correctIndex: 0,
     explanation: "Beyoncé tops the all-time list of Grammy winners, with more than 30 trophies.",
@@ -1517,7 +1517,7 @@ const musicSportsQuestions: TriviaQuestion[] = [
   {
     id: "sports-25",
     type: "true_false",
-    prompt: "Usain Bolt's 100 metres world record of 9.58 seconds, set in 2009, is still the record.",
+    prompt: "As of 2026, Usain Bolt's 100 metres world record of 9.58 seconds, set in 2009, is still the record.",
     correctBool: true,
     explanation: "Bolt ran 9.58 seconds at the 2009 World Championships in Berlin.",
     category: "Athletics",
@@ -1885,7 +1885,7 @@ const nigeriaQuestions: TriviaQuestion[] = [
   {
     id: "nigeria-31",
     type: "true_false",
-    prompt: "Nigeria's Super Eagles won the men's Olympic football gold medal at Atlanta 1996.",
+    prompt: "Nigeria won the men's Olympic football gold medal at Atlanta 1996.",
     correctBool: true,
     explanation:
       "Nigeria beat Argentina 3–2 in the 1996 Olympic final, becoming the first African side to win the men's football tournament.",
@@ -2261,7 +2261,7 @@ const nairaHistoryQuestions: TriviaQuestion[] = [
     ],
     correctIndex: 0,
     explanation:
-      "The Lyttleton Constitution of 1954, named after Oliver Lyttleton, set up Nigeria's federal structure of regions.",
+      "The Lyttleton Constitution of 1954, named after British colonial secretary Oliver Lyttelton, set up Nigeria's federal structure of regions.",
     category: "History",
     difficulty: "hard",
     pointsMultiplier: 2,
@@ -2669,7 +2669,7 @@ const naijaPopQuestions: TriviaQuestion[] = [
     ],
     correctIndex: 0,
     explanation:
-      "Tems wrote “Lift Me Up” for the Black Panther: Wakanda Forever soundtrack alongside Rihanna, Ryan Coogler and Ludwig Göransson.",
+      "Tems co-wrote “Lift Me Up” with Rihanna and Ryan Coogler for the Black Panther: Wakanda Forever soundtrack.",
     category: "Afrobeats",
     difficulty: "hard",
     pointsMultiplier: 2,

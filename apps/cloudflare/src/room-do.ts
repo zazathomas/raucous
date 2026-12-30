@@ -110,6 +110,7 @@ interface PersistedRoomState {
   name: string;
   status: RoomStatus;
   sessionScoringMode: SessionScoringMode;
+  hostParticipantId?: string | null;
   roomTeams: RoomTeamsRuntime;
   createdAt: number;
   closedAt: number | null;
@@ -489,6 +490,7 @@ export class RoomDO extends DurableObject<Env> {
       name,
       status: "lobby",
       sessionScoringMode,
+      hostParticipantId: participant.id,
       roomTeams,
       createdAt: now,
       closedAt: null,
@@ -1055,6 +1057,15 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
     if (!msg.isGm && target.isGm) {
+      const hostId = this.getHostParticipantId(room);
+      if (hostId !== null && target.id === hostId && actor.id !== hostId) {
+        this.sendError(
+          ws,
+          "CANNOT_DEMOTE_HOST",
+          "The original host cannot be removed as Game Master by a Co-GM.",
+        );
+        return;
+      }
       const gmCount = room.participants.filter((p) => p.isGm).length;
       if (gmCount <= 1) {
         this.sendError(ws, "LAST_GM_REQUIRED", "At least one GM is required in the room.");
@@ -1160,6 +1171,15 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
     const target = room.participants[targetIdx]!;
+    const hostId = this.getHostParticipantId(room);
+    if (hostId !== null && target.id === hostId) {
+      this.sendError(
+        ws,
+        "CANNOT_KICK_HOST",
+        "The original host cannot be removed from the room.",
+      );
+      return;
+    }
     room.participants.splice(targetIdx, 1);
 
     let teamsChanged = false;
@@ -2177,6 +2197,7 @@ export class RoomDO extends DurableObject<Env> {
           avatarColor: p.avatarColor,
           avatarIcon: p.avatarIcon,
           isGm: p.isGm,
+          isHost: this.getHostParticipantId(room) === p.id,
           gmMode: p.gmMode,
           connected: p.connected,
           sessionPoints: p.sessionPoints,
@@ -2190,9 +2211,15 @@ export class RoomDO extends DurableObject<Env> {
       selectedGameConfig: room.selectedGameConfig,
       gameHistoryCount: room.gameHistoryCount,
       createdAt: room.createdAt,
+      hostParticipantId: this.getHostParticipantId(room),
       roomTeams: this.resolveRoomTeamsPublic(room),
       allGmsDisconnectedSince: room.allGmsDisconnectedSince,
     };
+  }
+
+  private getHostParticipantId(room: PersistedRoomState): string | null {
+    if (room.hostParticipantId) return room.hostParticipantId;
+    return room.participants.find((p) => p.isGm)?.id ?? room.participants[0]?.id ?? null;
   }
 
   private resolveRoomTeamsPublic(room: PersistedRoomState): RoomTeamsState {

@@ -92,6 +92,57 @@ export async function run() {
     });
     report.check("P1", "D1", "Room state unchanged after non-GM mutation barrage", baseline === afterBarrage, `${baseline} -> ${afterBarrage}`);
 
+    // Promoted Co-GM cannot demote or kick the original host (WS + live UI)
+    authHost.send({ type: "room:set_gm", targetParticipantId: authSeats[1].participantId, isGm: true });
+    await g1.waitFor((c) => c.self?.isGm === true, 4000);
+    const coGmDemoteHostErr = await g1.sendExpectError(
+      { type: "room:set_gm", targetParticipantId: authSeats[0].participantId, isGm: false },
+      3000,
+    );
+    report.check(
+      "P1",
+      "D1",
+      "Promoted Co-GM cannot remove original host from GM",
+      coGmDemoteHostErr?.code === "CANNOT_DEMOTE_HOST" && authHost.self?.isGm === true,
+      coGmDemoteHostErr ? `${coGmDemoteHostErr.code}: ${coGmDemoteHostErr.message}` : "no error returned",
+    );
+    const coGmKickHostErr = await g1.sendExpectError(
+      { type: "room:kick_participant", targetParticipantId: authSeats[0].participantId },
+      3000,
+    );
+    report.check(
+      "P1",
+      "D1",
+      "Promoted Co-GM cannot kick original host from the room",
+      coGmKickHostErr?.code === "CANNOT_KICK_HOST" && authHost.room?.participants?.some((p) => p.id === authSeats[0].participantId),
+      coGmKickHostErr ? `${coGmKickHostErr.code}: ${coGmKickHostErr.message}` : "no error returned",
+    );
+
+    const coGmPhone = await openPhone(browser, tracker, {
+      path: `/room/${authCode}`,
+      session: authSeats[1],
+      theme: "clubhouse",
+      label: "co-gm-host-guard",
+    });
+    await coGmPhone.page.waitForSelector("text=At the Table", { timeout: 10000 });
+    await sleep(250);
+    const hostRowHasRemoveGm = await coGmPhone.page
+      .locator("li", { hasText: "AuthHost" })
+      .locator("button", { hasText: /Remove GM|Kick/i })
+      .count();
+    report.check(
+      "P1",
+      "D1",
+      "Co-GM lobby UI hides Remove GM / Kick controls on original host row",
+      hostRowHasRemoveGm === 0,
+      `hostRowControls=${hostRowHasRemoveGm}`,
+    );
+    await coGmPhone.ctx.close();
+
+    // Restore g1 back to regular non-GM before subsequent non-GM checks
+    authHost.send({ type: "room:set_gm", targetParticipantId: authSeats[1].participantId, isGm: false });
+    await g1.waitFor((c) => c.self?.isGm === false, 4000);
+
     // Stage socket cannot mutate room
     try {
       authStage.send({ type: "room:update_settings", name: "STAGE_HIJACK" });

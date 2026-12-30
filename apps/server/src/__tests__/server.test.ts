@@ -2645,6 +2645,160 @@ describe("sole-GM disconnect rescue", () => {
   }, 15_000);
 });
 
+describe("original host GM protection", () => {
+  it("prevents a promoted Co-GM from demoting or kicking the original host while allowing normal Co-GM actions", async () => {
+    const { app } = await createTestApp();
+    let hostSocket: TestSocket | undefined;
+    let bobSocket: TestSocket | undefined;
+    let carolSocket: TestSocket | undefined;
+
+    try {
+      const room = (
+        await injectJson<CreateRoomResponse>(app, {
+          method: "POST",
+          url: "/api/rooms",
+          payload: { nickname: "Ada", roomName: "Host Guard Room" },
+        })
+      ).body;
+      const bob = (
+        await injectJson<JoinRoomResponse>(app, {
+          method: "POST",
+          url: `/api/rooms/${room.roomCode}/join`,
+          payload: { nickname: "Bob" },
+        })
+      ).body;
+      const carol = (
+        await injectJson<JoinRoomResponse>(app, {
+          method: "POST",
+          url: `/api/rooms/${room.roomCode}/join`,
+          payload: { nickname: "Carol" },
+        })
+      ).body;
+
+      const { wsUrl } = await listen(app);
+      hostSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(room.deviceToken)}`,
+      );
+      const initSnap = await hostSocket.waitFor((m) => m.type === "room:snapshot");
+      expect(initSnap.room.hostParticipantId).toBe(room.participantId);
+      expect(participantOf(initSnap, room.participantId)?.isHost).toBe(true);
+
+      bobSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(bob.deviceToken)}`,
+      );
+      await bobSocket.waitFor((m) => m.type === "room:snapshot");
+
+      carolSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(carol.deviceToken)}`,
+      );
+      await carolSocket.waitFor((m) => m.type === "room:snapshot");
+
+      // Original host promotes Bob to Co-GM.
+      let mark = bobSocket.mark();
+      hostSocket.send({
+        type: "room:set_gm",
+        targetParticipantId: bob.participantId,
+        isGm: true,
+      });
+      const promotedSnap = await bobSocket.waitFor(
+        (m) => m.type === "room:snapshot" && participantOf(m, bob.participantId)?.isGm === true,
+        { fromIndex: mark },
+      );
+      expect(participantOf(promotedSnap, bob.participantId)?.isHost).toBe(false);
+      expect(participantOf(promotedSnap, room.participantId)?.isHost).toBe(true);
+
+      // Co-GM Bob cannot demote the original host.
+      mark = bobSocket.mark();
+      bobSocket.send({
+        type: "room:set_gm",
+        targetParticipantId: room.participantId,
+        isGm: false,
+      });
+      const demoteErr = await bobSocket.waitFor(
+        (m) => m.type === "error" && m.code === "CANNOT_DEMOTE_HOST",
+        { fromIndex: mark },
+      );
+      expect(demoteErr.code).toBe("CANNOT_DEMOTE_HOST");
+
+      // Co-GM Bob cannot kick the original host either.
+      mark = bobSocket.mark();
+      bobSocket.send({
+        type: "room:kick_participant",
+        targetParticipantId: room.participantId,
+      });
+      const kickErr = await bobSocket.waitFor(
+        (m) => m.type === "error" && m.code === "CANNOT_KICK_HOST",
+        { fromIndex: mark },
+      );
+      expect(kickErr.code).toBe("CANNOT_KICK_HOST");
+
+      // Co-GM Bob can still promote and demote Carol.
+      mark = bobSocket.mark();
+      bobSocket.send({
+        type: "room:set_gm",
+        targetParticipantId: carol.participantId,
+        isGm: true,
+      });
+      const carolPromoted = await bobSocket.waitFor(
+        (m) => m.type === "room:snapshot" && participantOf(m, carol.participantId)?.isGm === true,
+        { fromIndex: mark },
+      );
+      expect(participantOf(carolPromoted, room.participantId)?.isGm).toBe(true);
+
+      mark = bobSocket.mark();
+      bobSocket.send({
+        type: "room:set_gm",
+        targetParticipantId: carol.participantId,
+        isGm: false,
+      });
+      await bobSocket.waitFor(
+        (m) => m.type === "room:snapshot" && participantOf(m, carol.participantId)?.isGm === false,
+        { fromIndex: mark },
+      );
+
+      // Original host can voluntarily step down when another GM exists, and can be restored.
+      mark = hostSocket.mark();
+      hostSocket.send({
+        type: "room:set_gm",
+        targetParticipantId: room.participantId,
+        isGm: false,
+      });
+      const steppedDown = await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && participantOf(m, room.participantId)?.isGm === false,
+        { fromIndex: mark },
+      );
+      expect(participantOf(steppedDown, room.participantId)?.isGm).toBe(false);
+
+      mark = hostSocket.mark();
+      bobSocket.send({
+        type: "room:set_gm",
+        targetParticipantId: room.participantId,
+        isGm: true,
+      });
+      await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && participantOf(m, room.participantId)?.isGm === true,
+        { fromIndex: mark },
+      );
+
+      // Original host can demote Co-GM Bob cleanly.
+      mark = hostSocket.mark();
+      hostSocket.send({
+        type: "room:set_gm",
+        targetParticipantId: bob.participantId,
+        isGm: false,
+      });
+      const bobDemoted = await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && participantOf(m, bob.participantId)?.isGm === false,
+        { fromIndex: mark },
+      );
+      expect(participantOf(bobDemoted, bob.participantId)?.isGm).toBe(false);
+    } finally {
+      closeSockets(...[hostSocket, bobSocket, carolSocket].filter((s): s is TestSocket => Boolean(s)));
+      await app.close();
+    }
+  }, 15_000);
+});
+
 /* -------------------------------------------------------------------------- */
 /* Tests: idle room eviction                                                  */
 /* -------------------------------------------------------------------------- */

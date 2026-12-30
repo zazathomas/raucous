@@ -721,15 +721,16 @@ const NAIJA_FOLKTALE_ITEMS: RiddleItem[] = [
     difficulty: "easy",
   },
   {
-    id: "naija-cassava",
+    id: "naija-mango",
     riddle:
-      "I am a long brown root pulled from the earth; my flesh is bitter until it is boiled or grated, and my squeezed grains become a famous flaky lunch. What am I?",
-    answer: "cassava",
-    aliases: ["cassava tuber", "manioc", "tapioca root", "akpu"],
-    hint: "The starchy root that gets grated, squeezed, and roasted into flakes.",
-    explanation: "Cassava is a starchy root that becomes garri, fufu, or akpu once processed.",
+      "I hang in golden clusters on a leafy tree during the hot season, and children throw stones to bring me down for my sweet juicy flesh. What am I?",
+    answer: "mango",
+    aliases: ["mangoes", "mangos", "a mango", "mango fruit", "ripe mango"],
+    hint: "A sweet tropical fruit with a large flat seed and golden flesh.",
+    explanation:
+      "Mango is a sweet tropical fruit that ripens in Nigeria's hot season and is eaten fresh or sliced with pepper.",
     category: "Naija Kitchen",
-    difficulty: "medium",
+    difficulty: "easy",
   },
   {
     id: "naija-puff-puff",
@@ -1503,7 +1504,7 @@ const LATERAL_ITEMS: RiddleItem[] = [
     riddle:
       "A man lives on the tenth floor. Every morning he rides the lift all the way down, but every evening he stops at the seventh floor and walks the rest. When it rains, he rides straight to the tenth. Why?",
     answer: "he is short",
-    aliases: ["he's short", "he is a dwarf", "short man", "he is too short", "dwarf"],
+    aliases: ["he's short", "short man", "he is too short", "he is not tall"],
     hint: "The buttons above the seventh floor sit out of his reach.",
     explanation: "He can only reach the seventh-floor button; on rainy days he carries an umbrella to press the tenth.",
     category: "Lateral",
@@ -2166,15 +2167,15 @@ const NAIJA_BRAINBUSTERS_ITEMS: RiddleItem[] = [
     difficulty: "medium",
   },
   {
-    id: "nbb-molue",
+    id: "nbb-naira",
     riddle:
-      "I am the huge, long, yellow Lagos bus with open windows and conductors who hang from the door shouting street names. What am I?",
-    answer: "molue",
-    aliases: ["molue bus", "lagos molue", "big lagos bus"],
-    hint: "The giant commuter bus that carries dozens of Lagos passengers for a small fare.",
-    explanation: "A molue is a large Lagos commuter bus, famous for crowded aisles and zealous conductors.",
-    category: "Lagos Life",
-    difficulty: "hard",
+      "I arrived on 1 January 1973 to replace the pound, and I am divided into one hundred kobo. What am I?",
+    answer: "naira",
+    aliases: ["nigerian naira", "the naira", "ngn", "naira note"],
+    hint: "Nigeria's official money, divided into 100 kobo.",
+    explanation: "The naira replaced the Nigerian pound on 1 January 1973 at a rate of two naira to one pound.",
+    category: "Naija Pride",
+    difficulty: "medium",
   },
   {
     id: "nbb-detty-december",
@@ -2212,7 +2213,7 @@ const NAIJA_BRAINBUSTERS_ITEMS: RiddleItem[] = [
   {
     id: "nbb-fela-kuti",
     riddle:
-      "I am the legendary Nigerian saxophonist and bandleader who performed at the Shrine and called Africa 'Lady'. Who am I?",
+      "I am the fearless Nigerian saxophonist and bandleader whose Africa 70 and later Egypt 80 bands shook the Afrika Shrine and wove funk and jazz into Yoruba rhythm. Who am I?",
     answer: "fela kuti",
     aliases: ["fela", "fela anikulapo kuti", "abami eda"],
     hint: "The fearless Afrobeat pioneer whose band was Egypt 80.",

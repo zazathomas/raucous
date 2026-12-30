@@ -27,6 +27,7 @@ export const rooms = sqliteTable("rooms", {
   status: text("status").notNull(),
   /** 'placement' | 'raw' */
   sessionScoringMode: text("session_scoring_mode").notNull(),
+  hostParticipantId: text("host_participant_id"),
   roomTeamsJson: text("room_teams_json"),
   createdAt: integer("created_at").notNull(),
   closedAt: integer("closed_at"),
