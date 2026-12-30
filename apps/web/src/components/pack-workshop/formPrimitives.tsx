@@ -158,13 +158,13 @@ export function SubcategoryPicker({
           )}
         >
           <Plus className="h-3.5 w-3.5" />
-          Custom Subcategory
+          Custom Category
         </button>
       </div>
       {showCustomInput ? (
         <div className="mt-2">
           <label className="sr-only" htmlFor={idPrefix + "-custom"}>
-            Custom subcategory name
+            Custom category name
           </label>
           <input
             ref={customInputRef}

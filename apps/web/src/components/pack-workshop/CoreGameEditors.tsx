@@ -203,7 +203,7 @@ export function TriviaQuestionCard({
             className={INPUT_CLASS}
           />
           <p className="mt-1 text-xs leading-snug text-stone">
-            A per-question detail — separate from the pack’s Trivia Subcategory.
+            A per-question detail — separate from the pack’s Trivia Category.
           </p>
         </div>
       </div>

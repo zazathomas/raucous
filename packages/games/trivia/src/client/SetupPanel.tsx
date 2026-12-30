@@ -896,7 +896,7 @@ export function SetupPanel({
 
   const poolHint =
     selectedSubcategoryCount > 0
-      ? `${selectedSubcategoryCount} ${selectedSubcategoryCount === 1 ? "subcategory" : "subcategories"} · ${availableQuestions} questions in pool`
+      ? `${selectedSubcategoryCount} ${selectedSubcategoryCount === 1 ? "category" : "categories"} · ${availableQuestions} questions in pool`
       : "Nothing selected — General Knowledge will be used as a fallback.";
 
   const modeLabel = config.mode === "teams" ? "Squads" : "Individuals";
@@ -935,7 +935,7 @@ export function SetupPanel({
       id: "categories",
       shortLabel: "Topics",
       title: "Categories & Decks",
-      subtitle: "Pick subcategories or fine-tune individual packs.",
+      subtitle: "Pick categories or fine-tune individual packs.",
       content: (
         <>
           {/* Subcategory selection */}
@@ -951,7 +951,7 @@ export function SetupPanel({
             >
               <SectionTitle
                 icon={<Layers size={17} />}
-                title="Trivia Subcategories"
+                title="Trivia Categories"
                 hint={poolHint}
               />
               {onOpenPackEditor ? (
@@ -1135,7 +1135,7 @@ export function SetupPanel({
             <SectionTitle
               icon={<SlidersHorizontal size={17} />}
               title="Fine-Tune Packs"
-              hint="Open to cherry-pick individual packs inside each subcategory."
+              hint="Open to cherry-pick individual packs inside each category."
             />
             <button
               type="button"

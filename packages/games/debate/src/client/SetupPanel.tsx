@@ -670,7 +670,7 @@ export function SetupPanel({
               color: PALETTE.muted,
             }}
           >
-            Subcategory / Edition
+            Category / Edition
           </div>
           {activeEdition !== "All" && activeEditionOption ? (
             <button
@@ -711,7 +711,7 @@ export function SetupPanel({
 
         <div
           role="group"
-          aria-label="Subcategory or edition"
+          aria-label="Category or edition"
           style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
         >
           {[

@@ -129,12 +129,12 @@ export function ImportView({
         {isTrivia ? (
           <div className="sm:col-span-2">
             <SubcategoryPicker
-              label="Trivia Subcategory (if missing in JSON)"
+              label="Trivia Category (if missing in JSON)"
               idPrefix="import-trivia-subcategory"
               value={importCategory}
               onChange={onImportCategoryChange}
               options={availableSubcategories}
-              helperText="Used when the JSON has no category field. Pick a house subcategory or create your own."
+              helperText="Used when the JSON has no category field. Pick a house category or create your own."
             />
           </div>
         ) : (

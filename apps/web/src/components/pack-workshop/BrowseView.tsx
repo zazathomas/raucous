@@ -169,11 +169,11 @@ export function BrowseView({
           {subcategoryFilters.length > 0 ? (
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone">
-                Subcategory
+                Category
               </p>
               <div
                 role="group"
-                aria-label={"Filter " + meta.label + " packs by subcategory"}
+                aria-label={"Filter " + meta.label + " packs by category"}
                 className="g-scroll-fade-x -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 pr-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
                 <FilterChip

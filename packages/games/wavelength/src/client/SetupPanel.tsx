@@ -670,7 +670,7 @@ export function SetupPanel({
               color: PALETTE.muted,
             }}
           >
-            Subcategory / Edition
+            Category / Edition
           </div>
           <button
             type="button"

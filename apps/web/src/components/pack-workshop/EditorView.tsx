@@ -104,14 +104,14 @@ export function EditorView({
           />
         </div>
         <SubcategoryPicker
-          label={isTrivia ? "Trivia Subcategory" : isImposter ? "Deck Category" : "Category"}
+          label={isTrivia ? "Trivia Category" : isImposter ? "Deck Category" : "Category"}
           idPrefix={isTrivia ? "pack-trivia-subcategory" : "pack-" + gameId + "-subcategory"}
           value={editor.draftCategory}
           onChange={editor.setDraftCategory}
           options={availableSubcategories}
           helperText={
             isTrivia
-              ? "Groups this pack in the workshop and in game setup. Pick a house subcategory or create your own."
+              ? "Groups this pack in the workshop and in game setup. Pick a house category or create your own."
               : "Groups this pack in the workshop and in game setup. Pick an existing category or create your own."
           }
         />
