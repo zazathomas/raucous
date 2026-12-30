@@ -13,6 +13,7 @@ import {
   DoOrDrinkCardEditor,
   NaWhoPromptCard,
   NpatCategoryCard,
+  RiddleCardEditor,
   SpectrumCardEditor,
   TabooCardEditor,
   WordShakeWordEditor,
@@ -695,6 +696,60 @@ export function WavelengthEditorSection({ editor }: { editor: PackEditorHandle }
         </div>
       )}
       <AddAnotherButton label="Add Spectrum" onClick={editor.addWavelengthItem} />
+    </section>
+  );
+}
+
+export function RiddleEditorSection({ editor }: { editor: PackEditorHandle }): JSX.Element {
+  return (
+    <section className="space-y-3">
+      <EditorSectionHeader
+        title="Riddles"
+        count={editor.draftRiddles.length}
+        actionLabel="Add Riddle"
+        onAction={editor.addRiddleItem}
+      />
+      <BulkPastePanel
+        title="Bulk paste riddles"
+        text={editor.bulkText}
+        onTextChange={editor.setBulkText}
+        placeholder={
+          "One riddle per line. Optional pipe format:\nI have towns but no houses... | A map | map, atlas | Bank alert vs brunch | Explanation | Classic | easy"
+        }
+        ariaLabel="Bulk Riddle Me This riddles"
+        onAdd={editor.addBulkRiddles}
+      >
+        <div className="grid gap-2 sm:grid-cols-2">
+          <BulkCategoryInput
+            value={editor.bulkCategory}
+            onChange={editor.setBulkCategory}
+            ariaLabel="Bulk riddle default category"
+          />
+          <SegmentedOptions
+            options={DIFFICULTY_OPTIONS}
+            value={editor.bulkDifficulty}
+            onChange={editor.setBulkDifficulty}
+          />
+        </div>
+      </BulkPastePanel>
+      {editor.draftRiddles.length === 0 ? (
+        <EmptyDraftNotice>
+          No riddles yet. Paste a list above or tap “Add Riddle”.
+        </EmptyDraftNotice>
+      ) : (
+        <div className="space-y-3">
+          {editor.draftRiddles.map((item, index) => (
+            <RiddleCardEditor
+              key={item.id}
+              index={index}
+              item={item}
+              onChange={(patch) => editor.updateRiddleItem(index, patch)}
+              onRemove={() => editor.removeRiddleItem(index)}
+            />
+          ))}
+        </div>
+      )}
+      <AddAnotherButton label="Add Riddle" onClick={editor.addRiddleItem} />
     </section>
   );
 }

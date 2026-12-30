@@ -9,7 +9,7 @@ import { BUILTIN_TRIVIA_SUBCATEGORIES, DEFAULT_TRIVIA_SUBCATEGORY } from "./samp
 import type { WorkshopGameId } from "./types";
 
 /* -------------------------------------------------------------------------- */
-/* Game metadata for the 11 Workshop families                                 */
+/* Game metadata for the 12 Workshop families                                 */
 /* -------------------------------------------------------------------------- */
 
 export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
@@ -24,6 +24,7 @@ export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
   "doordrink",
   "wavelength",
   "wordshake",
+  "riddles",
 ];
 
 export interface GameMeta {
@@ -149,6 +150,17 @@ export const GAME_META: Record<WorkshopGameId, GameMeta> = {
     defaultCategory: "Bonus Word",
     titlePlaceholder: "Word Shake Bonus Words",
     tone: "sage",
+  },
+  riddles: {
+    label: "Riddles",
+    fullLabel: "Riddle Me This",
+    packNoun: "pack",
+    packNounCap: "Pack",
+    itemNoun: "riddle",
+    itemNounPlural: "riddles",
+    defaultCategory: "Classic",
+    titlePlaceholder: "Friday Night Riddles",
+    tone: "plum",
   },
 };
 

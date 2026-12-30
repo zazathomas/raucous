@@ -9,7 +9,7 @@ This package (`apps/cloudflare/`) runs **Raucous — Play Loud** completely serv
 | **React PWA, icons & 6 reaction MP3s** | **Workers Static Assets** (`../web/dist`) | Unlimited free requests; `run_worker_first: ["/api/*", "/ws/*"]` ensures static files never touch your 100k/day Worker budget. |
 | **Live Rooms & Real-Time WebSockets** | **SQLite-backed Durable Object (`RoomDO`)** | Available on the Free Plan (`100k req/day`, `13,000 GB-s/day`). Uses **WebSocket Hibernation** (`ctx.acceptWebSocket` + `setWebSocketAutoResponse` for pings) and **DO Alarms** for game timers, so idle rooms burn **0 GB-s** and incoming WS messages bill at **20:1**. |
 | **Big Screen `/tv` Pairing** | **SQLite-backed Durable Object (`TvPairingDO`)** | Hibernatable WebSockets + edge ping auto-response. |
-| **Club Profiles, Leaderboards & Custom Packs** | **Cloudflare D1** (`5M reads/day`, `100k writes/day`, `5 GB`) | All 49 built-in packs are served directly from Worker memory (**0 D1 reads**); D1 stores only Club Profiles, custom packs, and completed match results. |
+| **Club Profiles, Leaderboards & Custom Packs** | **Cloudflare D1** (`5M reads/day`, `100k writes/day`, `5 GB`) | All 59 built-in packs are served directly from Worker memory (**0 D1 reads**); D1 stores only Club Profiles, custom packs, and completed match results. |
 | **PIN Hashing** | **Web Crypto `PBKDF2-SHA256`** | Native BoringSSL `crypto.subtle` (~1–2 ms CPU) — stays safely inside the **10 ms Free Plan CPU limit**. |
 
 ## Local Development & Testing

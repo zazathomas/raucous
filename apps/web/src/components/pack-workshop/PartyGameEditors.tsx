@@ -21,6 +21,7 @@ import type {
   DoOrDrinkDraft,
   NaWhoDraft,
   NpatDraft,
+  RiddleDraft,
   SpectrumDraft,
   TabooDraft,
   WordShakeDraft,
@@ -206,6 +207,140 @@ export function WordShakeWordEditor({
           onChange={(event) => onChange({ hint: event.target.value })}
           placeholder="Party rice everyone fights over"
           maxLength={120}
+          className={INPUT_CLASS}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function RiddleCardEditor({
+  index,
+  item,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  item: RiddleDraft;
+  onChange: (patch: Partial<RiddleDraft>) => void;
+  onRemove: () => void;
+}): JSX.Element {
+  return (
+    <div className="space-y-3 rounded-2xl border border-line bg-card p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-stone">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink text-[11px] font-bold text-cream tabular-nums">
+            {index + 1}
+          </span>
+          Riddle
+        </span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={"Remove riddle " + (index + 1)}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-full text-stone transition-colors hover:bg-terracotta-soft hover:text-terracotta"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div>
+        <label className={LABEL_CLASS} htmlFor={"rd-riddle-" + item.id}>
+          Riddle text
+        </label>
+        <textarea
+          id={"rd-riddle-" + item.id}
+          value={item.riddle}
+          onChange={(event) => onChange({ riddle: event.target.value })}
+          placeholder="I have towns but no houses, forests but no trees..."
+          maxLength={420}
+          rows={3}
+          className={TEXTAREA_CLASS}
+        />
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"rd-answer-" + item.id}>
+            Answer
+          </label>
+          <input
+            id={"rd-answer-" + item.id}
+            value={item.answer}
+            onChange={(event) => onChange({ answer: event.target.value })}
+            placeholder="A map"
+            maxLength={100}
+            className={INPUT_CLASS}
+          />
+        </div>
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"rd-aliases-" + item.id}>
+            Accepted aliases (comma separated)
+          </label>
+          <input
+            id={"rd-aliases-" + item.id}
+            value={item.aliasesText}
+            onChange={(event) => onChange({ aliasesText: event.target.value })}
+            placeholder="map, world map, atlas"
+            maxLength={200}
+            className={INPUT_CLASS}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"rd-category-" + item.id}>
+            Category
+          </label>
+          <input
+            id={"rd-category-" + item.id}
+            value={item.category}
+            onChange={(event) => onChange({ category: event.target.value })}
+            placeholder="Classic"
+            maxLength={40}
+            className={INPUT_CLASS}
+          />
+        </div>
+        <div>
+          <p className={LABEL_CLASS}>Difficulty</p>
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-card-alt p-1">
+            {DIFFICULTY_OPTIONS.map((option) => (
+              <SegmentedButton
+                key={option.value}
+                active={item.difficulty === option.value}
+                label={option.label}
+                onClick={() => onChange({ difficulty: option.value })}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label className={LABEL_CLASS} htmlFor={"rd-hint-" + item.id}>
+          Hint (optional)
+        </label>
+        <input
+          id={"rd-hint-" + item.id}
+          value={item.hint}
+          onChange={(event) => onChange({ hint: event.target.value })}
+          placeholder="Fold me up and put me in your pocket on a road trip"
+          maxLength={200}
+          className={INPUT_CLASS}
+        />
+      </div>
+
+      <div>
+        <label className={LABEL_CLASS} htmlFor={"rd-explanation-" + item.id}>
+          Explanation (optional)
+        </label>
+        <input
+          id={"rd-explanation-" + item.id}
+          value={item.explanation}
+          onChange={(event) => onChange({ explanation: event.target.value })}
+          placeholder="Why the answer works"
+          maxLength={240}
           className={INPUT_CLASS}
         />
       </div>

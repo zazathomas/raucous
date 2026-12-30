@@ -17,6 +17,7 @@ import {
   parseBulkNaWho,
   parseBulkNpat,
   parseBulkPrompts,
+  parseBulkRiddles,
   parseBulkSpectra,
   parseBulkTaboo,
   parseBulkTopics,
@@ -34,6 +35,7 @@ import {
   createBlankImposter,
   createBlankNaWho,
   createBlankNpat,
+  createBlankRiddle,
   createBlankSpectrum,
   createBlankTaboo,
   createBlankTrivia,
@@ -43,6 +45,7 @@ import {
   imposterDraftToPayload,
   naWhoDraftToPayload,
   npatDraftToPayload,
+  riddleDraftToPayload,
   tabooDraftToPayload,
   triviaDraftToPayload,
   wavelengthDraftToPayload,
@@ -56,6 +59,7 @@ import type {
   ImposterDraft,
   NaWhoDraft,
   NpatDraft,
+  RiddleDraft,
   SpectrumDraft,
   TabooDraft,
   TriviaDraft,
@@ -108,6 +112,7 @@ export interface PackEditorHandle {
   draftDoOrDrink: DoOrDrinkDraft[];
   draftWavelength: SpectrumDraft[];
   draftWordShake: WordShakeDraft[];
+  draftRiddles: RiddleDraft[];
 
   /* Bulk paste state */
   bulkText: string;
@@ -165,6 +170,9 @@ export interface PackEditorHandle {
   updateWordShakeItem: (index: number, patch: Partial<WordShakeDraft>) => void;
   removeWordShakeItem: (index: number) => void;
   addWordShakeItem: () => void;
+  updateRiddleItem: (index: number, patch: Partial<RiddleDraft>) => void;
+  removeRiddleItem: (index: number) => void;
+  addRiddleItem: () => void;
 
   /* Bulk paste appends */
   addBulkNpat: () => void;
@@ -174,6 +182,7 @@ export interface PackEditorHandle {
   addBulkDoOrDrink: () => void;
   addBulkSpectra: () => void;
   addBulkWordShake: () => void;
+  addBulkRiddles: () => void;
   addBulkTopics: () => void;
   addBulkWords: () => void;
   addBulkPrompts: () => void;
@@ -216,6 +225,7 @@ export function usePackEditor(): PackEditorHandle {
   const [draftDoOrDrink, setDraftDoOrDrink] = useState<DoOrDrinkDraft[]>([]);
   const [draftWavelength, setDraftWavelength] = useState<SpectrumDraft[]>([]);
   const [draftWordShake, setDraftWordShake] = useState<WordShakeDraft[]>([]);
+  const [draftRiddles, setDraftRiddles] = useState<RiddleDraft[]>([]);
 
   const [bulkText, setBulkText] = useState("");
   const [bulkCategory, setBulkCategory] = useState("");
@@ -358,6 +368,18 @@ export function usePackEditor(): PackEditorHandle {
     setDraftWordShake((prev) => [...prev, createBlankWordShake(fallbackCategory)]);
   }, [draftCategory, bulkCategory]);
 
+  const updateRiddleItem = useCallback((index: number, patch: Partial<RiddleDraft>) => {
+    setDraftRiddles((prev) => patchItem(prev, index, patch));
+  }, []);
+  const removeRiddleItem = useCallback((index: number) => {
+    setDraftRiddles((prev) => dropItem(prev, index));
+  }, []);
+  const addRiddleItem = useCallback(() => {
+    const fallbackCategory =
+      draftCategory.trim() || bulkCategory.trim() || GAME_META.riddles.defaultCategory;
+    setDraftRiddles((prev) => [...prev, createBlankRiddle(fallbackCategory)]);
+  }, [draftCategory, bulkCategory]);
+
   /* ---------------------------------------------------------------- */
   /* Bulk paste appends                                                */
   /* ---------------------------------------------------------------- */
@@ -461,6 +483,21 @@ export function usePackEditor(): PackEditorHandle {
     setBulkText("");
   }, [bulkText, bulkCategory, draftCategory]);
 
+  const addBulkRiddles = useCallback(() => {
+    const fallbackCategory =
+      bulkCategory.trim() || draftCategory.trim() || GAME_META.riddles.defaultCategory;
+    const parsed = parseBulkRiddles(bulkText, fallbackCategory, bulkDifficulty);
+    if (parsed.length === 0) {
+      setEditorError(
+        "Paste at least one riddle as Riddle | Answer (optional: aliases, hint, explanation) before adding.",
+      );
+      return;
+    }
+    setEditorError(null);
+    setDraftRiddles((prev) => [...prev, ...parsed]);
+    setBulkText("");
+  }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
+
   const addBulkTopics = useCallback(() => {
     const fallbackCategory =
       bulkCategory.trim() || draftCategory.trim() || DEFAULT_DEBATE_CATEGORY;
@@ -524,6 +561,7 @@ export function usePackEditor(): PackEditorHandle {
       setDraftWordShake(
         gameId === "wordshake" ? [createBlankWordShake(meta.defaultCategory)] : [],
       );
+      setDraftRiddles(gameId === "riddles" ? [createBlankRiddle(meta.defaultCategory)] : []);
       setBulkText("");
       setBulkCategory("");
       setBulkDifficulty("medium");
@@ -551,6 +589,7 @@ export function usePackEditor(): PackEditorHandle {
     setDraftDoOrDrink(drafts.doordrink);
     setDraftWavelength(drafts.wavelength);
     setDraftWordShake(drafts.wordshake);
+    setDraftRiddles(drafts.riddles);
     setBulkText("");
     setBulkDifficulty("medium");
     setBulkSpice("chaos");
@@ -664,6 +703,15 @@ export function usePackEditor(): PackEditorHandle {
             (draft, index) => wordshakeDraftToPayload(draft, index, category),
             category.trim() || GAME_META.wordshake.defaultCategory,
           );
+        case "riddles":
+          if (draftRiddles.length === 0) {
+            return { ok: false, error: "Add at least one riddle to the pack." };
+          }
+          return collectItems(
+            draftRiddles,
+            (draft, index) => riddleDraftToPayload(draft, index, category),
+            category.trim() || GAME_META.riddles.defaultCategory,
+          );
       }
     },
     [
@@ -679,6 +727,7 @@ export function usePackEditor(): PackEditorHandle {
       draftDoOrDrink,
       draftWavelength,
       draftWordShake,
+      draftRiddles,
     ],
   );
 
@@ -701,6 +750,7 @@ export function usePackEditor(): PackEditorHandle {
     draftDoOrDrink,
     draftWavelength,
     draftWordShake,
+    draftRiddles,
     bulkText,
     setBulkText,
     bulkCategory,
@@ -752,6 +802,9 @@ export function usePackEditor(): PackEditorHandle {
     updateWordShakeItem,
     removeWordShakeItem,
     addWordShakeItem,
+    updateRiddleItem,
+    removeRiddleItem,
+    addRiddleItem,
     addBulkNpat,
     addBulkTaboo,
     addBulkNaWho,
@@ -759,6 +812,7 @@ export function usePackEditor(): PackEditorHandle {
     addBulkDoOrDrink,
     addBulkSpectra,
     addBulkWordShake,
+    addBulkRiddles,
     addBulkTopics,
     addBulkWords,
     addBulkPrompts,

@@ -25,6 +25,7 @@ import {
   normalizeImposterImportItems,
   normalizeNaWhoImportItems,
   normalizeNpatImportItems,
+  normalizeRiddlesImportItems,
   normalizeTabooImportItems,
   normalizeWavelengthImportItems,
   normalizeWordShakeImportItems,
@@ -450,6 +451,15 @@ export function PackWorkshopModal({
         return;
       }
       items = normalized;
+    } else if (gameId === "riddles") {
+      const normalized = normalizeRiddlesImportItems(meta.items, category);
+      if (normalized.length === 0) {
+        setImportError(
+          "Each Riddle Me This item needs a riddle (min 4 chars) and an answer (plus optional aliases, hint, explanation, category, and difficulty).",
+        );
+        return;
+      }
+      items = normalized;
     }
 
     setImporting(true);
@@ -500,7 +510,7 @@ export function PackWorkshopModal({
 
   const modalSubtitle =
     view === "browse"
-      ? "Build packs & custom regional editions for all 11 games, or remix a built-in one."
+      ? "Build packs & custom regional editions for all 12 games, or remix a built-in one."
       : view === "edit"
         ? "Changes go live for this game room as soon as you save."
         : "Paste pack JSON or upload a .json file exported from another game night.";

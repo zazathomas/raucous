@@ -5,6 +5,10 @@ import type { DoOrDrinkView } from "@raucous/game-doordrink/shared";
 import type { ImposterView } from "@raucous/game-imposter/shared";
 import type { NaWhoView } from "@raucous/game-nawho/shared";
 import type { NpatView } from "@raucous/game-npat/shared";
+import type {
+  RiddlesPlayerView,
+  RiddlesStageView,
+} from "@raucous/game-riddles/shared";
 import type { TabooView } from "@raucous/game-taboo/shared";
 import type { TriviaView } from "@raucous/game-trivia/shared";
 import type { WavelengthView } from "@raucous/game-wavelength/shared";
@@ -134,7 +138,7 @@ async function waitForAllGameUpdates<TView>(
   );
 }
 
-describe("Full Game Night Integration (All 11 Games + 3-Tier Leaderboards)", () => {
+describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () => {
   let instance: CreateAppResult | null = null;
   const openSockets: TestSocket[] = [];
 
@@ -160,7 +164,7 @@ describe("Full Game Night Integration (All 11 Games + 3-Tier Leaderboards)", () 
     const wsBase = address.replace(/^http/, "ws");
 
     // 1. Verify games & built-in packs seeded
-    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 3 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial + 4 Word Shake = 53)
+    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 3 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial + 4 Word Shake + 6 Riddle Me This = 59)
     const gamesRes = await fetchJson<{ games: GameManifest[] }>(`${address}/api/games`);
     expect(gamesRes.games.map((g) => g.id)).toEqual([
       "trivia",
@@ -174,10 +178,11 @@ describe("Full Game Night Integration (All 11 Games + 3-Tier Leaderboards)", () 
       "doordrink",
       "wavelength",
       "wordshake",
+      "riddles",
     ]);
 
     const packsRes = await fetchJson<{ packs: ContentPackMeta[] }>(`${address}/api/packs`);
-    expect(packsRes.packs).toHaveLength(53);
+    expect(packsRes.packs).toHaveLength(59);
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-nigeria")?.category).toBe(
       "Nigerian Trivia",
     );
@@ -220,6 +225,9 @@ describe("Full Game Night Integration (All 11 Games + 3-Tier Leaderboards)", () 
       packsRes.packs.filter((p) => p.gameId === "wordshake" && p.category === "Naija Edition"),
     ).toHaveLength(1);
     expect(packsRes.packs.find((p) => p.id === "wordshake-naija-vibes")?.itemCount).toBe(30);
+    expect(packsRes.packs.filter((p) => p.gameId === "riddles")).toHaveLength(6);
+    expect(packsRes.packs.find((p) => p.id === "riddles-classic-global")?.itemCount).toBe(22);
+    expect(packsRes.packs.find((p) => p.id === "riddles-naija-folktale")?.itemCount).toBe(20);
 
     // 2. Claim Club Profiles for Alice & Bob
     const aliceClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
@@ -5528,5 +5536,560 @@ describe("Full Game Night Integration (All 11 Games + 3-Tier Leaderboards)", () 
     expect(boEntry?.wins).toBe(1);
     expect(boEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["wordshake"]);
     expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(boPoints);
+  });
+
+  it("runs a full secret-safe Riddle Me This game over WebSockets with hint penalty, turn steals, podium awards and leaderboards", async () => {
+    instance = await createApp({
+      dbPath: ":memory:",
+      secret: "test-secret-riddles-game",
+      registry: createDefaultServerRegistry(),
+      builtinPacks: DEFAULT_BUILTIN_PACKS,
+    });
+
+    const address = await instance.app.listen({ port: 0, host: "127.0.0.1" });
+    const wsBase = address.replace(/^http/, "ws");
+
+    const adaClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "ada_riddles",
+        displayName: "Ada",
+        pin: "1111",
+        avatarColor: "terracotta",
+        avatarIcon: "op_shade",
+      }),
+    });
+
+    const boClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "bo_riddles",
+        displayName: "Bo",
+        pin: "2222",
+        avatarColor: "sage",
+        avatarIcon: "op_spark",
+      }),
+    });
+
+    const created = await fetchJson<CreateRoomResponse>(`${address}/api/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        roomName: "Riddle Night",
+        nickname: "Ada",
+        clubProfileToken: adaClub.token,
+      }),
+    });
+    const code = created.roomCode;
+
+    const boJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Bo", clubProfileToken: boClub.token }),
+    });
+    const cyJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Cy" }),
+    });
+    const deeJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Dee" }),
+    });
+
+    const adaWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${created.deviceToken}`);
+    const boWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${boJoined.deviceToken}`);
+    const cyWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${cyJoined.deviceToken}`);
+    const deeWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${deeJoined.deviceToken}`);
+    const stageWs = await connectWs(`${wsBase}/ws/rooms/${code}?mode=stage`);
+    openSockets.push(adaWs, boWs, cyWs, deeWs, stageWs);
+    const allSockets = [adaWs, boWs, cyWs, deeWs, stageWs];
+
+    await Promise.all(
+      allSockets.map((sock) =>
+        sock.waitFor(
+          (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+            m.type === "room:snapshot",
+        ),
+      ),
+    );
+
+    // Bo is a Playing Co-GM; Dee is a Moderating Co-GM (sees host spoilers only).
+    adaWs.send({ type: "room:set_gm", targetParticipantId: boJoined.participantId, isGm: true });
+    await boWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" && m.self.kind === "participant" && m.self.isGm === true,
+    );
+    adaWs.send({ type: "room:set_gm", targetParticipantId: deeJoined.participantId, isGm: true });
+    await deeWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" && m.self.kind === "participant" && m.self.isGm === true,
+    );
+    deeWs.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+    await deeWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" &&
+        m.self.kind === "participant" &&
+        m.self.gmMode === "moderating",
+    );
+
+    const adaId = created.participantId;
+    const boId = boJoined.participantId;
+    const cyId = cyJoined.participantId;
+    const deeId = deeJoined.participantId;
+    type RiddlesAnyView = RiddlesPlayerView | RiddlesStageView;
+
+    const clearInboxes = () => {
+      for (const sock of allSockets) sock.messages.length = 0;
+    };
+
+    const awaitSnapshots = (
+      predicate: (snap: Extract<ServerMessage, { type: "room:snapshot" }>) => boolean,
+    ) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+              m.type === "room:snapshot" && predicate(m),
+          ),
+        ),
+      );
+
+    const awaitViews = (predicate: (view: RiddlesAnyView) => boolean) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "game:update" }> =>
+              m.type === "game:update" && predicate(m.view as RiddlesAnyView),
+          ),
+        ),
+      ).then((msgs) => msgs.map((msg) => msg.view as RiddlesAnyView));
+
+    const actAndAwaitViews = async (
+      sender: TestSocket,
+      action: Record<string, unknown>,
+      predicate: (view: RiddlesAnyView) => boolean,
+    ): Promise<RiddlesAnyView[]> => {
+      clearInboxes();
+      sender.send({ type: "game:action", action });
+      return awaitViews(predicate);
+    };
+
+    const moderatorSecretOf = (view: RiddlesAnyView) =>
+      "moderatorSecret" in view ? view.moderatorSecret : null;
+
+    clearInboxes();
+    adaWs.send({
+      type: "room:start_game",
+      gameId: "riddles",
+      config: {
+        mode: "turn_based",
+        riddleCount: 3,
+        turnSeconds: 60,
+        stealSeconds: 30,
+        hintsEnabled: true,
+        difficulty: "all",
+        packIds: ["riddles-classic-global"],
+        autoAdvance: false,
+        useRoomTeams: false,
+      },
+    });
+    const startSnaps = await awaitSnapshots((m) => m.activeGame?.gameId === "riddles");
+    const startViews = startSnaps.map((snap) => snap.activeGame?.view as RiddlesAnyView);
+    const [adaIntro, boIntro, cyIntro, deeIntro, stageIntroRaw] = startViews as [
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesStageView,
+    ];
+
+    // Intro: riddle card is not open yet, and answers are only visible to the Moderating GM.
+    for (const view of [adaIntro, boIntro, cyIntro, deeIntro, stageIntroRaw]) {
+      expect(view.phase).toBe("intro");
+      expect(view.mode).toBe("turn_based");
+      expect(view.riddleIndex).toBe(0);
+      expect(view.riddleNumber).toBe(1);
+      expect(view.totalRiddles).toBe(3);
+      expect(view.currentRiddle).toBeNull();
+      expect(view.turnHolder).toBeNull();
+      expect(view.attempts).toEqual([]);
+      expect(view.reveal).toBeNull();
+      expect(view.hintRevealed).toBe(false);
+    }
+    for (const view of [adaIntro, boIntro, cyIntro, stageIntroRaw]) {
+      expect(moderatorSecretOf(view)).toBeNull();
+    }
+    expect(adaIntro.canActAsGm).toBe(true);
+    expect(boIntro.canActAsGm).toBe(true);
+    expect(boIntro.isModerating).toBe(false);
+    expect(deeIntro.canActAsGm).toBe(true);
+    expect(deeIntro.isModerating).toBe(true);
+    expect(cyIntro.canActAsGm).toBe(false);
+    expect(deeIntro.moderatorSecret).not.toBeNull();
+    expect(deeIntro.moderatorSecret?.answer.length).toBeGreaterThan(0);
+    expect(deeIntro.moderatorSecret?.hint.length).toBeGreaterThan(0);
+
+    // Riddle 1 starts: Ada holds the opening turn.
+    const play1 = await actAndAwaitViews(
+      adaWs,
+      { type: "gm_start", expectedPhase: "intro" },
+      (view) => view.phase === "answering" && view.riddleIndex === 0,
+    );
+    const [adaPlay1, boPlay1, cyPlay1, deePlay1, stagePlay1] = play1 as [
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesStageView,
+    ];
+    const firstRiddleText = adaPlay1.currentRiddle?.riddle ?? "";
+    const firstAnswer = deePlay1.moderatorSecret?.answer ?? "";
+    const firstHint = deePlay1.moderatorSecret?.hint ?? "";
+    expect(firstRiddleText.length).toBeGreaterThan(0);
+    expect(firstAnswer.length).toBeGreaterThan(0);
+    expect(firstHint.length).toBeGreaterThan(0);
+    for (const view of [adaPlay1, boPlay1, cyPlay1, deePlay1, stagePlay1]) {
+      expect(view.phase).toBe("answering");
+      expect(view.riddleNumber).toBe(1);
+      expect(view.currentRiddle?.riddle).toBe(firstRiddleText);
+      expect(view.currentRiddle?.hint).toBeNull();
+      expect(view.reveal).toBeNull();
+      expect(view.turnHolder).toMatchObject({
+        kind: "player",
+        participantId: adaId,
+        participantName: "Ada",
+        isSteal: false,
+        stealStep: 0,
+      });
+    }
+    expect(adaPlay1.canAnswerNow).toBe(true);
+    expect(adaPlay1.canRequestHint).toBe(true);
+    expect(adaPlay1.canPassNow).toBe(true);
+    // Playing GM (Bo), regular player (Cy) and Stage never get spoilers.
+    for (const view of [adaPlay1, boPlay1, cyPlay1, stagePlay1]) {
+      expect(moderatorSecretOf(view)).toBeNull();
+    }
+    expect(boPlay1.moderatorSecret).toBeNull();
+    expect(boPlay1.canAnswerNow).toBe(false);
+    expect(cyPlay1.moderatorSecret).toBeNull();
+    expect(cyPlay1.canAnswerNow).toBe(false);
+    expect(deePlay1.moderatorSecret?.answer).toBe(firstAnswer);
+    expect(deePlay1.canAnswerNow).toBe(false);
+
+    // Hint usage: Ada reveals the hint; everyone sees it, only the Moderating GM keeps the answer.
+    const hinted = await actAndAwaitViews(
+      adaWs,
+      { type: "use_hint" },
+      (view) => view.phase === "answering" && view.hintRevealed === true,
+    );
+    const [adaHinted, boHinted, , deeHinted, stageHinted] = hinted as [
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesStageView,
+    ];
+    for (const view of [adaHinted, boHinted, stageHinted]) {
+      expect(view.hintRevealed).toBe(true);
+      expect(view.currentRiddle?.hint).toBe(firstHint);
+      expect(view.reveal).toBeNull();
+    }
+    expect(adaHinted.canRequestHint).toBe(false);
+    expect(adaHinted.currentRiddle?.hint).toBe(firstHint);
+    expect(boHinted.moderatorSecret).toBeNull();
+    expect(deeHinted.moderatorSecret?.answer).toBe(firstAnswer);
+
+    // Ada misses -> turn passes to Bo as a Steal chance.
+    const missed = await actAndAwaitViews(
+      adaWs,
+      { type: "submit_answer", guess: "definitely-not-the-answer" },
+      (view) =>
+        view.phase === "answering" && view.attempts.length === 1,
+    );
+    const [adaMissed, boMissed, cyMissed, deeMissed, stageMissed] = missed as [
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesStageView,
+    ];
+    for (const view of [adaMissed, boMissed, cyMissed, deeMissed, stageMissed]) {
+      expect(view.phase).toBe("answering");
+      expect(view.attempts).toHaveLength(1);
+      expect(view.attempts[0]).toMatchObject({
+        participantId: adaId,
+        participantName: "Ada",
+        guess: "definitely-not-the-answer",
+        kind: "wrong",
+        isSteal: false,
+      });
+      expect(view.turnHolder).toMatchObject({
+        kind: "player",
+        participantId: boId,
+        participantName: "Bo",
+        isSteal: true,
+        stealStep: 1,
+      });
+      expect(view.reveal).toBeNull();
+    }
+    expect(boMissed.canAnswerNow).toBe(true);
+    expect(adaMissed.canAnswerNow).toBe(false);
+    expect(deeMissed.moderatorSecret?.answer).toBe(firstAnswer);
+
+    // Bo steals the riddle with the correct answer (hint penalty applied).
+    const reveal1 = await actAndAwaitViews(
+      boWs,
+      { type: "submit_answer", guess: firstAnswer },
+      (view) => view.phase === "reveal" && view.reveal !== null,
+    );
+    const [adaRev1, boRev1, cyRev1, deeRev1, stageRev1] = reveal1 as [
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesStageView,
+    ];
+    const stealReveal = adaRev1.reveal!;
+    expect(stealReveal.outcome).toBe("stolen");
+    expect(stealReveal.answer).toBe(firstAnswer);
+    expect(stealReveal.isSteal).toBe(true);
+    expect(stealReveal.hintUsed).toBe(true);
+    expect(stealReveal.winnerParticipantId).toBe(boId);
+    expect(stealReveal.winnerName).toBe("Bo");
+    expect(stealReveal.winningGuess).toBe(firstAnswer);
+    expect(stealReveal.pointsAwarded).toBeGreaterThan(0);
+    expect(stealReveal.breakdown?.hintPenalty).toBe(30);
+    expect(stealReveal.breakdown?.totalPoints).toBe(stealReveal.pointsAwarded);
+    const boStealPoints = stealReveal.pointsAwarded;
+    for (const view of [adaRev1, boRev1, cyRev1, deeRev1, stageRev1]) {
+      expect(view.phase).toBe("reveal");
+      expect(view.turnHolder).toBeNull();
+      expect(view.reveal?.outcome).toBe("stolen");
+      expect(view.reveal?.answer).toBe(firstAnswer);
+      expect(view.reveal?.winningGuess).toBe(firstAnswer);
+      expect(view.reveal?.winnerParticipantId).toBe(boId);
+      expect(view.reveal?.pointsAwarded).toBe(boStealPoints);
+      expect(view.attempts).toHaveLength(2);
+      expect(view.attempts[1]).toMatchObject({
+        participantId: boId,
+        kind: "correct",
+        isSteal: true,
+      });
+      const boSummary = view.players.find((p) => p.participantId === boId);
+      expect(boSummary).toMatchObject({
+        name: "Bo",
+        score: boStealPoints,
+        solves: 1,
+        steals: 1,
+        streak: 1,
+      });
+      expect(view.players.find((p) => p.participantId === adaId)?.score).toBe(0);
+      expect(view.players.find((p) => p.participantId === cyId)?.score).toBe(0);
+    }
+    expect(boRev1.moderatorSecret).toBeNull();
+    expect(cyRev1.moderatorSecret).toBeNull();
+    expect(deeRev1.moderatorSecret?.answer).toBe(firstAnswer);
+    expect(stageRev1.reveal?.answer).toBe(firstAnswer);
+    expect(stageRev1.players.find((p) => p.participantId === deeId)).toBeUndefined();
+
+    // Next riddle -> Riddle 2 opens for Bo (fresh attempts and hidden hint).
+    const play2 = await actAndAwaitViews(
+      boWs,
+      { type: "gm_next", expectedPhase: "reveal", expectedRiddleIndex: 0 },
+      (view) =>
+        view.phase === "answering" &&
+        view.riddleIndex === 1 &&
+        view.currentRiddle !== null,
+    );
+    const [adaPlay2, boPlay2, cyPlay2, deePlay2, stagePlay2] = play2 as [
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesStageView,
+    ];
+    const secondRiddleText = adaPlay2.currentRiddle?.riddle ?? "";
+    const secondAnswer = deePlay2.moderatorSecret?.answer ?? "";
+    expect(secondRiddleText.length).toBeGreaterThan(0);
+    expect(secondRiddleText).not.toBe(firstRiddleText);
+    expect(secondAnswer.length).toBeGreaterThan(0);
+    for (const view of [adaPlay2, boPlay2, cyPlay2, deePlay2, stagePlay2]) {
+      expect(view.phase).toBe("answering");
+      expect(view.riddleIndex).toBe(1);
+      expect(view.riddleNumber).toBe(2);
+      expect(view.totalRiddles).toBe(3);
+      expect(view.currentRiddle?.riddle).toBe(secondRiddleText);
+      expect(view.currentRiddle?.hint).toBeNull();
+      expect(view.hintRevealed).toBe(false);
+      expect(view.attempts).toEqual([]);
+      expect(view.reveal).toBeNull();
+      expect(view.turnHolder).toMatchObject({
+        kind: "player",
+        participantId: boId,
+        participantName: "Bo",
+        isSteal: false,
+        stealStep: 0,
+      });
+      expect(view.players.find((p) => p.participantId === boId)?.score).toBe(boStealPoints);
+    }
+    for (const view of [adaPlay2, cyPlay2, stagePlay2]) {
+      expect(moderatorSecretOf(view)).toBeNull();
+    }
+    expect(deePlay2.moderatorSecret?.answer).toBe(secondAnswer);
+
+    // Bo solves Riddle 2 cleanly (no hint, no steal) and extends his streak.
+    const reveal2 = await actAndAwaitViews(
+      boWs,
+      { type: "submit_answer", guess: secondAnswer },
+      (view) => view.phase === "reveal" && view.reveal !== null,
+    );
+    const [adaRev2, boRev2, cyRev2, deeRev2, stageRev2] = reveal2 as [
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesPlayerView,
+      RiddlesStageView,
+    ];
+    const solveReveal = boRev2.reveal!;
+    expect(solveReveal.outcome).toBe("solved");
+    expect(solveReveal.answer).toBe(secondAnswer);
+    expect(solveReveal.isSteal).toBe(false);
+    expect(solveReveal.hintUsed).toBe(false);
+    expect(solveReveal.winnerParticipantId).toBe(boId);
+    expect(solveReveal.winnerName).toBe("Bo");
+    expect(solveReveal.pointsAwarded).toBeGreaterThan(0);
+    expect(solveReveal.breakdown?.hintPenalty).toBe(0);
+    expect(solveReveal.breakdown?.streakBonus).toBe(25);
+    const boTotalScore = boStealPoints + solveReveal.pointsAwarded;
+    for (const view of [adaRev2, boRev2, cyRev2, deeRev2, stageRev2]) {
+      expect(view.phase).toBe("reveal");
+      expect(view.reveal?.outcome).toBe("solved");
+      expect(view.reveal?.answer).toBe(secondAnswer);
+      expect(view.players.find((p) => p.participantId === boId)?.score).toBe(boTotalScore);
+      expect(view.players.find((p) => p.participantId === boId)?.solves).toBe(2);
+      expect(view.players.find((p) => p.participantId === adaId)?.score).toBe(0);
+      expect(view.players.find((p) => p.participantId === cyId)?.score).toBe(0);
+    }
+    expect(stageRev2.reveal?.outcome).toBe("solved");
+
+    // Next riddle -> Riddle 3 opens.
+    const play3 = await actAndAwaitViews(
+      adaWs,
+      { type: "gm_next", expectedPhase: "reveal", expectedRiddleIndex: 1 },
+      (view) =>
+        view.phase === "answering" &&
+        view.riddleIndex === 2 &&
+        view.currentRiddle !== null,
+    );
+    for (const view of play3) {
+      expect(view.phase).toBe("answering");
+      expect(view.riddleIndex).toBe(2);
+      expect(view.riddleNumber).toBe(3);
+      expect(view.totalRiddles).toBe(3);
+      expect(view.attempts).toEqual([]);
+      expect(view.reveal).toBeNull();
+      expect(view.hintRevealed).toBe(false);
+    }
+
+    // GM skips the final riddle -> game finishes and commits the podium result.
+    clearInboxes();
+    adaWs.send({
+      type: "game:action",
+      action: {
+        type: "gm_skip_riddle",
+        expectedPhase: "answering",
+        expectedRiddleIndex: 2,
+      },
+    });
+    const podiumSnaps = await awaitSnapshots((m) => m.room.gameHistoryCount === 1);
+    const podiumSnap = podiumSnaps[0]!;
+    expect(podiumSnap.activeGame?.isFinished).toBe(true);
+    for (const snap of podiumSnaps) {
+      const view = snap.activeGame?.view as RiddlesAnyView;
+      expect(view.phase).toBe("finished");
+      expect(view.currentRiddle).toBeNull();
+      expect(view.reveal).toBeNull();
+      expect(view.turnHolder).toBeNull();
+      expect(view.players).toHaveLength(3);
+      expect(view.players.map((p) => p.participantId).sort()).toEqual(
+        [adaId, boId, cyId].sort(),
+      );
+      expect(view.players.find((p) => p.participantId === boId)?.score).toBe(boTotalScore);
+      expect(view.summaryText).not.toBeNull();
+      expect(view.awards.find((a) => a.id === "riddle-master")).toMatchObject({
+        winnerName: "Bo",
+        detail: "2 riddles solved",
+      });
+      expect(view.awards.find((a) => a.id === "master-thief")).toMatchObject({
+        winnerName: "Bo",
+        detail: "1 steal pulled off",
+      });
+      expect(view.awards.find((a) => a.id === "streak-wizard")).toMatchObject({
+        winnerName: "Bo",
+      });
+    }
+    const podiumView = podiumSnap.activeGame?.view as RiddlesPlayerView;
+    expect(podiumView.moderatorSecret).toBeNull();
+
+    const expectedPlacement = computePlacementPoints([
+      { id: boId, rank: 1 },
+      { id: adaId, rank: 2 },
+      { id: cyId, rank: 2 },
+    ]);
+    expect(podiumSnap.sessionLeaderboard).toHaveLength(4);
+    const sessionById = new Map(
+      podiumSnap.sessionLeaderboard.map((entry) => [entry.participantId, entry] as const),
+    );
+    expect(sessionById.get(boId)).toMatchObject({
+      nickname: "Bo",
+      sessionPoints: expectedPlacement[boId],
+      gamesPlayed: 1,
+      wins: 1,
+      winStreak: 1,
+      lastGameDelta: expectedPlacement[boId],
+    });
+    expect(sessionById.get(adaId)).toMatchObject({
+      nickname: "Ada",
+      sessionPoints: expectedPlacement[adaId],
+      gamesPlayed: 1,
+      wins: 0,
+      winStreak: 0,
+      lastGameDelta: expectedPlacement[adaId],
+    });
+    expect(sessionById.get(cyId)).toMatchObject({
+      nickname: "Cy",
+      sessionPoints: expectedPlacement[cyId],
+      gamesPlayed: 1,
+      wins: 0,
+      winStreak: 0,
+      lastGameDelta: expectedPlacement[cyId],
+    });
+    // Moderating Co-GM never competes or scores.
+    expect(sessionById.get(deeId)).toMatchObject({
+      nickname: "Dee",
+      sessionPoints: 0,
+      gamesPlayed: 0,
+      wins: 0,
+    });
+
+    const clubLb = await fetchJson<{ leaderboard: ClubLeaderboardEntry[] }>(
+      `${address}/api/club/leaderboard`,
+    );
+    const adaEntry = clubLb.leaderboard.find((entry) => entry.handle === "ada_riddles");
+    const boEntry = clubLb.leaderboard.find((entry) => entry.handle === "bo_riddles");
+    expect(adaEntry).toBeDefined();
+    expect(boEntry).toBeDefined();
+    expect(adaEntry?.gamesPlayed).toBe(1);
+    expect(adaEntry?.wins).toBe(0);
+    expect(adaEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["riddles"]);
+    expect(adaEntry?.gameBreakdown[0]?.bestScore).toBe(0);
+    expect(boEntry?.gamesPlayed).toBe(1);
+    expect(boEntry?.wins).toBe(1);
+    expect(boEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["riddles"]);
+    expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(boTotalScore);
   });
 });

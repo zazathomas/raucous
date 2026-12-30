@@ -5,6 +5,7 @@ import { doordrinkServerModule, DOORDRINK_BUILTIN_PACKS } from "@raucous/game-do
 import { imposterServerModule, IMPOSTER_BUILTIN_PACKS } from "@raucous/game-imposter/server";
 import { nawhoServerModule, NAWHO_BUILTIN_PACKS } from "@raucous/game-nawho/server";
 import { npatServerModule, NPAT_BUILTIN_PACKS } from "@raucous/game-npat/server";
+import { riddlesServerModule, RIDDLES_BUILTIN_PACKS } from "@raucous/game-riddles/server";
 import { ServerGameRegistry } from "@raucous/game-sdk";
 import { tabooServerModule, TABOO_BUILTIN_PACKS } from "@raucous/game-taboo/server";
 import { triviaServerModule, TRIVIA_BUILTIN_PACKS } from "@raucous/game-trivia/server";
@@ -27,7 +28,8 @@ export function getServerRegistry(): ServerGameRegistry {
       .register(banterServerModule)
       .register(doordrinkServerModule)
       .register(wavelengthServerModule)
-      .register(wordshakeServerModule);
+      .register(wordshakeServerModule)
+      .register(riddlesServerModule);
   }
   return cachedRegistry;
 }
@@ -44,6 +46,7 @@ export const DEFAULT_BUILTIN_PACKS: ContentPackFull[] = [
   ...DOORDRINK_BUILTIN_PACKS,
   ...WAVELENGTH_BUILTIN_PACKS,
   ...WORDSHAKE_BUILTIN_PACKS,
+  ...RIDDLES_BUILTIN_PACKS,
 ];
 
 export const BUILTIN_PACKS_BY_ID: ReadonlyMap<string, ContentPackFull> = new Map(

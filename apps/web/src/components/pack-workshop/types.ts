@@ -12,6 +12,7 @@ import type {
   NaWhoPrompt,
   NaWhoSpice,
   NpatCategory,
+  RiddleItem,
   TabooCard,
   TriviaQuestion,
   TriviaQuestionType,
@@ -114,6 +115,17 @@ export interface WordShakeDraft {
   hint: string;
 }
 
+export interface RiddleDraft {
+  id: string;
+  riddle: string;
+  answer: string;
+  aliasesText: string;
+  hint: string;
+  explanation: string;
+  category: string;
+  difficulty: Difficulty;
+}
+
 export type WorkshopGameId =
   | "trivia"
   | "charades"
@@ -125,7 +137,8 @@ export type WorkshopGameId =
   | "banter"
   | "doordrink"
   | "wavelength"
-  | "wordshake";
+  | "wordshake"
+  | "riddles";
 
 
 let idCounter = 0;
@@ -337,6 +350,19 @@ export function createBlankWordShake(category = "Bonus Word"): WordShakeDraft {
   };
 }
 
+export function createBlankRiddle(category = "Classic"): RiddleDraft {
+  return {
+    id: makeId("rd"),
+    riddle: "",
+    answer: "",
+    aliasesText: "",
+    hint: "",
+    explanation: "",
+    category,
+    difficulty: "medium",
+  };
+}
+
 export function toTriviaDraft(raw: unknown): TriviaDraft {
   const rec = isRecord(raw) ? raw : {};
   const rawType = rec.type;
@@ -522,6 +548,34 @@ export function toWordShakeDraft(raw: unknown): WordShakeDraft {
     word: typeof rec.word === "string" ? rec.word : "",
     category: typeof rec.category === "string" ? rec.category : "",
     hint: typeof rec.hint === "string" ? rec.hint : "",
+  };
+}
+
+export function toRiddleDraft(raw: unknown): RiddleDraft {
+  const rec = isRecord(raw) ? raw : {};
+  const riddle =
+    typeof rec.riddle === "string"
+      ? rec.riddle
+      : typeof rec.prompt === "string"
+        ? rec.prompt
+        : typeof rec.text === "string"
+          ? rec.text
+          : "";
+  const answer = typeof rec.answer === "string" ? rec.answer : "";
+  const aliases = Array.isArray(rec.aliases)
+    ? rec.aliases.filter((alias): alias is string => typeof alias === "string")
+    : typeof rec.aliasesText === "string"
+      ? parseAcceptedText(rec.aliasesText)
+      : [];
+  return {
+    id: typeof rec.id === "string" && rec.id.length > 0 ? rec.id : makeId("rd"),
+    riddle,
+    answer,
+    aliasesText: aliases.join(", "),
+    hint: typeof rec.hint === "string" ? rec.hint : "",
+    explanation: typeof rec.explanation === "string" ? rec.explanation : "",
+    category: typeof rec.category === "string" ? rec.category : "",
+    difficulty: parseDifficulty(rec.difficulty),
   };
 }
 
@@ -810,6 +864,43 @@ export type WordShakePayloadResult =
   | { ok: true; value: WordShakeWord }
   | { ok: false; error: string };
 
+export type RiddlePayloadResult =
+  | { ok: true; value: RiddleItem }
+  | { ok: false; error: string };
+
+export function riddleDraftToPayload(
+  draft: RiddleDraft,
+  index: number,
+  fallbackCategory: string,
+): RiddlePayloadResult {
+  const riddle = draft.riddle.trim();
+  if (riddle.length < 4) {
+    return {
+      ok: false,
+      error: "Riddle " + (index + 1) + " needs at least 4 characters of riddle text.",
+    };
+  }
+  const answer = draft.answer.trim();
+  if (!answer) {
+    return { ok: false, error: "Riddle " + (index + 1) + " needs an answer." };
+  }
+  const aliases = parseAcceptedText(draft.aliasesText).slice(0, 12);
+  const category = draft.category.trim() || fallbackCategory.trim() || "Classic";
+  const payload: RiddleItem = {
+    id: draft.id.length > 0 ? draft.id : makeId("rd"),
+    riddle,
+    answer,
+    aliases,
+    category,
+    difficulty: draft.difficulty,
+  };
+  const hint = draft.hint.trim();
+  if (hint) payload.hint = hint;
+  const explanation = draft.explanation.trim();
+  if (explanation) payload.explanation = explanation;
+  return { ok: true, value: payload };
+}
+
 export function wordshakeDraftToPayload(
   draft: WordShakeDraft,
   index: number,
@@ -853,6 +944,7 @@ export interface ConvertedPackDrafts {
   doordrink: DoOrDrinkDraft[];
   wavelength: SpectrumDraft[];
   wordshake: WordShakeDraft[];
+  riddles: RiddleDraft[];
 }
 
 function emptyDrafts(): ConvertedPackDrafts {
@@ -868,6 +960,7 @@ function emptyDrafts(): ConvertedPackDrafts {
     doordrink: [],
     wavelength: [],
     wordshake: [],
+    riddles: [],
   };
 }
 
@@ -913,6 +1006,9 @@ export function convertPackItems(
       break;
     case "wordshake":
       drafts.wordshake = withIds(pack.items.map(toWordShakeDraft), "ws");
+      break;
+    case "riddles":
+      drafts.riddles = withIds(pack.items.map(toRiddleDraft), "rd");
       break;
   }
   return drafts;

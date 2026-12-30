@@ -174,7 +174,7 @@ app.post("/api/rooms/:code/join", async (c) => {
 });
 
 /* -------------------------------------------------------------------------- */
-/* Content packs (49 built-ins in memory + custom packs in D1)                */
+/* Content packs (59 built-ins in memory + custom packs in D1)                */
 /* -------------------------------------------------------------------------- */
 
 app.get("/api/packs", async (c) => {

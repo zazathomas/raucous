@@ -176,6 +176,22 @@ export const WordShakeWordSchema = z.object({
 export type WordShakeWord = z.infer<typeof WordShakeWordSchema>;
 
 /* -------------------------------------------------------------------------- */
+/* Riddle Me This (Riddles)                                                   */
+/* -------------------------------------------------------------------------- */
+
+export const RiddleItemSchema = z.object({
+  id: z.string(),
+  riddle: z.string().trim().min(4, "Riddle text must be at least 4 characters.").max(420),
+  answer: z.string().trim().min(1, "Answer is required.").max(100),
+  aliases: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
+  hint: z.string().trim().min(1).max(200).optional(),
+  explanation: z.string().trim().max(240).optional(),
+  category: z.string().trim().min(1).default("Classic"),
+  difficulty: DifficultySchema.default("medium"),
+});
+export type RiddleItem = z.infer<typeof RiddleItemSchema>;
+
+/* -------------------------------------------------------------------------- */
 /* Content packs                                                              */
 /* -------------------------------------------------------------------------- */
 

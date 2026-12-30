@@ -78,6 +78,7 @@ const SHORT_NAME_OVERRIDES: Record<string, string> = {
   doordrink: "Do or Drink",
   wavelength: "On The Dial",
   wordshake: "Word Shake",
+  riddles: "Riddles",
 };
 
 function shortName(gameId: string, name: string): string {

@@ -15,6 +15,7 @@ import type {
   ImposterDraft,
   NaWhoDraft,
   NpatDraft,
+  RiddleDraft,
   SpectrumDraft,
   TabooDraft,
   WordShakeDraft,
@@ -281,6 +282,30 @@ export const SAMPLE_PACK_JSON: Record<WorkshopGameId, string> = {
     }
   ]
 }`,
+  riddles: `{
+  "title": "Naija Folktale Riddles",
+  "description": "Classic trickster riddles and Naija brainteasers for the whole table.",
+  "category": "Naija Folktales",
+  "items": [
+    {
+      "riddle": "I have towns but no houses, forests but no trees, and water but no fish. What am I?",
+      "answer": "A map",
+      "aliases": ["map", "world map"],
+      "hint": "Fold me up and put me in your pocket on a road trip",
+      "explanation": "A map shows towns, forests, and rivers without holding any of them.",
+      "category": "Classic",
+      "difficulty": "easy"
+    },
+    {
+      "riddle": "What has a head, a tail, but no body?",
+      "answer": "A coin",
+      "aliases": ["coin", "naira coin"],
+      "hint": "You flip me during a coin toss",
+      "category": "Classic",
+      "difficulty": "medium"
+    }
+  ]
+}`,
 };
 
 
@@ -445,6 +470,49 @@ export function parseBulkWordShakeWords(
       word,
       category,
       hint,
+    });
+  }
+  return result;
+}
+
+export function parseBulkRiddles(
+  raw: string,
+  defaultCategory: string,
+  defaultDifficulty: Difficulty,
+): RiddleDraft[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const result: RiddleDraft[] = [];
+  for (const line of lines) {
+    const parts = line.split("|").map((part) => part.trim());
+    const riddle = parts[0] ?? "";
+    const answer = parts[1] ?? "";
+    if (riddle.length < 4 || !answer) continue;
+    const aliasesText = (parts[2] ?? "")
+      .split(",")
+      .map((alias) => alias.trim())
+      .filter((alias) => alias.length > 0)
+      .join(", ");
+    const hint = parts[3] ?? "";
+    const explanation = parts[4] ?? "";
+    const category =
+      parts[5] && parts[5].length > 0 ? parts[5] : defaultCategory || "Classic";
+    const rawDifficulty = (parts[6] ?? "").toLowerCase();
+    const difficulty: Difficulty =
+      rawDifficulty === "easy" || rawDifficulty === "medium" || rawDifficulty === "hard"
+        ? rawDifficulty
+        : defaultDifficulty;
+    result.push({
+      id: makeId("rd"),
+      riddle,
+      answer,
+      aliasesText,
+      hint,
+      explanation,
+      category,
+      difficulty,
     });
   }
   return result;

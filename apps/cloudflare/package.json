@@ -19,6 +19,7 @@
     "@raucous/game-imposter": "workspace:*",
     "@raucous/game-nawho": "workspace:*",
     "@raucous/game-npat": "workspace:*",
+    "@raucous/game-riddles": "workspace:*",
     "@raucous/game-sdk": "workspace:*",
     "@raucous/game-taboo": "workspace:*",
     "@raucous/game-trivia": "workspace:*",

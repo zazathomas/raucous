@@ -10,6 +10,7 @@ import {
   ImposterEditorSection,
   NaWhoEditorSection,
   NpatEditorSection,
+  RiddleEditorSection,
   TabooEditorSection,
   TriviaEditorSection,
   WavelengthEditorSection,
@@ -50,6 +51,8 @@ function EditorSectionForGame({
       return <WavelengthEditorSection editor={editor} />;
     case "wordshake":
       return <WordShakeEditorSection editor={editor} />;
+    case "riddles":
+      return <RiddleEditorSection editor={editor} />;
   }
 }
 

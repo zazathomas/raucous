@@ -9,8 +9,8 @@ raucous/
 ├── packages/
 │   ├── shared/              # Domain types, Zod REST/WS/pack schemas, avatar/team presets, scoring helpers
 │   ├── game-sdk/            # ServerGameModule & ClientGameModule contracts + registries
-│   └── games/<gameId>/      # Self-contained pluggable game modules (11 total: trivia, charades, imposter,
-│                            # debate, npat, taboo, nawho, banter, doordrink, wavelength, wordshake)
+│   └── games/<gameId>/      # Self-contained pluggable game modules (12 total: trivia, charades, imposter,
+│                            # debate, npat, taboo, nawho, banter, doordrink, wavelength, wordshake, riddles)
 │       └── src/
 │           ├── shared/      # Manifest (with rules[]), Zod config/action schemas, public view types
 │           ├── server/      # Pure state machine engine, secret-safe projectState, built-in packs
@@ -58,13 +58,13 @@ Production server env vars: `PORT` (default `3001`), `HOST` (`0.0.0.0`), `DB_PAT
 - Wrap routes, active game views (`PlayerView` / `ModeratorView`), and `StageView` in `apps/web/src/components/ErrorBoundary.tsx`.
 
 ### Universal Games + Regional Subcategories
-- Games use universal top-level names (e.g., *Taboo*, *Most Likely To…*, *Do or Drink*, *Banter Battle*, *On The Dial*, *Word Shake*).
+- Games use universal top-level names (e.g., *Taboo*, *Most Likely To…*, *Do or Drink*, *Banter Battle*, *On The Dial*, *Word Shake*, *Riddle Me This*).
 - `pack.category` serves as the **Edition / Subcategory** (Nigerian editions pre-selected by default alongside Global packs, plus `+ Custom Subcategory` creation in Pack Workshop).
 - Every `GameManifest` includes a `rules: string[]` array (3 concise bullets) surfaced in the waiting player lobby and the in-game `? Rules` sheet.
 
 ### Room-Wide Persistent Teams
 - Managed in the lobby via `room:update_teams` and persisted in SQLite (`rooms.room_teams_json`).
-- Team-capable games (`supportsTeams: true`: `charades`, `taboo`, `debate`, `trivia`, `wordshake`) include `useRoomTeams: z.boolean().default(true)` in their config schema and render a **Room Teams vs. Game-Specific Teams** toggle in `SetupPanel.tsx`.
+- Team-capable games (`supportsTeams: true`: `charades`, `taboo`, `debate`, `trivia`, `wordshake`, `riddles`) include `useRoomTeams: z.boolean().default(true)` in their config schema and render a **Room Teams vs. Game-Specific Teams** toggle in `SetupPanel.tsx`.
 - When `roomTeams.enabled` is true and `config.useRoomTeams !== false`, `RoomManager` injects resolved `{ teamCount, teamNames, teamAssignments }` into `room:start_game`.
 - `buildSessionTeamLeaderboard` averages `sessionPoints` per squad member (`Math.round(total / memberCount)`) so uneven squads stay fair across both solo and team games.
 

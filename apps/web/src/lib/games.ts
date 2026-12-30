@@ -5,6 +5,7 @@ import { DOORDRINK_MANIFEST } from "@raucous/game-doordrink/shared";
 import { IMPOSTER_MANIFEST } from "@raucous/game-imposter/shared";
 import { NAWHO_MANIFEST } from "@raucous/game-nawho/shared";
 import { NPAT_MANIFEST } from "@raucous/game-npat/shared";
+import { RIDDLES_MANIFEST } from "@raucous/game-riddles/shared";
 import type { AnyClientGameModule } from "@raucous/game-sdk";
 import { TABOO_MANIFEST } from "@raucous/game-taboo/shared";
 import { TRIVIA_MANIFEST } from "@raucous/game-trivia/shared";
@@ -29,6 +30,7 @@ export const GAME_MANIFESTS: readonly GameManifest[] = [
   DOORDRINK_MANIFEST,
   WAVELENGTH_MANIFEST,
   WORDSHAKE_MANIFEST,
+  RIDDLES_MANIFEST,
 ];
 
 const MANIFEST_BY_ID = new Map<string, GameManifest>(
@@ -95,6 +97,7 @@ const MODULE_LOADERS: Record<string, ModuleLoader> = {
   doordrink: () => import("@raucous/game-doordrink/client").then((m) => m.doordrinkClientModule),
   wavelength: () => import("@raucous/game-wavelength/client").then((m) => m.wavelengthClientModule),
   wordshake: () => import("@raucous/game-wordshake/client").then((m) => m.wordshakeClientModule),
+  riddles: () => import("@raucous/game-riddles/client").then((m) => m.riddlesClientModule),
 };
 
 const loadedCache = new Map<string, AnyClientGameModule>();

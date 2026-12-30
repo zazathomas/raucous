@@ -5,6 +5,7 @@ import type {
   ImposterWord,
   NaWhoPrompt,
   NpatCategory,
+  RiddleItem,
   TabooCard,
   WavelengthSpectrum,
   WordShakeWord,
@@ -387,6 +388,83 @@ export function normalizeWordShakeImportItems(
     const hint = typeof raw.hint === "string" ? raw.hint.trim() : "";
     const entry: WordShakeWord = { id, word: word.toUpperCase(), category };
     if (hint) entry.hint = hint;
+    out.push(entry);
+  }
+  return out;
+}
+
+export function normalizeRiddlesImportItems(
+  items: unknown[],
+  fallbackCategory: string,
+): RiddleItem[] {
+  const out: RiddleItem[] = [];
+  for (const raw of items) {
+    if (typeof raw === "string") {
+      const parts = raw.split("|").map((part) => part.trim());
+      const riddle = parts[0] ?? "";
+      const answer = parts[1] ?? "";
+      if (riddle.length < 4 || !answer) continue;
+      const aliases = (parts[2] ?? "")
+        .split(",")
+        .map((alias) => alias.trim())
+        .filter((alias) => alias.length > 0)
+        .slice(0, 12);
+      const category =
+        parts[5] && parts[5].length > 0 ? parts[5] : fallbackCategory;
+      const entry: RiddleItem = {
+        id: makeId("rd"),
+        riddle,
+        answer,
+        aliases,
+        category,
+        difficulty: parseDifficulty(parts[6]),
+      };
+      const hint = (parts[3] ?? "").trim();
+      if (hint) entry.hint = hint;
+      const explanation = (parts[4] ?? "").trim();
+      if (explanation) entry.explanation = explanation;
+      out.push(entry);
+      continue;
+    }
+    if (!isRecord(raw)) continue;
+    const riddle =
+      typeof raw.riddle === "string"
+        ? raw.riddle.trim()
+        : typeof raw.prompt === "string"
+          ? raw.prompt.trim()
+          : typeof raw.text === "string"
+            ? raw.text.trim()
+            : "";
+    const answer = typeof raw.answer === "string" ? raw.answer.trim() : "";
+    if (riddle.length < 4 || !answer) continue;
+    const rawAliases = Array.isArray(raw.aliases)
+      ? raw.aliases.filter((alias): alias is string => typeof alias === "string")
+      : typeof raw.aliases === "string"
+        ? raw.aliases.split(",")
+        : Array.isArray(raw.acceptedAnswers)
+          ? raw.acceptedAnswers.filter((alias): alias is string => typeof alias === "string")
+          : [];
+    const aliases = rawAliases
+      .map((alias) => alias.trim())
+      .filter((alias) => alias.length > 0)
+      .slice(0, 12);
+    const category =
+      typeof raw.category === "string" && raw.category.trim().length > 0
+        ? raw.category.trim()
+        : fallbackCategory;
+    const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : makeId("rd");
+    const entry: RiddleItem = {
+      id,
+      riddle,
+      answer,
+      aliases,
+      category,
+      difficulty: parseDifficulty(raw.difficulty),
+    };
+    const hint = typeof raw.hint === "string" ? raw.hint.trim() : "";
+    if (hint) entry.hint = hint;
+    const explanation = typeof raw.explanation === "string" ? raw.explanation.trim() : "";
+    if (explanation) entry.explanation = explanation;
     out.push(entry);
   }
   return out;

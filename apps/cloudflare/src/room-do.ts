@@ -2439,7 +2439,11 @@ export class RoomDO extends DurableObject<Env> {
       teamNames: resolved.teams.map((t) => t.name),
       teamAssignments,
     };
-    if (mod.manifest.id === "trivia" || mod.manifest.id === "wordshake") {
+    if (
+      mod.manifest.id === "trivia" ||
+      mod.manifest.id === "wordshake" ||
+      mod.manifest.id === "riddles"
+    ) {
       const incomingKeys = isRecord(incoming) ? Object.keys(incoming) : [];
       const isUntouched =
         incoming === undefined ||

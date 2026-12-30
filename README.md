@@ -12,7 +12,7 @@
 [![CI & Docker Release](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml/badge.svg)](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml)
 [![GHCR Image](https://img.shields.io/badge/ghcr.io-raucous-111111?logo=docker&logoColor=white)](https://github.com/zazathomas/raucous/pkgs/container/raucous)
 [![Multi-Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-234DF2)](#docker-compose)
-[![Games](https://img.shields.io/badge/games-11%20%C2%B7%2053%20packs-FF4D29)](#games-in-the-box)
+[![Games](https://img.shields.io/badge/games-12%20%C2%B7%2059%20packs-FF4D29)](#games-in-the-box)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22-1D7A2E?logo=node.js&logoColor=white)](#local-development)
 [![License: MIT](https://img.shields.io/badge/license-MIT-FFD400)](LICENSE)
 
@@ -20,7 +20,7 @@
 
 **Self-hosted, mobile-first party games for friends, house parties, and social clubs.**
 <br />
-Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight into 11 games with zero app installs.
+Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight into 12 games with zero app installs.
 
 <br />
 
@@ -67,14 +67,14 @@ Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight i
   - **16 Custom Operative Avatars**: Crisp inline SVG character portraits with eyewear filters and color swatches.
 - **Flexible Hosting & Teams**:
   - Promote or demote **Co-GMs** mid-session, toggle independently between **Playing** (server strips secret answers/prompts) and **Moderating**, or rescue a room if all GMs disconnect.
-  - Enable **Room-Wide Persistent Teams** once in the lobby so squads carry across team games (*Trivia*, *Charades*, *Taboo*, *Debate*) with fair per-member session scoring.
+  - Enable **Room-Wide Persistent Teams** once in the lobby so squads carry across team games (*Trivia*, *Charades*, *Taboo*, *Debate*, *Word Shake*, *Riddle Me This*) with fair per-member session scoring.
 - **3-Tier Leaderboards & Pack Workshop**: Track **This Game**, **Tonight's Session** (with consecutive Win Streaks), and **Club All-Time** (handle + 4-digit PIN in SQLite). Duplicate built-in decks, build custom packs with bulk paste, or import/export JSON.
 
 ---
 
 ## Games in the Box
 
-**11 modular games · 53 built-in packs** (Naija-first editions alongside Global decks, plus custom categories):
+**12 modular games · 59 built-in packs** (Naija-first editions alongside Global decks, plus custom categories):
 
 | Game | Packs | Players | Modes & Highlights |
 | --- | :---: | :---: | --- |
@@ -89,6 +89,7 @@ Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight i
 | **Do or Drink** | 4 | 2–24 | Hot-Seat dares & table-wide cards, plus a full **Zero-Alcohol Mode** toggle |
 | **On The Dial** | 5 | 2–24 | Spectrum clue-giving with shared team needles, Left/Right steal bets, and shutter reveal |
 | **Word Shake** | 4 | 1–20 | Shaken letter grid, swipe/tap/type words with Scrabble letter values & length multipliers, Unique Only vs. Keep All scoring, Theme Bonus Packs |
+| **Riddle Me This** | 6 | 1–20 | Solo run, Turn-by-Turn, Group Steals & Free-for-All speed race with smart answer matching, hints & GM overrides |
 
 ---
 

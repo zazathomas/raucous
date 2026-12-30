@@ -221,6 +221,9 @@ importers:
       '@raucous/game-npat':
         specifier: workspace:*
         version: link:../../packages/games/npat
+      '@raucous/game-riddles':
+        specifier: workspace:*
+        version: link:../../packages/games/riddles
       '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
@@ -285,6 +288,9 @@ importers:
       '@raucous/game-npat':
         specifier: workspace:*
         version: link:../../packages/games/npat
+      '@raucous/game-riddles':
+        specifier: workspace:*
+        version: link:../../packages/games/riddles
       '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
@@ -349,6 +355,9 @@ importers:
       '@raucous/game-npat':
         specifier: workspace:*
         version: link:../../packages/games/npat
+      '@raucous/game-riddles':
+        specifier: workspace:*
+        version: link:../../packages/games/riddles
       '@raucous/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
@@ -563,6 +572,28 @@ importers:
         version: 19.3.4
 
   packages/games/npat:
+    dependencies:
+      '@raucous/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@raucous/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      lucide-react:
+        specifier: ^0.503.0
+        version: 0.503.0(react@19.3.1)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+      zod:
+        specifier: ^3.24.4
+        version: 3.25.76
+    devDependencies:
+      '@types/react':
+        specifier: ^19.1.2
+        version: 19.3.4
+
+  packages/games/riddles:
     dependencies:
       '@raucous/game-sdk':
         specifier: workspace:*

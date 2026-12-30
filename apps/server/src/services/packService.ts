@@ -11,6 +11,7 @@ import {
   ImposterWordSchema,
   NaWhoPromptSchema,
   NpatCategorySchema,
+  RiddleItemSchema,
   TabooCardSchema,
   TriviaQuestionSchema,
   type UpdatePackRequest,
@@ -49,6 +50,7 @@ const PACK_ITEM_VALIDATORS: Record<string, { schema: { safeParse: (v: unknown) =
   doordrink: { schema: DoOrDrinkCardSchema, label: "Do or Drink card" },
   wavelength: { schema: WavelengthSpectrumSchema, label: "On The Dial spectrum" },
   wordshake: { schema: WordShakeWordSchema, label: "Word Shake bonus word" },
+  riddles: { schema: RiddleItemSchema, label: "riddle" },
 };
 
 function validatePackItems(gameId: string, items: unknown[]): unknown[] {

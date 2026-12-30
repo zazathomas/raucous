@@ -2439,7 +2439,11 @@ export class RoomManager {
       teamNames: resolved.teams.map((team) => team.name),
       teamAssignments,
     };
-    if (mod.manifest.id === "trivia" || mod.manifest.id === "wordshake") {
+    if (
+      mod.manifest.id === "trivia" ||
+      mod.manifest.id === "wordshake" ||
+      mod.manifest.id === "riddles"
+    ) {
       // Smart default: trivial untouched/empty configs follow Room Teams into
       // Groups mode, while an explicit { mode: "solo" } (or useRoomTeams:false)
       // from the host choosing Individuals is preserved.

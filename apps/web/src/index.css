@@ -753,6 +753,129 @@ html[data-theme="riso"] .wsh-input {
   border-radius: 10px !important;
 }
 
+/* Riddle Me This — trickster jester ink & halftone plum in zine print */
+html[data-theme="riso"] .rdl-card,
+html[data-theme="riso"] .rdl-riddle-card,
+html[data-theme="riso"] .rdl-spoiler-card {
+  border-radius: 12px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-riddle-card {
+  background: #FFFFFF !important;
+}
+
+html[data-theme="riso"] .rdl-btn {
+  border-radius: 10px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-btn:active:not(:disabled) {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 1px 1px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-btn-primary {
+  background: #E33999 !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-btn-gold {
+  background: #FFD400 !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-btn-danger,
+html[data-theme="riso"] .rdl-btn-armed {
+  background: #D4380D !important;
+  color: #FFFFFF !important;
+}
+
+html[data-theme="riso"] .rdl-btn-ghost {
+  background: #F6F1E3 !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-btn-dark {
+  background: #111111 !important;
+  border: 2px solid #F6F1E3 !important;
+  box-shadow: 3px 3px 0 #FF5C2B !important;
+}
+
+html[data-theme="riso"] .rdl-chip,
+html[data-theme="riso"] .rdl-pill {
+  border: 1.5px solid #111111 !important;
+  font-weight: 800 !important;
+}
+
+html[data-theme="riso"] .rdl-option,
+html[data-theme="riso"] .rdl-input {
+  border: 2px solid #111111 !important;
+  border-radius: 10px !important;
+}
+
+html[data-theme="riso"] .rdl-option {
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-option[aria-pressed="true"] {
+  background: #FCE0F1 !important;
+}
+
+html[data-theme="riso"] .rdl-joker-badge {
+  background: #FFD400 !important;
+  color: #111111 !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-turn-banner,
+html[data-theme="riso"] .rdl-outcome,
+html[data-theme="riso"] .rdl-paused-banner {
+  border: 2px solid #111111 !important;
+  border-radius: 12px !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-turn-banner--mine {
+  background: #FCE0F1 !important;
+}
+
+html[data-theme="riso"] .rdl-steal-banner {
+  background: #D4380D !important;
+  color: #FFFFFF !important;
+  border: 2px solid #111111 !important;
+  border-radius: 12px !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .rdl-clue {
+  background: #FFF4B8 !important;
+  border: 2px solid #111111 !important;
+  border-radius: 10px !important;
+}
+
+html[data-theme="riso"] .rdl-timer-pill {
+  border: 1.5px solid #111111 !important;
+  box-shadow: 2px 2px 0 #FF5C2B !important;
+}
+
+html[data-theme="riso"] .rdl-timer-pill--urgent {
+  background: #D4380D !important;
+  color: #FFFFFF !important;
+}
+
+html[data-theme="riso"] .rdl-felt,
+html[data-theme="riso"] .rdl-stage {
+  background-color: #121212 !important;
+  background-image:
+    radial-gradient(rgba(246, 241, 227, 0.11) 1px, transparent 0),
+    radial-gradient(circle at 86% 8%, rgba(227, 57, 153, 0.24), transparent 45%) !important;
+  background-size: 14px 14px, 100% 100% !important;
+}
+
 /* ========================================================================== */
 /* Safe areas & Motion                                                        */
 /* ========================================================================== */
@@ -844,7 +967,8 @@ html[data-theme="riso"] .wsh-input {
 .banter-btn,
 .doordrink-btn,
 .wl-btn,
-.wsh-btn {
+.wsh-btn,
+.rdl-btn {
   max-width: 100%;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -863,7 +987,9 @@ html[data-theme="riso"] .wsh-input {
 .imposter-chip,
 .nawho-chip,
 .taboo-chip,
-.wl-chip {
+.wl-chip,
+.rdl-chip,
+.rdl-pill {
   max-width: 100%;
   white-space: normal !important;
   overflow-wrap: anywhere;
