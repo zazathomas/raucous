@@ -27,6 +27,7 @@ import {
   normalizeNpatImportItems,
   normalizeTabooImportItems,
   normalizeWavelengthImportItems,
+  normalizeWordShakeImportItems,
   slugifyFileName,
 } from "./pack-workshop/importNormalizers";
 import type { ImportMeta } from "./pack-workshop/importNormalizers";
@@ -440,6 +441,15 @@ export function PackWorkshopModal({
         return;
       }
       items = normalized;
+    } else if (gameId === "wordshake") {
+      const normalized = normalizeWordShakeImportItems(meta.items, category);
+      if (normalized.length === 0) {
+        setImportError(
+          "Each Word Shake item needs a word of 3 to 14 letters A–Z (plus optional category and hint).",
+        );
+        return;
+      }
+      items = normalized;
     }
 
     setImporting(true);
@@ -490,7 +500,7 @@ export function PackWorkshopModal({
 
   const modalSubtitle =
     view === "browse"
-      ? "Build packs & custom regional editions for all 10 games, or remix a built-in one."
+      ? "Build packs & custom regional editions for all 11 games, or remix a built-in one."
       : view === "edit"
         ? "Changes go live for this game room as soon as you save."
         : "Paste pack JSON or upload a .json file exported from another game night.";

@@ -42,7 +42,7 @@ async function waitForHealth(baseUrl, timeoutMs = 15_000) {
       const res = await fetch(`${baseUrl}/api/health`);
       if (res.ok) {
         const body = await res.json();
-        if (body.ok === true && body.games === 10) return body;
+        if (body.ok === true && body.games === 11) return body;
       }
     } catch {
       /* retry until listening */
@@ -80,7 +80,7 @@ async function main() {
     // 1. Health & critical static assets
     const health = await waitForHealth(baseUrl);
     assert.equal(health.ok, true);
-    assert.equal(health.games, 10, "Expected 10 registered games");
+    assert.equal(health.games, 11, "Expected 11 registered games");
 
     const faviconRes = await fetch(`${baseUrl}/icons/favicon.svg`);
     assert.equal(faviconRes.status, 200, "favicon.svg must return 200");
@@ -233,7 +233,7 @@ async function main() {
 
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log(
-      `[e2e-smoke] PASS in ${elapsedSec}s — health(10 games), 6 MP3s, Riso+Clubhouse 0px overflow, TV Stage, Reactions, Trivia Q1, Close Room.`,
+      `[e2e-smoke] PASS in ${elapsedSec}s — health(11 games), 6 MP3s, Riso+Clubhouse 0px overflow, TV Stage, Reactions, Trivia Q1, Close Room.`,
     );
   } catch (err) {
     console.error("[e2e-smoke] FAIL:", err);

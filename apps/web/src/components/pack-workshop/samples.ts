@@ -17,6 +17,7 @@ import type {
   NpatDraft,
   SpectrumDraft,
   TabooDraft,
+  WordShakeDraft,
   WorkshopGameId,
 } from "./types";
 
@@ -263,6 +264,23 @@ export const SAMPLE_PACK_JSON: Record<WorkshopGameId, string> = {
     }
   ]
 }`,
+  wordshake: `{
+  "title": "Word Shake Naija Bonus Words",
+  "description": "Theme bonus words that score extra when they show up on a shaken letter grid.",
+  "category": "Naija Vibes",
+  "items": [
+    {
+      "word": "JOLLOF",
+      "category": "Naija Vibes",
+      "hint": "Party rice everyone fights over"
+    },
+    {
+      "word": "OWAMBE",
+      "category": "Naija Vibes",
+      "hint": "Big Lagos party with aso-ebi"
+    }
+  ]
+}`,
 };
 
 
@@ -400,6 +418,32 @@ export function parseBulkSpectra(
       rightLabel,
       category,
       difficulty,
+      hint,
+    });
+  }
+  return result;
+}
+
+export function parseBulkWordShakeWords(
+  raw: string,
+  defaultCategory: string,
+): WordShakeDraft[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const result: WordShakeDraft[] = [];
+  for (const line of lines) {
+    const parts = line.split("|").map((part) => part.trim());
+    const word = (parts[0] ?? "").toUpperCase();
+    if (!word || !/^[A-Z]+$/.test(word) || word.length < 3 || word.length > 14) continue;
+    const category =
+      parts[1] && parts[1].length > 0 ? parts[1] : defaultCategory || "Bonus Word";
+    const hint = parts.slice(2).join(" | ").trim();
+    result.push({
+      id: makeId("ws"),
+      word,
+      category,
       hint,
     });
   }

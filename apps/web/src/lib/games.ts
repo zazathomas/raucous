@@ -9,6 +9,7 @@ import type { AnyClientGameModule } from "@raucous/game-sdk";
 import { TABOO_MANIFEST } from "@raucous/game-taboo/shared";
 import { TRIVIA_MANIFEST } from "@raucous/game-trivia/shared";
 import { WAVELENGTH_MANIFEST } from "@raucous/game-wavelength/shared";
+import { WORDSHAKE_MANIFEST } from "@raucous/game-wordshake/shared";
 import type { GameManifest } from "@raucous/shared";
 import { useEffect, useState } from "react";
 
@@ -27,6 +28,7 @@ export const GAME_MANIFESTS: readonly GameManifest[] = [
   BANTER_MANIFEST,
   DOORDRINK_MANIFEST,
   WAVELENGTH_MANIFEST,
+  WORDSHAKE_MANIFEST,
 ];
 
 const MANIFEST_BY_ID = new Map<string, GameManifest>(
@@ -92,6 +94,7 @@ const MODULE_LOADERS: Record<string, ModuleLoader> = {
   banter: () => import("@raucous/game-banter/client").then((m) => m.banterClientModule),
   doordrink: () => import("@raucous/game-doordrink/client").then((m) => m.doordrinkClientModule),
   wavelength: () => import("@raucous/game-wavelength/client").then((m) => m.wavelengthClientModule),
+  wordshake: () => import("@raucous/game-wordshake/client").then((m) => m.wordshakeClientModule),
 };
 
 const loadedCache = new Map<string, AnyClientGameModule>();

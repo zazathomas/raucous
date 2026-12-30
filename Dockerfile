@@ -23,6 +23,7 @@ COPY packages/games/nawho/package.json ./packages/games/nawho/
 COPY packages/games/banter/package.json ./packages/games/banter/
 COPY packages/games/doordrink/package.json ./packages/games/doordrink/
 COPY packages/games/wavelength/package.json ./packages/games/wavelength/
+COPY packages/games/wordshake/package.json ./packages/games/wordshake/
 COPY apps/server/package.json ./apps/server/
 COPY apps/web/package.json ./apps/web/
 COPY apps/cloudflare/package.json ./apps/cloudflare/
@@ -65,6 +66,7 @@ COPY packages/games/nawho/package.json ./packages/games/nawho/
 COPY packages/games/banter/package.json ./packages/games/banter/
 COPY packages/games/doordrink/package.json ./packages/games/doordrink/
 COPY packages/games/wavelength/package.json ./packages/games/wavelength/
+COPY packages/games/wordshake/package.json ./packages/games/wordshake/
 COPY apps/server/package.json ./apps/server/
 COPY apps/web/package.json ./apps/web/
 COPY apps/cloudflare/package.json ./apps/cloudflare/

@@ -8,6 +8,11 @@ import type { NpatView } from "@raucous/game-npat/shared";
 import type { TabooView } from "@raucous/game-taboo/shared";
 import type { TriviaView } from "@raucous/game-trivia/shared";
 import type { WavelengthView } from "@raucous/game-wavelength/shared";
+import {
+  findWordPathOnBoard,
+  type WordShakeView,
+} from "@raucous/game-wordshake/shared";
+import { solveWordShakeBoard } from "@raucous/game-wordshake/server";
 import type {
   ClientMessage,
   ClubAuthResponse,
@@ -129,7 +134,7 @@ async function waitForAllGameUpdates<TView>(
   );
 }
 
-describe("Full Game Night Integration (All 10 Games + 3-Tier Leaderboards)", () => {
+describe("Full Game Night Integration (All 11 Games + 3-Tier Leaderboards)", () => {
   let instance: CreateAppResult | null = null;
   const openSockets: TestSocket[] = [];
 
@@ -155,7 +160,7 @@ describe("Full Game Night Integration (All 10 Games + 3-Tier Leaderboards)", () 
     const wsBase = address.replace(/^http/, "ws");
 
     // 1. Verify games & built-in packs seeded
-    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 3 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial = 49)
+    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 3 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial + 4 Word Shake = 53)
     const gamesRes = await fetchJson<{ games: GameManifest[] }>(`${address}/api/games`);
     expect(gamesRes.games.map((g) => g.id)).toEqual([
       "trivia",
@@ -168,10 +173,11 @@ describe("Full Game Night Integration (All 10 Games + 3-Tier Leaderboards)", () 
       "banter",
       "doordrink",
       "wavelength",
+      "wordshake",
     ]);
 
     const packsRes = await fetchJson<{ packs: ContentPackMeta[] }>(`${address}/api/packs`);
-    expect(packsRes.packs).toHaveLength(49);
+    expect(packsRes.packs).toHaveLength(53);
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-nigeria")?.category).toBe(
       "Nigerian Trivia",
     );
@@ -209,6 +215,11 @@ describe("Full Game Night Integration (All 10 Games + 3-Tier Leaderboards)", () 
     expect(
       packsRes.packs.find((p) => p.id === "wavelength-naija-culture")?.itemCount,
     ).toBe(19);
+    expect(packsRes.packs.filter((p) => p.gameId === "wordshake")).toHaveLength(4);
+    expect(
+      packsRes.packs.filter((p) => p.gameId === "wordshake" && p.category === "Naija Edition"),
+    ).toHaveLength(1);
+    expect(packsRes.packs.find((p) => p.id === "wordshake-naija-vibes")?.itemCount).toBe(30);
 
     // 2. Claim Club Profiles for Alice & Bob
     const aliceClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
@@ -5029,5 +5040,493 @@ describe("Full Game Night Integration (All 10 Games + 3-Tier Leaderboards)", () 
     expect(boEntry?.wins).toBe(0);
     expect(boEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["wavelength"]);
     expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(7);
+  });
+
+  it("runs a full secret-safe Word Shake game over WebSockets with unique-word cancellation, reveal, podium and leaderboards", async () => {
+    instance = await createApp({
+      dbPath: ":memory:",
+      secret: "test-secret-wordshake-game",
+      registry: createDefaultServerRegistry(),
+      builtinPacks: DEFAULT_BUILTIN_PACKS,
+    });
+
+    const address = await instance.app.listen({ port: 0, host: "127.0.0.1" });
+    const wsBase = address.replace(/^http/, "ws");
+
+    const adaClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "ada_wordshake",
+        displayName: "Ada",
+        pin: "1111",
+        avatarColor: "terracotta",
+        avatarIcon: "op_shade",
+      }),
+    });
+
+    const boClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "bo_wordshake",
+        displayName: "Bo",
+        pin: "2222",
+        avatarColor: "sage",
+        avatarIcon: "op_spark",
+      }),
+    });
+
+    const created = await fetchJson<CreateRoomResponse>(`${address}/api/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        roomName: "Word Shake Night",
+        nickname: "Ada",
+        clubProfileToken: adaClub.token,
+      }),
+    });
+    const code = created.roomCode;
+
+    const boJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Bo", clubProfileToken: boClub.token }),
+    });
+    const cyJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Cy" }),
+    });
+    const deeJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Dee" }),
+    });
+
+    const adaWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${created.deviceToken}`);
+    const boWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${boJoined.deviceToken}`);
+    const cyWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${cyJoined.deviceToken}`);
+    const deeWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${deeJoined.deviceToken}`);
+    const stageWs = await connectWs(`${wsBase}/ws/rooms/${code}?mode=stage`);
+    openSockets.push(adaWs, boWs, cyWs, deeWs, stageWs);
+    const allSockets = [adaWs, boWs, cyWs, deeWs, stageWs];
+
+    await Promise.all(
+      allSockets.map((sock) =>
+        sock.waitFor(
+          (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+            m.type === "room:snapshot",
+        ),
+      ),
+    );
+
+    // Bo is a Playing Co-GM; Dee is a Moderating Co-GM (sees host spoilers only).
+    adaWs.send({ type: "room:set_gm", targetParticipantId: boJoined.participantId, isGm: true });
+    await boWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" && m.self.kind === "participant" && m.self.isGm === true,
+    );
+    adaWs.send({ type: "room:set_gm", targetParticipantId: deeJoined.participantId, isGm: true });
+    await deeWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" && m.self.kind === "participant" && m.self.isGm === true,
+    );
+    deeWs.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+    await deeWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" &&
+        m.self.kind === "participant" &&
+        m.self.gmMode === "moderating",
+    );
+
+    const adaId = created.participantId;
+    const boId = boJoined.participantId;
+    const cyId = cyJoined.participantId;
+    const deeId = deeJoined.participantId;
+
+    const clearInboxes = () => {
+      for (const sock of allSockets) sock.messages.length = 0;
+    };
+
+    const awaitSnapshots = (
+      predicate: (snap: Extract<ServerMessage, { type: "room:snapshot" }>) => boolean,
+    ) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+              m.type === "room:snapshot" && predicate(m),
+          ),
+        ),
+      );
+
+    const awaitViews = (predicate: (view: WordShakeView) => boolean) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "game:update" }> =>
+              m.type === "game:update" && predicate(m.view as WordShakeView),
+          ),
+        ),
+      ).then((msgs) => msgs.map((msg) => msg.view as WordShakeView));
+
+    const actAndAwaitViews = async (
+      sender: TestSocket,
+      action: Record<string, unknown>,
+      predicate: (view: WordShakeView) => boolean,
+    ): Promise<WordShakeView[]> => {
+      clearInboxes();
+      sender.send({ type: "game:action", action });
+      return awaitViews(predicate);
+    };
+
+    clearInboxes();
+    adaWs.send({
+      type: "room:start_game",
+      gameId: "wordshake",
+      config: {
+        gridSize: 4,
+        minWordLength: 3,
+        scoringMode: "unique_only",
+        roundCount: 2,
+        roundSeconds: 120,
+        packIds: ["wordshake-naija-vibes"],
+        mode: "solo",
+        useRoomTeams: false,
+      },
+    });
+    const startSnaps = await awaitSnapshots((m) => m.activeGame?.gameId === "wordshake");
+    const [adaReady, boReady, cyReady, deeReady, stageReady] = startSnaps.map(
+      (snap) => snap.activeGame?.view as WordShakeView,
+    ) as [WordShakeView, WordShakeView, WordShakeView, WordShakeView, WordShakeView];
+
+    // Ready phase: empty board, no reveal, no spoilers for anyone yet.
+    for (const view of [adaReady, boReady, cyReady, deeReady, stageReady]) {
+      expect(view.phase).toBe("ready");
+      expect(view.board).toEqual([]);
+      expect(view.roundNumber).toBe(1);
+      expect(view.totalRounds).toBe(2);
+      expect(view.lengthBuckets).toEqual([]);
+      expect(view.reveal).toBeNull();
+      expect(view.awards).toBeNull();
+      expect(view.packTitles).toEqual(["Naija Street & Culture"]);
+      expect(view.canSubmit).toBe(false);
+    }
+    // Everyone except the moderating co-GM never receives a moderator spoiler.
+    for (const view of [adaReady, boReady, cyReady, stageReady]) {
+      expect(view.moderatorSpoiler).toBeNull();
+    }
+    expect(deeReady.moderatorSpoiler).toEqual({
+      feed: [],
+      seededThemeWords: [],
+      topBoardWords: [],
+    });
+    expect(adaReady.canActAsGm).toBe(true);
+    expect(boReady.canActAsGm).toBe(true);
+    expect(boReady.isModerating).toBe(false);
+    expect(cyReady.canActAsGm).toBe(false);
+    expect(deeReady.canActAsGm).toBe(true);
+    expect(deeReady.isModerating).toBe(true);
+    expect(stageReady.canActAsGm).toBe(false);
+
+    // Round 1 begins: shared shaken 4x4 board, scores hidden until reveal in unique_only mode.
+    const playing1 = await actAndAwaitViews(
+      adaWs,
+      { type: "gm_start_round", expectedPhase: "ready" },
+      (view) => view.phase === "playing" && view.roundNumber === 1,
+    );
+    const [adaPlay1, boPlay1, cyPlay1, deePlay1, stagePlay1] = playing1 as [
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+    ];
+    for (const view of [adaPlay1, boPlay1, cyPlay1, stagePlay1]) {
+      expect(view.phase).toBe("playing");
+      expect(view.board).toHaveLength(16);
+      expect(view.gridSize).toBe(4);
+      expect(view.reveal).toBeNull();
+      expect(view.moderatorSpoiler).toBeNull();
+      expect(view.players.every((p) => p.roundScore === null)).toBe(true);
+      expect(view.players.every((p) => p.words === undefined)).toBe(true);
+      expect(view.players.every((p) => p.bestWord === null)).toBe(true);
+    }
+    expect(adaPlay1.canSubmit).toBe(true);
+    expect(boPlay1.canSubmit).toBe(true);
+    expect(cyPlay1.canSubmit).toBe(true);
+    expect(stagePlay1.canSubmit).toBe(false);
+    expect(stagePlay1.myWords).toEqual([]);
+    expect(boPlay1.myWords).toEqual([]);
+    expect(deePlay1.myWords).toEqual([]);
+    expect(deePlay1.moderatorSpoiler).not.toBeNull();
+    expect(deePlay1.moderatorSpoiler?.topBoardWords.length).toBeGreaterThan(0);
+
+    // Pick two real words from the shuffled board.
+    const board = adaPlay1.board;
+    const solved = solveWordShakeBoard(board, 4, 3);
+    const candidates = [...solved.commonWords].sort(
+      (a, b) => b.length - a.length || a.localeCompare(b),
+    );
+    expect(candidates.length).toBeGreaterThanOrEqual(2);
+    const sharedWord = candidates[0]!;
+    const uniqueWord = candidates[1]!;
+    const sharedPath = findWordPathOnBoard(board, 4, sharedWord);
+    expect(sharedPath).not.toBeNull();
+
+    // Ada traces sharedWord with an explicit path.
+    const afterAda = await actAndAwaitViews(
+      adaWs,
+      { type: "submit_word", word: sharedWord, path: sharedPath },
+      (view) =>
+        view.phase === "playing" &&
+        view.players.find((p) => p.participantId === adaId)?.roundWordCount === 1,
+    );
+    const [adaAfterAda, boAfterAda, cyAfterAda, deeAfterAda, stageAfterAda] = afterAda as [
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+    ];
+    expect(adaAfterAda.myWords.map((entry) => entry.word)).toEqual([sharedWord]);
+    const adaPoints = adaAfterAda.myWords[0]!.points;
+    expect(adaPoints).toBeGreaterThan(0);
+    expect(adaAfterAda.myTentativePoints).toBe(adaPoints);
+    // Playing GM (Bo), other players (Cy) and the TV Stage never see Ada's word or score.
+    for (const view of [boAfterAda, cyAfterAda, stageAfterAda]) {
+      expect(view.myWords).toEqual([]);
+      expect(view.moderatorSpoiler).toBeNull();
+      expect(view.reveal).toBeNull();
+      expect(view.players.every((p) => p.roundScore === null)).toBe(true);
+      expect(JSON.stringify(view)).not.toContain(JSON.stringify(sharedWord));
+    }
+    // Moderating GM DOES get the live word feed.
+    expect(deeAfterAda.moderatorSpoiler?.feed.map((entry) => entry.word)).toEqual([sharedWord]);
+    expect(deeAfterAda.moderatorSpoiler?.feed[0]).toMatchObject({
+      ownerName: "Ada",
+      ownerId: adaId,
+      points: adaPoints,
+    });
+
+    // Cy submits the SAME word (duplicate accepted while playing; cancelled at reveal).
+    const afterCy = await actAndAwaitViews(
+      cyWs,
+      { type: "submit_word", word: sharedWord },
+      (view) =>
+        view.phase === "playing" &&
+        view.players.find((p) => p.participantId === cyId)?.roundWordCount === 1,
+    );
+    const [adaAfterCy, boAfterCy, cyAfterCy, , stageAfterCy] = afterCy as [
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+    ];
+    expect(cyAfterCy.myWords.map((entry) => entry.word)).toEqual([sharedWord]);
+    expect(adaAfterCy.myWords.map((entry) => entry.word)).toEqual([sharedWord]);
+    for (const view of [boAfterCy, stageAfterCy]) {
+      expect(view.myWords).toEqual([]);
+      expect(view.players.every((p) => p.roundScore === null)).toBe(true);
+      expect(JSON.stringify(view)).not.toContain(JSON.stringify(sharedWord));
+    }
+
+    // Bo (Playing GM) submits a unique word that nobody else may see yet.
+    const afterBo = await actAndAwaitViews(
+      boWs,
+      { type: "submit_word", word: uniqueWord },
+      (view) =>
+        view.phase === "playing" &&
+        view.players.find((p) => p.participantId === boId)?.roundWordCount === 1,
+    );
+    const [adaAfterBo, boAfterBo, cyAfterBo, deeAfterBo, stageAfterBo] = afterBo as [
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+    ];
+    expect(boAfterBo.myWords.map((entry) => entry.word)).toEqual([uniqueWord]);
+    const boPoints = boAfterBo.myWords[0]!.points;
+    expect(boPoints).toBeGreaterThan(0);
+    for (const view of [adaAfterBo, cyAfterBo, stageAfterBo]) {
+      expect(view.myWords.map((entry) => entry.word)).not.toContain(uniqueWord);
+      expect(view.moderatorSpoiler).toBeNull();
+      expect(view.players.every((p) => p.roundScore === null)).toBe(true);
+      expect(JSON.stringify(view)).not.toContain(JSON.stringify(uniqueWord));
+    }
+    expect(deeAfterBo.moderatorSpoiler?.feed).toHaveLength(3);
+    expect(deeAfterBo.moderatorSpoiler?.seededThemeWords.length).toBe(
+      boAfterBo.themeWordCountOnBoard,
+    );
+
+    // End round -> reveal cancels the shared duplicate word and pays Bo full marks.
+    const reveal1 = await actAndAwaitViews(
+      adaWs,
+      { type: "gm_end_round", expectedPhase: "playing" },
+      (view) => view.phase === "round_reveal" && view.roundNumber === 1,
+    );
+    const [adaRev1, boRev1, cyRev1, deeRev1, stageRev1] = reveal1 as [
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+      WordShakeView,
+    ];
+    expect(adaRev1.canSubmit).toBe(false);
+    for (const view of [adaRev1, boRev1, cyRev1, stageRev1]) {
+      expect(view.moderatorSpoiler).toBeNull();
+    }
+    expect(deeRev1.moderatorSpoiler?.feed).toHaveLength(3);
+    for (const view of [adaRev1, boRev1, cyRev1, deeRev1, stageRev1]) {
+      expect(view.phase).toBe("round_reveal");
+      expect(view.reveal).not.toBeNull();
+      expect(view.reveal?.roundNumber).toBe(1);
+      expect(view.reveal?.scoringMode).toBe("unique_only");
+      expect(view.reveal?.totalBoardWords).toBeGreaterThan(0);
+      expect(view.reveal?.themeWordsOnBoard.length).toBe(view.themeWordCountOnBoard);
+      const cancelled = view.reveal?.cancelledDuplicates ?? [];
+      expect(cancelled).toHaveLength(1);
+      expect(cancelled[0]?.word).toBe(sharedWord);
+      expect([...(cancelled[0]?.foundBy ?? [])].sort()).toEqual(["Ada", "Cy"]);
+      expect(view.reveal?.longestWordFound).toMatchObject({
+        word: uniqueWord,
+        points: boPoints,
+        ownerName: "Bo",
+      });
+      expect(view.reveal?.highestScoringWord).toMatchObject({
+        word: uniqueWord,
+        points: boPoints,
+        ownerName: "Bo",
+      });
+      const standings = view.reveal?.standings ?? [];
+      const adaStanding = standings.find((s) => s.participantId === adaId);
+      const boStanding = standings.find((s) => s.participantId === boId);
+      const cyStanding = standings.find((s) => s.participantId === cyId);
+      expect(adaStanding?.roundScore).toBe(0);
+      expect(cyStanding?.roundScore).toBe(0);
+      expect(boStanding?.roundScore).toBe(boPoints);
+      expect(adaStanding?.cancelledWordCount).toBe(1);
+      expect(cyStanding?.cancelledWordCount).toBe(1);
+      expect(boStanding?.uniqueWordCount).toBe(1);
+      expect(adaStanding?.words?.[0]).toMatchObject({ word: sharedWord, cancelled: true });
+      expect(boStanding?.words?.map((entry) => entry.word)).toEqual([uniqueWord]);
+      expect(view.players.find((p) => p.participantId === boId)?.totalScore).toBe(boPoints);
+      expect(view.players.find((p) => p.participantId === adaId)?.totalScore).toBe(0);
+    }
+
+    // Round 2: fresh board, nobody finds words, then reveal with an empty round.
+    const playing2 = await actAndAwaitViews(
+      adaWs,
+      { type: "gm_next", expectedPhase: "round_reveal" },
+      (view) => view.phase === "playing" && view.roundNumber === 2,
+    );
+    for (const view of playing2) {
+      expect(view.roundNumber).toBe(2);
+      expect(view.totalRounds).toBe(2);
+      expect(view.board).toHaveLength(16);
+      expect(view.board).not.toEqual(board);
+      expect(view.myWords).toEqual([]);
+      expect(view.reveal).toBeNull();
+      expect(view.players.every((p) => p.roundScore === null)).toBe(true);
+      expect(view.players.find((p) => p.participantId === boId)?.totalScore).toBe(boPoints);
+    }
+    for (const view of playing2.slice(0, 3).concat(playing2[4]!)) {
+      expect(view.moderatorSpoiler).toBeNull();
+    }
+    expect(playing2[3]!.moderatorSpoiler?.feed).toEqual([]);
+
+    const reveal2 = await actAndAwaitViews(
+      boWs,
+      { type: "gm_end_round", expectedPhase: "playing" },
+      (view) => view.phase === "round_reveal" && view.roundNumber === 2,
+    );
+    for (const view of reveal2) {
+      expect(view.reveal?.cancelledDuplicates).toEqual([]);
+      expect(view.reveal?.longestWordFound).toBeNull();
+      expect(view.reveal?.standings.every((s) => s.roundScore === 0)).toBe(true);
+      expect(view.players.find((p) => p.participantId === boId)?.totalScore).toBe(boPoints);
+    }
+
+    // Final reveal -> gm_next finishes the game and commits to Session & Club leaderboards.
+    clearInboxes();
+    boWs.send({ type: "game:action", action: { type: "gm_next", expectedPhase: "round_reveal" } });
+    const podiumSnaps = await awaitSnapshots((m) => m.room.gameHistoryCount === 1);
+    const podiumSnap = podiumSnaps[0]!;
+    expect(podiumSnap.activeGame?.isFinished).toBe(true);
+    for (const snap of podiumSnaps) {
+      const view = snap.activeGame?.view as WordShakeView;
+      expect(view.phase).toBe("final_podium");
+      expect(view.reveal).toBeNull();
+      expect(view.moderatorSpoiler?.feed ?? []).toEqual([]);
+      expect(view.awards).not.toBeNull();
+      expect(view.awards?.longestWord).toMatchObject({ word: uniqueWord, ownerName: "Bo" });
+      expect(view.awards?.bestWord).toMatchObject({ word: uniqueWord, ownerName: "Bo" });
+      expect(view.awards?.mostUniqueWords).toMatchObject({ ownerName: "Bo", count: 1 });
+      expect(view.awards?.mostCancelledWords?.count).toBe(1);
+    }
+
+    const expectedPlacement = computePlacementPoints([
+      { id: boId, rank: 1 },
+      { id: adaId, rank: 2 },
+      { id: cyId, rank: 2 },
+    ]);
+    expect(podiumSnap.sessionLeaderboard).toHaveLength(4);
+    const sessionById = new Map(
+      podiumSnap.sessionLeaderboard.map((entry) => [entry.participantId, entry] as const),
+    );
+    expect(sessionById.get(boId)).toMatchObject({
+      nickname: "Bo",
+      sessionPoints: expectedPlacement[boId],
+      gamesPlayed: 1,
+      wins: 1,
+      winStreak: 1,
+      lastGameDelta: expectedPlacement[boId],
+    });
+    expect(sessionById.get(adaId)).toMatchObject({
+      nickname: "Ada",
+      sessionPoints: expectedPlacement[adaId],
+      gamesPlayed: 1,
+      wins: 0,
+      winStreak: 0,
+      lastGameDelta: expectedPlacement[adaId],
+    });
+    expect(sessionById.get(cyId)).toMatchObject({
+      nickname: "Cy",
+      sessionPoints: expectedPlacement[cyId],
+      gamesPlayed: 1,
+      wins: 0,
+      winStreak: 0,
+      lastGameDelta: expectedPlacement[cyId],
+    });
+    // Moderating Co-GM is not competing: never scores, never appears in game standings.
+    expect(sessionById.get(deeId)).toMatchObject({
+      nickname: "Dee",
+      sessionPoints: 0,
+      gamesPlayed: 0,
+      wins: 0,
+    });
+    const podiumView = podiumSnap.activeGame?.view as WordShakeView;
+    expect(podiumView.players.map((p) => p.participantId).sort()).toEqual(
+      [adaId, boId, cyId].sort(),
+    );
+
+    const clubLb = await fetchJson<{ leaderboard: ClubLeaderboardEntry[] }>(
+      `${address}/api/club/leaderboard`,
+    );
+    const adaEntry = clubLb.leaderboard.find((entry) => entry.handle === "ada_wordshake");
+    const boEntry = clubLb.leaderboard.find((entry) => entry.handle === "bo_wordshake");
+    expect(adaEntry).toBeDefined();
+    expect(boEntry).toBeDefined();
+    expect(adaEntry?.gamesPlayed).toBe(1);
+    expect(adaEntry?.wins).toBe(0);
+    expect(adaEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["wordshake"]);
+    expect(adaEntry?.gameBreakdown[0]?.bestScore).toBe(0);
+    expect(boEntry?.gamesPlayed).toBe(1);
+    expect(boEntry?.wins).toBe(1);
+    expect(boEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["wordshake"]);
+    expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(boPoints);
   });
 });

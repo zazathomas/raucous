@@ -15,6 +15,7 @@ import {
   TriviaQuestionSchema,
   type UpdatePackRequest,
   WavelengthSpectrumSchema,
+  WordShakeWordSchema,
 } from "@raucous/shared";
 
 import { generateId } from "./crypto";
@@ -71,6 +72,7 @@ const PACK_ITEM_VALIDATORS: Record<
   banter: { schema: BanterPromptSchema, label: "Banter prompt" },
   doordrink: { schema: DoOrDrinkCardSchema, label: "Do or Drink card" },
   wavelength: { schema: WavelengthSpectrumSchema, label: "On The Dial spectrum" },
+  wordshake: { schema: WordShakeWordSchema, label: "Word Shake bonus word" },
 };
 
 function validatePackItems(gameId: string, items: unknown[]): unknown[] {
@@ -152,7 +154,7 @@ function builtinToMeta(pack: ContentPackFull): ContentPackMeta {
 }
 
 /**
- * Synchronous ContentPackProvider backed by the 49 bundled built-in packs plus
+ * Synchronous ContentPackProvider backed by the 53 bundled built-in packs plus
  * a preloaded snapshot of custom packs for a game. Passed into pure game engines
  * inside RoomDO with zero runtime D1 latency.
  */

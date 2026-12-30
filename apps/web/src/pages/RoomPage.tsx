@@ -98,6 +98,7 @@ const WORKSHOP_GAME_IDS: readonly string[] = [
   "banter",
   "doordrink",
   "wavelength",
+  "wordshake",
 ];
 
 export function RoomPage() {

@@ -159,6 +159,23 @@ export const WavelengthSpectrumSchema = z.object({
 export type WavelengthSpectrum = z.infer<typeof WavelengthSpectrumSchema>;
 
 /* -------------------------------------------------------------------------- */
+/* Word Shake (Boggle-style Word Hunt Optional Bonus Packs)                   */
+/* -------------------------------------------------------------------------- */
+
+export const WordShakeWordSchema = z.object({
+  id: z.string(),
+  word: z
+    .string()
+    .trim()
+    .min(3, "Words must be at least 3 letters.")
+    .max(14, "Words must be at most 14 letters.")
+    .regex(/^[A-Za-z]+$/, "Words may only contain letters A–Z."),
+  category: z.string().trim().min(1).default("Bonus"),
+  hint: z.string().trim().max(120).optional(),
+});
+export type WordShakeWord = z.infer<typeof WordShakeWordSchema>;
+
+/* -------------------------------------------------------------------------- */
 /* Content packs                                                              */
 /* -------------------------------------------------------------------------- */
 

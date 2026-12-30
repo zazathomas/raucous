@@ -9,6 +9,7 @@ import { ServerGameRegistry } from "@raucous/game-sdk";
 import { tabooServerModule, TABOO_BUILTIN_PACKS } from "@raucous/game-taboo/server";
 import { triviaServerModule, TRIVIA_BUILTIN_PACKS } from "@raucous/game-trivia/server";
 import { wavelengthServerModule, WAVELENGTH_BUILTIN_PACKS } from "@raucous/game-wavelength/server";
+import { wordshakeServerModule, WORDSHAKE_BUILTIN_PACKS } from "@raucous/game-wordshake/server";
 import type { ContentPackFull } from "@raucous/shared";
 
 /**
@@ -27,7 +28,8 @@ export function createDefaultServerRegistry(): ServerGameRegistry {
     .register(nawhoServerModule)
     .register(banterServerModule)
     .register(doordrinkServerModule)
-    .register(wavelengthServerModule);
+    .register(wavelengthServerModule)
+    .register(wordshakeServerModule);
 }
 
 export const DEFAULT_BUILTIN_PACKS: ContentPackFull[] = [
@@ -41,4 +43,5 @@ export const DEFAULT_BUILTIN_PACKS: ContentPackFull[] = [
   ...BANTER_BUILTIN_PACKS,
   ...DOORDRINK_BUILTIN_PACKS,
   ...WAVELENGTH_BUILTIN_PACKS,
+  ...WORDSHAKE_BUILTIN_PACKS,
 ];

@@ -7,6 +7,7 @@ import type {
   NpatCategory,
   TabooCard,
   WavelengthSpectrum,
+  WordShakeWord,
 } from "@raucous/shared";
 
 import {
@@ -351,6 +352,40 @@ export function normalizeWavelengthImportItems(
       category,
       difficulty: parseDifficulty(raw.difficulty),
     };
+    if (hint) entry.hint = hint;
+    out.push(entry);
+  }
+  return out;
+}
+
+export function normalizeWordShakeImportItems(
+  items: unknown[],
+  fallbackCategory: string,
+): WordShakeWord[] {
+  const out: WordShakeWord[] = [];
+  for (const raw of items) {
+    if (typeof raw === "string") {
+      const parts = raw.split("|").map((part) => part.trim());
+      const word = (parts[0] ?? "").toUpperCase();
+      if (!word || !/^[A-Z]+$/.test(word) || word.length < 3 || word.length > 14) continue;
+      const category =
+        parts[1] && parts[1].length > 0 ? parts[1] : fallbackCategory;
+      const entry: WordShakeWord = { id: makeId("ws"), word, category };
+      const hint = parts.slice(2).join(" | ").trim();
+      if (hint) entry.hint = hint;
+      out.push(entry);
+      continue;
+    }
+    if (!isRecord(raw)) continue;
+    const word = typeof raw.word === "string" ? raw.word.trim() : "";
+    if (!word || !/^[A-Za-z]+$/.test(word) || word.length < 3 || word.length > 14) continue;
+    const category =
+      typeof raw.category === "string" && raw.category.trim().length > 0
+        ? raw.category.trim()
+        : fallbackCategory;
+    const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : makeId("ws");
+    const hint = typeof raw.hint === "string" ? raw.hint.trim() : "";
+    const entry: WordShakeWord = { id, word: word.toUpperCase(), category };
     if (hint) entry.hint = hint;
     out.push(entry);
   }

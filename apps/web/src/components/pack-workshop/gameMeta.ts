@@ -9,7 +9,7 @@ import { BUILTIN_TRIVIA_SUBCATEGORIES, DEFAULT_TRIVIA_SUBCATEGORY } from "./samp
 import type { WorkshopGameId } from "./types";
 
 /* -------------------------------------------------------------------------- */
-/* Game metadata for the 10 Workshop families                                 */
+/* Game metadata for the 11 Workshop families                                 */
 /* -------------------------------------------------------------------------- */
 
 export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
@@ -23,6 +23,7 @@ export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
   "banter",
   "doordrink",
   "wavelength",
+  "wordshake",
 ];
 
 export interface GameMeta {
@@ -138,6 +139,16 @@ export const GAME_META: Record<WorkshopGameId, GameMeta> = {
     defaultCategory: "Naija Edition",
     titlePlaceholder: "Friday Night Spectrums",
     tone: "terracotta",
+  },
+  wordshake: {
+    label: "Word Shake",
+    packNoun: "pack",
+    packNounCap: "Pack",
+    itemNoun: "word",
+    itemNounPlural: "words",
+    defaultCategory: "Bonus Word",
+    titlePlaceholder: "Word Shake Bonus Words",
+    tone: "sage",
   },
 };
 

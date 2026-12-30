@@ -23,6 +23,7 @@ import type {
   NpatDraft,
   SpectrumDraft,
   TabooDraft,
+  WordShakeDraft,
 } from "./types";
 
 export function SpectrumCardEditor({
@@ -129,6 +130,82 @@ export function SpectrumCardEditor({
           onChange={(event) => onChange({ hint: event.target.value })}
           placeholder="Think bank alert vs endless brunch"
           maxLength={80}
+          className={INPUT_CLASS}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function WordShakeWordEditor({
+  index,
+  item,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  item: WordShakeDraft;
+  onChange: (patch: Partial<WordShakeDraft>) => void;
+  onRemove: () => void;
+}): JSX.Element {
+  return (
+    <div className="space-y-3 rounded-2xl border border-line bg-card p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-stone">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink text-[11px] font-bold text-cream tabular-nums">
+            {index + 1}
+          </span>
+          Bonus word
+        </span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={"Remove word " + (index + 1)}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-full text-stone transition-colors hover:bg-terracotta-soft hover:text-terracotta"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"ws-word-" + item.id}>
+            Word
+          </label>
+          <input
+            id={"ws-word-" + item.id}
+            value={item.word}
+            onChange={(event) => onChange({ word: event.target.value })}
+            placeholder="JOLLOF"
+            maxLength={14}
+            className={INPUT_CLASS}
+          />
+        </div>
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"ws-category-" + item.id}>
+            Category
+          </label>
+          <input
+            id={"ws-category-" + item.id}
+            value={item.category}
+            onChange={(event) => onChange({ category: event.target.value })}
+            placeholder="Naija Vibes"
+            maxLength={40}
+            className={INPUT_CLASS}
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className={LABEL_CLASS} htmlFor={"ws-hint-" + item.id}>
+          Hint (optional)
+        </label>
+        <input
+          id={"ws-hint-" + item.id}
+          value={item.hint}
+          onChange={(event) => onChange({ hint: event.target.value })}
+          placeholder="Party rice everyone fights over"
+          maxLength={120}
           className={INPUT_CLASS}
         />
       </div>

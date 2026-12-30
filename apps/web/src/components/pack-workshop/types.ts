@@ -16,6 +16,7 @@ import type {
   TriviaQuestion,
   TriviaQuestionType,
   WavelengthSpectrum,
+  WordShakeWord,
 } from "@raucous/shared";
 
 /* -------------------------------------------------------------------------- */
@@ -106,6 +107,13 @@ export interface SpectrumDraft {
   hint: string;
 }
 
+export interface WordShakeDraft {
+  id: string;
+  word: string;
+  category: string;
+  hint: string;
+}
+
 export type WorkshopGameId =
   | "trivia"
   | "charades"
@@ -116,7 +124,8 @@ export type WorkshopGameId =
   | "nawho"
   | "banter"
   | "doordrink"
-  | "wavelength";
+  | "wavelength"
+  | "wordshake";
 
 
 let idCounter = 0;
@@ -319,6 +328,15 @@ export function createBlankSpectrum(category = "Naija Edition"): SpectrumDraft {
   };
 }
 
+export function createBlankWordShake(category = "Bonus Word"): WordShakeDraft {
+  return {
+    id: makeId("ws"),
+    word: "",
+    category,
+    hint: "",
+  };
+}
+
 export function toTriviaDraft(raw: unknown): TriviaDraft {
   const rec = isRecord(raw) ? raw : {};
   const rawType = rec.type;
@@ -493,6 +511,16 @@ export function toWavelengthSpectrumDraft(raw: unknown): SpectrumDraft {
     rightLabel,
     category: typeof rec.category === "string" ? rec.category : "",
     difficulty: parseDifficulty(rec.difficulty),
+    hint: typeof rec.hint === "string" ? rec.hint : "",
+  };
+}
+
+export function toWordShakeDraft(raw: unknown): WordShakeDraft {
+  const rec = isRecord(raw) ? raw : {};
+  return {
+    id: typeof rec.id === "string" && rec.id.length > 0 ? rec.id : makeId("ws"),
+    word: typeof rec.word === "string" ? rec.word : "",
+    category: typeof rec.category === "string" ? rec.category : "",
     hint: typeof rec.hint === "string" ? rec.hint : "",
   };
 }
@@ -778,6 +806,37 @@ export function wavelengthDraftToPayload(
   return { ok: true, value: payload };
 }
 
+export type WordShakePayloadResult =
+  | { ok: true; value: WordShakeWord }
+  | { ok: false; error: string };
+
+export function wordshakeDraftToPayload(
+  draft: WordShakeDraft,
+  index: number,
+  fallbackCategory: string,
+): WordShakePayloadResult {
+  const word = draft.word.trim();
+  if (!word) {
+    return { ok: false, error: "Word " + (index + 1) + " needs a bonus word." };
+  }
+  if (!/^[A-Za-z]+$/.test(word) || word.length < 3 || word.length > 14) {
+    return {
+      ok: false,
+      error:
+        "Word " + (index + 1) + ' ("' + word + '") needs 3 to 14 letters (A–Z only).',
+    };
+  }
+  const category = draft.category.trim() || fallbackCategory.trim() || "Bonus Word";
+  const payload: WordShakeWord = {
+    id: draft.id.length > 0 ? draft.id : makeId("ws"),
+    word: word.toUpperCase(),
+    category,
+  };
+  const hint = draft.hint.trim();
+  if (hint) payload.hint = hint;
+  return { ok: true, value: payload };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Pack -> drafts conversion (used when editing or duplicating a pack)        */
 /* -------------------------------------------------------------------------- */
@@ -793,6 +852,7 @@ export interface ConvertedPackDrafts {
   banter: BanterDraft[];
   doordrink: DoOrDrinkDraft[];
   wavelength: SpectrumDraft[];
+  wordshake: WordShakeDraft[];
 }
 
 function emptyDrafts(): ConvertedPackDrafts {
@@ -807,6 +867,7 @@ function emptyDrafts(): ConvertedPackDrafts {
     banter: [],
     doordrink: [],
     wavelength: [],
+    wordshake: [],
   };
 }
 
@@ -849,6 +910,9 @@ export function convertPackItems(
       break;
     case "wavelength":
       drafts.wavelength = withIds(pack.items.map(toWavelengthSpectrumDraft), "s");
+      break;
+    case "wordshake":
+      drafts.wordshake = withIds(pack.items.map(toWordShakeDraft), "ws");
       break;
   }
   return drafts;

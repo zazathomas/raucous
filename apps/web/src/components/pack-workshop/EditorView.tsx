@@ -13,6 +13,7 @@ import {
   TabooEditorSection,
   TriviaEditorSection,
   WavelengthEditorSection,
+  WordShakeEditorSection,
 } from "./EditorSections";
 import { INPUT_CLASS, LABEL_CLASS, SubcategoryPicker } from "./formPrimitives";
 import { GAME_META } from "./gameMeta";
@@ -47,6 +48,8 @@ function EditorSectionForGame({
       return <DoOrDrinkEditorSection editor={editor} />;
     case "wavelength":
       return <WavelengthEditorSection editor={editor} />;
+    case "wordshake":
+      return <WordShakeEditorSection editor={editor} />;
   }
 }
 

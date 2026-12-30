@@ -12,7 +12,7 @@
 [![CI & Docker Release](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml/badge.svg)](https://github.com/zazathomas/raucous/actions/workflows/ci-release.yml)
 [![GHCR Image](https://img.shields.io/badge/ghcr.io-raucous-111111?logo=docker&logoColor=white)](https://github.com/zazathomas/raucous/pkgs/container/raucous)
 [![Multi-Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-234DF2)](#docker-compose)
-[![Games](https://img.shields.io/badge/games-10%20%C2%B7%2049%20packs-FF4D29)](#games-in-the-box)
+[![Games](https://img.shields.io/badge/games-11%20%C2%B7%2053%20packs-FF4D29)](#games-in-the-box)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22-1D7A2E?logo=node.js&logoColor=white)](#local-development)
 [![License: MIT](https://img.shields.io/badge/license-MIT-FFD400)](LICENSE)
 
@@ -20,7 +20,7 @@
 
 **Self-hosted, mobile-first party games for friends, house parties, and social clubs.**
 <br />
-Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight into 10 games with zero app installs.
+Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight into 11 games with zero app installs.
 
 <br />
 
@@ -74,7 +74,7 @@ Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight i
 
 ## Games in the Box
 
-**10 modular games · 49 built-in packs** (Naija-first editions alongside Global decks, plus custom subcategories):
+**11 modular games · 53 built-in packs** (Naija-first editions alongside Global decks, plus custom categories):
 
 | Game | Packs | Players | Modes & Highlights |
 | --- | :---: | :---: | --- |
@@ -88,6 +88,7 @@ Scan a QR code on any phone, pair an optional Big Screen TV, and jump straight i
 | **Banter Battle** | 6 | 3–20 | Fill-in-the-blank caption clashes scaling from All-In tables to 1v1 duels & 2× Grand Finale |
 | **Do or Drink** | 4 | 2–24 | Hot-Seat dares & table-wide cards, plus a full **Zero-Alcohol Mode** toggle |
 | **On The Dial** | 5 | 2–24 | Spectrum clue-giving with shared team needles, Left/Right steal bets, and shutter reveal |
+| **Word Shake** | 4 | 1–20 | Shaken letter grid, swipe/tap/type words with Scrabble letter values & length multipliers, Unique Only vs. Keep All scoring, Theme Bonus Packs |
 
 ---
 

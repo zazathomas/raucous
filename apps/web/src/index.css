@@ -673,6 +673,86 @@ html[data-theme="riso"] .wl-range::-moz-range-thumb {
   box-shadow: 2px 2px 0 #111111 !important;
 }
 
+/* Word Shake — shaken letter press in halftone zine ink */
+html[data-theme="riso"] .wsh-card {
+  border-radius: 12px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-btn {
+  border-radius: 10px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-btn:active:not(:disabled) {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 1px 1px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-btn-primary {
+  background: #0FC38A !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-btn-sage {
+  background: #8AE62E !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-btn-ghost {
+  background: #F6F1E3 !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-btn-dark {
+  border: 2px solid #F6F1E3 !important;
+  box-shadow: 3px 3px 0 #FF5C2B !important;
+}
+
+html[data-theme="riso"] .wsh-chip {
+  border: 1.5px solid #111111 !important;
+  font-weight: 800 !important;
+}
+
+html[data-theme="riso"] .wsh-tile {
+  border-radius: 10px !important;
+  border: 2.5px solid #111111 !important;
+  background: #F6F1E3 !important;
+  color: #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-tile-qu {
+  background: #FF5C2B !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .wsh-felt {
+  background-color: #121212 !important;
+  background-image:
+    radial-gradient(rgba(246, 241, 227, 0.11) 1px, transparent 0),
+    radial-gradient(circle at 84% 8%, rgba(15, 195, 138, 0.18), transparent 45%) !important;
+  background-size: 14px 14px, 100% 100% !important;
+}
+
+html[data-theme="riso"] .wsh-stage .wsh-tile {
+  box-shadow: 3px 3px 0 #FF5C2B !important;
+}
+
+html[data-theme="riso"] .wsh-felt-card {
+  border-radius: 14px !important;
+  border: 2.5px solid #F6F1E3 !important;
+  background: #1B1B1B !important;
+  box-shadow: 5px 5px 0 #0FC38A !important;
+}
+
+html[data-theme="riso"] .wsh-input {
+  border: 2px solid #111111 !important;
+  border-radius: 10px !important;
+}
+
 /* ========================================================================== */
 /* Safe areas & Motion                                                        */
 /* ========================================================================== */
@@ -763,7 +843,8 @@ html[data-theme="riso"] .wl-range::-moz-range-thumb {
 .nawho-btn,
 .banter-btn,
 .doordrink-btn,
-.wl-btn {
+.wl-btn,
+.wsh-btn {
   max-width: 100%;
   overflow-wrap: anywhere;
   word-break: break-word;

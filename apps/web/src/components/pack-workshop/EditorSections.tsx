@@ -15,6 +15,7 @@ import {
   NpatCategoryCard,
   SpectrumCardEditor,
   TabooCardEditor,
+  WordShakeWordEditor,
 } from "./PartyGameEditors";
 import {
   DIFFICULTY_OPTIONS,
@@ -694,6 +695,53 @@ export function WavelengthEditorSection({ editor }: { editor: PackEditorHandle }
         </div>
       )}
       <AddAnotherButton label="Add Spectrum" onClick={editor.addWavelengthItem} />
+    </section>
+  );
+}
+
+export function WordShakeEditorSection({ editor }: { editor: PackEditorHandle }): JSX.Element {
+  return (
+    <section className="space-y-3">
+      <EditorSectionHeader
+        title="Bonus Words"
+        count={editor.draftWordShake.length}
+        actionLabel="Add Word"
+        onAction={editor.addWordShakeItem}
+      />
+      <BulkPastePanel
+        title="Bulk paste bonus words"
+        text={editor.bulkText}
+        onTextChange={editor.setBulkText}
+        placeholder={
+          "One word per line. Optional pipe format:\nJOLLOF | Naija Vibes | Party rice everyone fights over"
+        }
+        ariaLabel="Bulk Word Shake bonus words"
+        onAdd={editor.addBulkWordShake}
+      >
+        <BulkCategoryInput
+          value={editor.bulkCategory}
+          onChange={editor.setBulkCategory}
+          ariaLabel="Bulk bonus word default category"
+        />
+      </BulkPastePanel>
+      {editor.draftWordShake.length === 0 ? (
+        <EmptyDraftNotice>
+          No bonus words yet. Paste a list above or tap “Add Word”.
+        </EmptyDraftNotice>
+      ) : (
+        <div className="space-y-3">
+          {editor.draftWordShake.map((item, index) => (
+            <WordShakeWordEditor
+              key={item.id}
+              index={index}
+              item={item}
+              onChange={(patch) => editor.updateWordShakeItem(index, patch)}
+              onRemove={() => editor.removeWordShakeItem(index)}
+            />
+          ))}
+        </div>
+      )}
+      <AddAnotherButton label="Add Word" onClick={editor.addWordShakeItem} />
     </section>
   );
 }

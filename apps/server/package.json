@@ -24,6 +24,7 @@
     "@raucous/game-taboo": "workspace:*",
     "@raucous/game-trivia": "workspace:*",
     "@raucous/game-wavelength": "workspace:*",
+    "@raucous/game-wordshake": "workspace:*",
     "@raucous/shared": "workspace:*",
     "better-sqlite3": "^11.9.1",
     "drizzle-orm": "^0.43.1",

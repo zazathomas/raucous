@@ -15,6 +15,7 @@ import {
   TriviaQuestionSchema,
   type UpdatePackRequest,
   WavelengthSpectrumSchema,
+  WordShakeWordSchema,
 } from "@raucous/shared";
 import { asc, eq } from "drizzle-orm";
 
@@ -47,6 +48,7 @@ const PACK_ITEM_VALIDATORS: Record<string, { schema: { safeParse: (v: unknown) =
   banter: { schema: BanterPromptSchema, label: "Banter prompt" },
   doordrink: { schema: DoOrDrinkCardSchema, label: "Do or Drink card" },
   wavelength: { schema: WavelengthSpectrumSchema, label: "On The Dial spectrum" },
+  wordshake: { schema: WordShakeWordSchema, label: "Word Shake bonus word" },
 };
 
 function validatePackItems(gameId: string, items: unknown[]): unknown[] {

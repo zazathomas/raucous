@@ -44,6 +44,7 @@ const GAME_LABELS: Record<string, string> = {
   banter: "Banter Battle",
   doordrink: "Do or Drink",
   wavelength: "On The Dial",
+  wordshake: "Word Shake",
 };
 
 function gameLabel(gameId: string): string {
