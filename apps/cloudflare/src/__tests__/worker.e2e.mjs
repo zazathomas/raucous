@@ -101,7 +101,20 @@ async function main() {
     assert.equal(htmlRes.status, 200);
     assert.ok((await htmlRes.text()).includes("<title>Raucous — Play Loud</title>"));
 
-    for (const kind of ["fire", "laugh", "cap", "clap", "shock", "crown"]) {
+    for (const kind of [
+      "fire",
+      "laugh",
+      "cap",
+      "clap",
+      "shock",
+      "crown",
+      "boom",
+      "ehee",
+      "quiet",
+      "haveit",
+      "win",
+      "problems",
+    ]) {
       const mp3Res = await fetch(`${baseUrl}/sounds/reaction-${kind}.mp3`);
       assert.equal(mp3Res.status, 200, `reaction-${kind}.mp3 must return 200`);
     }

@@ -4,7 +4,7 @@
  *
  * Boots the compiled production server (`apps/server/dist/index.js`) serving the
  * compiled PWA (`apps/web/dist`) against an in-memory SQLite DB, then verifies:
- *  1. Health endpoint, HTML title, favicon, and all 6 reaction MP3 assets
+ *  1. Health endpoint, HTML title, favicon, and all 12 reaction MP3 assets
  *  2. Mobile Home (390x844) in Riso & Clubhouse themes (0px overflow, no logo clip)
  *  3. Host room creation, Guest join, TV Launcher (/tv), and TV Stage (1280x800)
  *  4. Live Crowd Reactions synced to TV Stage with MP3 preloading
@@ -85,7 +85,20 @@ async function main() {
     const faviconRes = await fetch(`${baseUrl}/icons/favicon.svg`);
     assert.equal(faviconRes.status, 200, "favicon.svg must return 200");
 
-    for (const kind of ["fire", "laugh", "cap", "clap", "shock", "crown"]) {
+    for (const kind of [
+      "fire",
+      "laugh",
+      "cap",
+      "clap",
+      "shock",
+      "crown",
+      "boom",
+      "ehee",
+      "quiet",
+      "haveit",
+      "win",
+      "problems",
+    ]) {
       const res = await fetch(`${baseUrl}/sounds/reaction-${kind}.mp3`);
       assert.equal(res.status, 200, `reaction-${kind}.mp3 must return 200`);
       const ct = res.headers.get("content-type") ?? "";
@@ -173,7 +186,7 @@ async function main() {
       () => document.querySelectorAll(".raucous-reaction-chip svg.lucide-sparkles").length,
     );
     assert.equal(hasLegacySparkles, 0, "CLAP reaction chip must not render legacy Sparkles icon");
-    assert.ok(tvMp3Preloads.size >= 6, `Expected 6 reaction MP3s preloaded on TV, got ${tvMp3Preloads.size}`);
+    assert.ok(tvMp3Preloads.size >= 12, `Expected 12 reaction MP3s preloaded on TV, got ${tvMp3Preloads.size}`);
 
     // 8. Enter Dedicated Setup Flow, step through Trivia wizard, start & complete Question 1
     await host.locator('[data-open-setup="true"]').first().click();
@@ -233,7 +246,7 @@ async function main() {
 
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log(
-      `[e2e-smoke] PASS in ${elapsedSec}s — health(12 games), 6 MP3s, Riso+Clubhouse 0px overflow, TV Stage, Reactions, Trivia Q1, Close Room.`,
+      `[e2e-smoke] PASS in ${elapsedSec}s — health(12 games), 12 MP3s, Riso+Clubhouse 0px overflow, TV Stage, Reactions, Trivia Q1, Close Room.`,
     );
   } catch (err) {
     console.error("[e2e-smoke] FAIL:", err);

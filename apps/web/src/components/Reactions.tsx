@@ -1,6 +1,6 @@
 import { getAvatarColor } from "@raucous/shared";
 import type { ReactionKind } from "@raucous/shared";
-import { Crown, Flame, Laugh, ShieldAlert, Zap } from "lucide-react";
+import { Crown, Flame, ShieldAlert, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentType, CSSProperties, JSX, SVGProps } from "react";
 
@@ -13,7 +13,7 @@ function cn(...parts: Array<string | false | null | undefined>): string {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Custom Two-Hands Clapping icon (Lucide stroke-matched)                     */
+/* Custom Lucide-matched SVG icons for the 12-sound Hype Soundboard           */
 /* -------------------------------------------------------------------------- */
 
 interface ReactionIconProps extends SVGProps<SVGSVGElement> {
@@ -44,37 +44,333 @@ function ClappingHandsIcon({
       style={style}
       {...rest}
     >
-      {/* Bold clap impact rays */}
       <path d="M5 4 7 6.5" />
       <path d="M11 2v3" />
       <path d="M17.5 4 15.5 6.5" />
-      {/* Back hand peeking top-right */}
       <path d="m11.5 9.5 3.6-3.6a1.6 1.6 0 0 1 2.3 2.3l-1.9 1.9" />
       <path d="m14.8 10.6 2.6-2.6a1.6 1.6 0 0 1 2.3 2.3l-3.2 3.2" />
-      {/* Front clapping hand */}
       <path d="m15.2 13.4 2.1-2.1a1.6 1.6 0 0 1 2.3 2.3l-5.2 5.2a5.5 5.5 0 0 1-7.8 0l-.8-.8a5.5 5.5 0 0 1 0-7.8l3.5-3.5a1.6 1.6 0 0 1 2.3 2.3l-2.2 2.2" />
     </svg>
   );
 }
 
+/** Playful howling-laughing dog meme icon for DEAD! */
+function LaughingDogIcon({
+  size = 24,
+  strokeWidth = 2.2,
+  className,
+  style,
+  ...rest
+}: ReactionIconProps): JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      {...rest}
+    >
+      {/* Floppy dog ears */}
+      <path d="M7 6.5 3.5 9c-.9.7-1.1 2-.4 2.9l1.4 1.8" />
+      <path d="M17 6.5 20.5 9c.9.7 1.1 2 .4 2.9l-1.4 1.8" />
+      {/* Head & snout outline */}
+      <path d="M6.5 11.5C6.5 7.7 8.9 5 12 5s5.5 2.7 5.5 6.5c0 4.2-2.2 7.5-5.5 7.5s-5.5-3.3-5.5-7.5Z" />
+      {/* Squinty >< laughing eyes */}
+      <path d="m8.8 10 1.4 1-1.4 1" />
+      <path d="m15.2 10-1.4 1 1.4 1" />
+      {/* Nose & wide laughing mouth + tongue */}
+      <path d="M11.3 13.4h1.4" />
+      <path d="M9.4 15.4c.7 1.1 1.6 1.6 2.6 1.6s1.9-.5 2.6-1.6" />
+      <path d="M12 17v1.8" />
+    </svg>
+  );
+}
+
+/** Dramatic Vine-boom comic impact starburst for FAHH! */
+function ShockwaveBoomIcon({
+  size = 24,
+  strokeWidth = 2.2,
+  className,
+  style,
+  ...rest
+}: ReactionIconProps): JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      {...rest}
+    >
+      <path d="m12 2.5 2.1 4.4 4.8-1.4-1.6 4.7 4.2 2.3-4.2 2.3 1.6 4.7-4.8-1.4L12 21.5l-2.1-4.4-4.8 1.4 1.6-4.7-4.2-2.3 4.2-2.3-1.6-4.7 4.8 1.4Z" />
+      <circle cx="12" cy="12" r="2.2" />
+    </svg>
+  );
+}
+
+/** Expressive Naija "EHEE!" snapping / aha-spark hand */
+function EheeSparkIcon({
+  size = 24,
+  strokeWidth = 2.2,
+  className,
+  style,
+  ...rest
+}: ReactionIconProps): JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      {...rest}
+    >
+      {/* Dramatic exclamation sparks */}
+      <path d="M12 2.5v2.8" />
+      <path d="m6.5 4.5 1.8 2" />
+      <path d="m17.5 4.5-1.8 2" />
+      {/* Expressive open speech burst with exclamation */}
+      <path d="M5 13.5c0-3.2 3.1-5.8 7-5.8s7 2.6 7 5.8c0 3.2-3.1 5.8-7 5.8-.9 0-1.8-.1-2.6-.4L5.5 21l1-3.3C5.5 16.6 5 15.1 5 13.5Z" />
+      <path d="M12 11v3.2" />
+      <path d="M12 16.7h.01" />
+    </svg>
+  );
+}
+
+/** Classic shushing finger-to-lips icon for WILL YOU KEEP QUIET! */
+function KeepQuietIcon({
+  size = 24,
+  strokeWidth = 2.2,
+  className,
+  style,
+  ...rest
+}: ReactionIconProps): JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      {...rest}
+    >
+      {/* Face circle */}
+      <path d="M8.5 20.3A9 9 0 1 1 15.5 20.3" />
+      {/* Stern eyes */}
+      <path d="M9 10h.01" />
+      <path d="M15 10h.01" />
+      {/* Raised shush finger pressed to lips */}
+      <rect x="10.5" y="13.2" width="3" height="8" rx="1.5" />
+      <path d="M8.5 15.2h2" />
+      <path d="M13.5 15.2h2" />
+    </svg>
+  );
+}
+
+/** Hype bullhorn blasting soundwaves for LET'S HAVE IT! */
+function LetsHaveItIcon({
+  size = 24,
+  strokeWidth = 2.2,
+  className,
+  style,
+  ...rest
+}: ReactionIconProps): JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      {...rest}
+    >
+      <path d="m3 11 12-5v12L3 13v-2Z" />
+      <path d="M6.5 14v4.5a1.5 1.5 0 0 0 3 0V15" />
+      <path d="M18.5 8.5c1.2 1 1.8 2.2 1.8 3.5s-.6 2.5-1.8 3.5" />
+      <path d="M21 6.5c1.5 1.5 2 3.3 2 5.5s-.5 4-2 5.5" />
+    </svg>
+  );
+}
+
+/** Radiant championship trophy cup for ALL I DO IS WIN! */
+function AllIWinIcon({
+  size = 24,
+  strokeWidth = 2.2,
+  className,
+  style,
+  ...rest
+}: ReactionIconProps): JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      {...rest}
+    >
+      <path d="M7.5 6h9v4.5a4.5 4.5 0 0 1-9 0V6Z" />
+      <path d="M7.5 7.5H5a2 2 0 0 0 0 4h2.5" />
+      <path d="M16.5 7.5H19a2 2 0 0 1 0 4h-2.5" />
+      <path d="M12 15v4" />
+      <path d="M8.5 19h7" />
+      {/* Victory rays */}
+      <path d="M12 2v1.8" />
+      <path d="m7.5 3.2 1 1.3" />
+      <path d="m16.5 3.2-1 1.3" />
+    </svg>
+  );
+}
+
+/** Cheeky horned chaos grin for I WANT PROBLEMS! */
+function WantProblemsIcon({
+  size = 24,
+  strokeWidth = 2.2,
+  className,
+  style,
+  ...rest
+}: ReactionIconProps): JSX.Element {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={style}
+      {...rest}
+    >
+      {/* Imp horns */}
+      <path d="M6.5 7.5C4.5 6 4 4.2 4.5 3c1.6.5 3.2 1.5 4.2 3" />
+      <path d="M17.5 7.5C19.5 6 20 4.2 19.5 3c-1.6.5-3.2 1.5-4.2 3" />
+      {/* Face */}
+      <circle cx="12" cy="13" r="7.5" />
+      {/* Mischievous angled brows + smirk */}
+      <path d="m8.6 10.6 2 1" />
+      <path d="m15.4 10.6-2 1" />
+      <path d="M8.8 15.2c1 1.3 2 1.8 3.2 1.8s2.2-.5 3.2-1.8" />
+    </svg>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
-/* Reaction definitions                                                       */
+/* Reaction definitions (12 total: 6 originals + 6 meme soundboard icons)     */
 /* -------------------------------------------------------------------------- */
 
 export interface ReactionDef {
   kind: ReactionKind;
   icon: ComponentType<ReactionIconProps>;
+  /** Short punchy label for phone pills. */
   label: string;
+  /** Fuller iconic catchphrase for Big Screen TV floating callouts. */
+  stageLabel: string;
   accent: string;
 }
 
 export const REACTION_DEFS: Record<ReactionKind, ReactionDef> = {
-  fire: { kind: "fire", icon: Flame, label: "FIRE!", accent: "#E05A47" },
-  laugh: { kind: "laugh", icon: Laugh, label: "DEAD!", accent: "#E6A23C" },
-  cap: { kind: "cap", icon: ShieldAlert, label: "CAP!", accent: "#3B6FD8" },
-  clap: { kind: "clap", icon: ClappingHandsIcon, label: "CLAP!", accent: "#4E9A6F" },
-  shock: { kind: "shock", icon: Zap, label: "NO WAY!", accent: "#9B59B6" },
-  crown: { kind: "crown", icon: Crown, label: "MVP!", accent: "#D4962A" },
+  fire: { kind: "fire", icon: Flame, label: "FIRE!", stageLabel: "FIRE!", accent: "#E05A47" },
+  laugh: {
+    kind: "laugh",
+    icon: LaughingDogIcon,
+    label: "DEAD!",
+    stageLabel: "DEAD! HAHA!",
+    accent: "#E6A23C",
+  },
+  cap: { kind: "cap", icon: ShieldAlert, label: "CAP!", stageLabel: "CAP!", accent: "#3B6FD8" },
+  clap: {
+    kind: "clap",
+    icon: ClappingHandsIcon,
+    label: "CLAP!",
+    stageLabel: "CLAP!",
+    accent: "#4E9A6F",
+  },
+  shock: { kind: "shock", icon: Zap, label: "NO WAY!", stageLabel: "NO WAY!", accent: "#9B59B6" },
+  crown: { kind: "crown", icon: Crown, label: "MVP!", stageLabel: "MVP!", accent: "#D4962A" },
+  boom: {
+    kind: "boom",
+    icon: ShockwaveBoomIcon,
+    label: "FAHH!",
+    stageLabel: "FAHH! BOOM!",
+    accent: "#D9462F",
+  },
+  ehee: {
+    kind: "ehee",
+    icon: EheeSparkIcon,
+    label: "EHEE!",
+    stageLabel: "EHEE!!",
+    accent: "#C86D1F",
+  },
+  quiet: {
+    kind: "quiet",
+    icon: KeepQuietIcon,
+    label: "QUIET!",
+    stageLabel: "WILL YOU KEEP QUIET!",
+    accent: "#7C3AED",
+  },
+  haveit: {
+    kind: "haveit",
+    icon: LetsHaveItIcon,
+    label: "HAVE IT!",
+    stageLabel: "LET'S HAVE IT!",
+    accent: "#0F8B6D",
+  },
+  win: {
+    kind: "win",
+    icon: AllIWinIcon,
+    label: "WIN!",
+    stageLabel: "ALL I DO IS WIN!",
+    accent: "#C98A0E",
+  },
+  problems: {
+    kind: "problems",
+    icon: WantProblemsIcon,
+    label: "PROBLEMS!",
+    stageLabel: "I WANT PROBLEMS!",
+    accent: "#BE185D",
+  },
 };
 
 export const REACTION_KINDS: readonly ReactionKind[] = [
@@ -84,6 +380,12 @@ export const REACTION_KINDS: readonly ReactionKind[] = [
   "clap",
   "shock",
   "crown",
+  "boom",
+  "ehee",
+  "quiet",
+  "haveit",
+  "win",
+  "problems",
 ];
 
 const REACT_DEBOUNCE_MS = 280;
@@ -171,7 +473,10 @@ export function ReactionBar({
         aria-label="Send a reaction"
         aria-busy={coolingDown}
         className={cn(
-          "grid w-full grid-cols-6 gap-1.5 transition-opacity",
+          compact
+            ? "flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            : "grid w-full grid-cols-4 gap-1.5 sm:grid-cols-6",
+          "transition-opacity",
           coolingDown && "opacity-60 saturate-50",
         )}
       >
@@ -184,10 +489,10 @@ export function ReactionBar({
               key={kind}
               type="button"
               onClick={() => handlePress(kind)}
-              aria-label={def.label}
+              aria-label={def.stageLabel}
               className={cn(
-                "relative flex min-h-[42px] min-w-0 select-none flex-col items-center justify-center gap-0.5 rounded-xl border bg-card px-1 py-1 text-ink transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/40 active:scale-95",
-                compact && "gap-0 rounded-lg",
+                "relative flex min-h-[44px] min-w-0 select-none flex-col items-center justify-center gap-0.5 rounded-xl border bg-card px-1.5 py-1.5 text-ink transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/40 active:scale-95",
+                compact && "min-h-[42px] min-w-[54px] shrink-0 rounded-lg px-2 py-1",
                 isPopped && "animate-pop scale-105",
               )}
               style={{
@@ -199,14 +504,17 @@ export function ReactionBar({
               <Icon
                 className="h-4 w-4 shrink-0"
                 style={{ color: def.accent }}
-                strokeWidth={2.4}
+                strokeWidth={2.3}
                 aria-hidden="true"
               />
-              {!compact ? (
-                <span className="max-w-full truncate text-[9px] font-extrabold uppercase leading-none tracking-tight text-stone">
-                  {def.label}
-                </span>
-              ) : null}
+              <span
+                className={cn(
+                  "max-w-full whitespace-nowrap font-extrabold uppercase leading-none tracking-tight text-stone",
+                  compact ? "text-[8.5px]" : "text-[9.5px]",
+                )}
+              >
+                {def.label}
+              </span>
             </button>
           );
         })}
@@ -368,10 +676,10 @@ export function ReactionStageOverlay({
               aria-hidden="true"
             />
             <span
-              className="font-extrabold uppercase tracking-wide"
+              className="whitespace-nowrap font-extrabold uppercase tracking-wide"
               style={{ color: isStage ? def.accent : "var(--g-ink)" }}
             >
-              {def.label}
+              {isStage ? def.stageLabel : def.label}
             </span>
             {isStage ? (
               <span className="max-w-[140px] truncate text-sm font-semibold text-[#FAF6EF]/85">

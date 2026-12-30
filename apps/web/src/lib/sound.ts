@@ -204,13 +204,85 @@ const REACTION_SOUND_URLS: Record<ReactionKind, string> = {
   clap: "/sounds/reaction-clap.mp3",
   shock: "/sounds/reaction-shock.mp3",
   crown: "/sounds/reaction-crown.mp3",
+  boom: "/sounds/reaction-boom.mp3",
+  ehee: "/sounds/reaction-ehee.mp3",
+  quiet: "/sounds/reaction-quiet.mp3",
+  haveit: "/sounds/reaction-haveit.mp3",
+  win: "/sounds/reaction-win.mp3",
+  problems: "/sounds/reaction-problems.mp3",
 };
 
+const TARGET_REACTION_RMS = 0.165;
+const REACTION_BASE_GAIN = 0.72;
+
 const reactionBufferCache = new Map<ReactionKind, AudioBuffer>();
+const reactionGainCache = new Map<ReactionKind, number>();
 const reactionPendingFetches = new Map<ReactionKind, Promise<AudioBuffer | null>>();
-const activeReactionSources = new Map<ReactionKind, AudioBufferSourceNode>();
-const activeHtmlAudio = new Map<ReactionKind, HTMLAudioElement>();
+
+/** Single-channel active reaction playback so a fresh tap cleanly cuts off the previous clip. */
+let activeReactionSource: AudioBufferSourceNode | null = null;
+let activeReactionGain: GainNode | null = null;
+let activeHtmlAudio: HTMLAudioElement | null = null;
 let reactionsPreloaded = false;
+
+function computeNormalizedGain(buffer: AudioBuffer): number {
+  try {
+    const ch = buffer.getChannelData(0);
+    if (!ch || ch.length === 0) return REACTION_BASE_GAIN;
+    let sumSq = 0;
+    let peak = 0;
+    const stride = Math.max(1, Math.floor(ch.length / 20_000));
+    let samples = 0;
+    for (let i = 0; i < ch.length; i += stride) {
+      const a = Math.abs(ch[i] ?? 0);
+      if (a > peak) peak = a;
+      sumSq += a * a;
+      samples += 1;
+    }
+    const rms = samples > 0 ? Math.sqrt(sumSq / samples) : 0;
+    if (rms < 0.005 || peak < 0.01) return REACTION_BASE_GAIN;
+    const desired = (TARGET_REACTION_RMS / rms) * REACTION_BASE_GAIN;
+    const peakSafe = 0.94 / peak;
+    return Math.min(peakSafe, Math.max(0.45, Math.min(1.45, desired)));
+  } catch {
+    return REACTION_BASE_GAIN;
+  }
+}
+
+function stopActiveReaction(ctx?: AudioContext | null): void {
+  if (activeReactionSource) {
+    const prevSource = activeReactionSource;
+    const prevGain = activeReactionGain;
+    activeReactionSource = null;
+    activeReactionGain = null;
+    try {
+      if (ctx && prevGain) {
+        const now = ctx.currentTime;
+        prevGain.gain.cancelScheduledValues(now);
+        prevGain.gain.setValueAtTime(Math.max(0.0001, prevGain.gain.value), now);
+        prevGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
+        prevSource.stop(now + 0.022);
+      } else {
+        prevSource.stop();
+      }
+    } catch {
+      try {
+        prevSource.stop();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  if (activeHtmlAudio) {
+    try {
+      activeHtmlAudio.pause();
+      activeHtmlAudio.currentTime = 0;
+    } catch {
+      /* ignore */
+    }
+    activeHtmlAudio = null;
+  }
+}
 
 async function loadReactionBuffer(kind: ReactionKind): Promise<AudioBuffer | null> {
   const cached = reactionBufferCache.get(kind);
@@ -234,6 +306,7 @@ async function loadReactionBuffer(kind: ReactionKind): Promise<AudioBuffer | nul
     .then((ab) => ctx.decodeAudioData(ab.slice(0)))
     .then((buffer) => {
       reactionBufferCache.set(kind, buffer);
+      reactionGainCache.set(kind, computeNormalizedGain(buffer));
       return buffer;
     })
     .catch(() => null)
@@ -251,17 +324,13 @@ function playReactionHtmlAudio(kind: ReactionKind): void {
     return;
   }
   try {
-    const prev = activeHtmlAudio.get(kind);
-    if (prev) {
-      prev.pause();
-      prev.currentTime = 0;
-    }
+    stopActiveReaction(getAudioContext());
     const audio = new Audio(REACTION_SOUND_URLS[kind]);
     audio.volume = 0.72;
-    activeHtmlAudio.set(kind, audio);
+    activeHtmlAudio = audio;
     audio.onended = () => {
-      if (activeHtmlAudio.get(kind) === audio) {
-        activeHtmlAudio.delete(kind);
+      if (activeHtmlAudio === audio) {
+        activeHtmlAudio = null;
       }
     };
     void audio.play().catch(() => {
@@ -299,26 +368,32 @@ export function playReactionSound(kind: ReactionKind): void {
       if (ctx.state === "suspended") {
         void ctx.resume().catch(() => {});
       }
-      // Stop any previous overlapping playback of the same reaction so bursts stay crisp.
-      const prev = activeReactionSources.get(kind);
-      if (prev) {
-        try {
-          prev.stop();
-          prev.disconnect();
-        } catch {
-          /* ignore */
-        }
-      }
+      // Clean single-channel cut-off so new reactions immediately replace any playing clip.
+      stopActiveReaction(ctx);
+
       const source = ctx.createBufferSource();
       const gain = ctx.createGain();
-      gain.gain.value = 0.72;
+      const level = reactionGainCache.get(kind) ?? REACTION_BASE_GAIN;
+      const now = ctx.currentTime;
+      const duration = buffer.duration;
+
+      gain.gain.setValueAtTime(level, now);
+      // Gentle tail fade-out on trimmed clips (like 2s "Let's Have It") to prevent end-of-clip pops.
+      if (duration > 0.12) {
+        const fadeOutSec = kind === "haveit" ? 0.06 : 0.025;
+        gain.gain.setValueAtTime(level, now + Math.max(0.05, duration - fadeOutSec));
+        gain.gain.linearRampToValueAtTime(0.0001, now + duration);
+      }
+
       source.buffer = buffer;
       source.connect(gain);
       gain.connect(ctx.destination);
-      activeReactionSources.set(kind, source);
+      activeReactionSource = source;
+      activeReactionGain = gain;
       source.onended = () => {
-        if (activeReactionSources.get(kind) === source) {
-          activeReactionSources.delete(kind);
+        if (activeReactionSource === source) {
+          activeReactionSource = null;
+          activeReactionGain = null;
         }
         try {
           gain.disconnect();
@@ -326,7 +401,7 @@ export function playReactionSound(kind: ReactionKind): void {
           /* ignore */
         }
       };
-      source.start(0);
+      source.start(now);
     } catch {
       playReactionHtmlAudio(kind);
     }

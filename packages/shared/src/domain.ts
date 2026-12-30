@@ -42,6 +42,12 @@ export const ReactionKindSchema = z.enum([
   "clap",
   "shock",
   "crown",
+  "boom",
+  "ehee",
+  "quiet",
+  "haveit",
+  "win",
+  "problems",
 ]);
 export type ReactionKind = z.infer<typeof ReactionKindSchema>;
 
