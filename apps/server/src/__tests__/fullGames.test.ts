@@ -226,7 +226,7 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     ).toHaveLength(1);
     expect(packsRes.packs.find((p) => p.id === "wordshake-naija-vibes")?.itemCount).toBe(30);
     expect(packsRes.packs.filter((p) => p.gameId === "riddles")).toHaveLength(6);
-    expect(packsRes.packs.find((p) => p.id === "riddles-classic-global")?.itemCount).toBe(22);
+    expect(packsRes.packs.find((p) => p.id === "riddles-classic-global")?.itemCount).toBe(30);
     expect(packsRes.packs.find((p) => p.id === "riddles-naija-folktale")?.itemCount).toBe(20);
 
     // 2. Claim Club Profiles for Alice & Bob

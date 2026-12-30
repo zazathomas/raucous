@@ -359,6 +359,8 @@ describe("RIDDLES_BUILTIN_PACKS", () => {
 
     let totalItems = 0;
     const seenIds = new Set<string>();
+    const seenAnswers = new Map<string, string>();
+    const seenPrompts = new Map<string, string>();
 
     for (const pack of RIDDLES_BUILTIN_PACKS) {
       expect(pack.gameId).toBe("riddles");
@@ -381,6 +383,18 @@ describe("RIDDLES_BUILTIN_PACKS", () => {
         const item = parsed.data;
         expect(seenIds.has(item.id), `duplicate id ${item.id}`).toBe(false);
         seenIds.add(item.id);
+        const normAnswer = normalizeRiddleText(item.answer);
+        expect(
+          seenAnswers.has(normAnswer),
+          `duplicate canonical answer "${item.answer}" in ${item.id} (already in ${seenAnswers.get(normAnswer)})`,
+        ).toBe(false);
+        seenAnswers.set(normAnswer, item.id);
+        const normPrompt = normalizeRiddleText(item.riddle);
+        expect(
+          seenPrompts.has(normPrompt),
+          `duplicate riddle prompt in ${item.id} (already in ${seenPrompts.get(normPrompt)})`,
+        ).toBe(false);
+        seenPrompts.set(normPrompt, item.id);
         expect(item.riddle.length).toBeGreaterThanOrEqual(15);
         expect(item.answer.length).toBeGreaterThan(0);
         expect(item.aliases.length).toBeGreaterThan(0);
