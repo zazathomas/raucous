@@ -329,6 +329,40 @@ export async function run() {
     );
     authHost.send({ type: "room:end_game", returnToLobby: true });
     await authHost.waitFor((c) => c.activeGame === null, 5000);
+
+    // D4: Mid-game Back to Lobby in NPAT review phase prompts Save Scores vs Discard and commits to Tonight's Session
+    const historyBefore = authHost.room?.gameHistoryCount ?? 0;
+    authHost.send({ type: "room:start_game", gameId: "npat", config: { roundCount: 4, writeSeconds: 45, reviewSeconds: 45 } });
+    await authHost.waitPhase("intro", 5000);
+    authHost.action({ type: "advance_phase", expectedPhase: "intro" });
+    await authHost.waitPhase("letter_spin", 5000);
+    authHost.action({ type: "advance_phase", expectedPhase: "letter_spin" });
+    await authHost.waitPhase("writing", 5000);
+    const npatLetter = authHost.view?.roundLetter || "A";
+    const npatCats = authHost.view?.categories || [];
+    authHost.action({
+      type: "lock_in",
+      answers: npatCats.length >= 2 ? { [npatCats[0].id]: `${npatLetter}lpha`, [npatCats[1].id]: `${npatLetter}buja` } : {},
+    });
+    g1.action({ type: "lock_in", answers: {} });
+    await authHost.waitPhase("review", 5000);
+    await skipPhone.page.waitForSelector('[data-open-end-game-sheet="true"]', { timeout: 6000 });
+    await skipPhone.page.locator('[data-open-end-game-sheet="true"]').first().click();
+    await skipPhone.page.waitForSelector('[data-end-game-action="commit"]', { timeout: 5000 });
+    const hasDiscardBtn = (await skipPhone.page.locator('[data-end-game-action="discard"]').count()) > 0;
+    await skipPhone.page.locator('[data-end-game-action="commit"]').first().click();
+    await authHost.waitFor((c) => c.activeGame === null && (c.room?.gameHistoryCount ?? 0) === historyBefore + 1, 6000);
+    const hostStanding = (authHost.snapshot?.sessionLeaderboard || []).find((e) => e.participantId === authSeats[0].participantId);
+    report.check(
+      "P2",
+      "D4",
+      "Mid-game Leave prompt offers Save Scores vs Discard and commits NPAT review round to Tonight's Session",
+      hasDiscardBtn &&
+        (authHost.room?.gameHistoryCount ?? 0) === historyBefore + 1 &&
+        (hostStanding?.sessionPoints ?? 0) >= 10 &&
+        (hostStanding?.wins ?? 0) >= 1,
+      `discardBtn=${hasDiscardBtn} history=${authHost.room?.gameHistoryCount} hostPts=${hostStanding?.sessionPoints} wins=${hostStanding?.wins}`,
+    );
     await skipPhone.ctx.close();
 
     // D3: Invalid saved seat on live room -> shows expired seat screen with rejoin CTA

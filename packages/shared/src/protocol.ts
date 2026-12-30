@@ -100,6 +100,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("room:end_game"),
     returnToLobby: z.boolean().optional(),
+    commitScores: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("room:close_room"),

@@ -935,6 +935,60 @@ describe("Phase flow, timers and GM controls", () => {
     expect(act(ctx, ended.state, actorOf(MOD_GM), { type: "end_game" }).error).toBeDefined();
     expect(act(ctx, ended.state, actorOf(MOD_GM), { type: "advance_phase" }).error).toBeDefined();
   });
+
+  it("end_game during review scores the reviewed round before finishing and committing", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, MOD_GM], { roundCount: 4 });
+    const letter = writing.currentLetter ?? "A";
+    const nameCat = categoryId(writing, 0);
+    const placeCat = categoryId(writing, 1);
+
+    // Ada writes two unique valid answers; Ben duplicates the place answer.
+    let state = writeAnswers(ctx, writing, ADA, {
+      [nameCat]: `${letter}mara`,
+      [placeCat]: `${letter}buja`,
+    });
+    state = writeAnswers(ctx, state, BEN, {
+      [nameCat]: "",
+      [placeCat]: `${letter}buja`,
+    });
+    // Advance to review (answers visible on board, not yet locked into round_scores).
+    state = act(ctx, state, actorOf(MOD_GM), { type: "advance_phase", expectedPhase: "writing" }).state;
+    expect(state.phase).toBe("review");
+    expect(state.roundsScored).toBe(0);
+
+    // GM hits End game directly from review -> must score the reviewed round (Ada=15, Ben=5).
+    const ended = act(ctx, state, actorOf(MOD_GM), { type: "end_game" });
+    expect(ended.error).toBeUndefined();
+    expect(ended.state.phase).toBe("final_podium");
+    expect(ended.state.roundsScored).toBe(1);
+    expect(ended.state.participantScores[ADA.id]).toBe(15);
+    expect(ended.state.participantScores[BEN.id]).toBe(5);
+    expect(ended.state.podium?.winnerLabel).toBe(ADA.nickname);
+    const commit = ended.effects?.find((effect) => effect.type === "commit_result");
+    expect(commit?.type).toBe("commit_result");
+    if (commit?.type === "commit_result") {
+      expect(commit.result.standings).toEqual([
+        { participantId: ADA.id, rawScore: 15, rank: 1 },
+        { participantId: BEN.id, rawScore: 5, rank: 2 },
+      ]);
+    }
+  });
+
+  it("end_game during round_scores does not double-score the already-scored round", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, MOD_GM], { roundCount: 4 });
+    const letter = writing.currentLetter ?? "A";
+    const nameCat = categoryId(writing, 0);
+
+    let state = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}mara` });
+    state = act(ctx, state, actorOf(MOD_GM), { type: "advance_phase", expectedPhase: "writing" }).state;
+    state = act(ctx, state, actorOf(MOD_GM), { type: "advance_phase", expectedPhase: "review" }).state;
+    expect(state.phase).toBe("round_scores");
+    expect(state.participantScores[ADA.id]).toBe(10);
+
+    const ended = act(ctx, state, actorOf(MOD_GM), { type: "end_game" });
+    expect(ended.state.roundsScored).toBe(1);
+    expect(ended.state.participantScores[ADA.id]).toBe(10);
+  });
 });
 
 /* -------------------------------------------------------------------------- */

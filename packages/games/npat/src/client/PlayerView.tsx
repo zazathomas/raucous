@@ -468,15 +468,24 @@ function WritingPhase({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundKey, serverStr]);
 
+  const nearBuzzer = timer.active && !timer.paused && timer.remainingMs <= 3000;
+  const buzzerImminent = timer.active && !timer.paused && timer.remainingMs <= 1200;
+
   useEffect(() => {
     if (!view.canWrite) return undefined;
-    if (draftsStr === serverStr) return undefined;
+    if (draftsStr === serverStr || draftsStr === lastSentRef.current) return undefined;
+    if (buzzerImminent) {
+      lastSentRef.current = draftsStr;
+      dispatch({ type: "update_answers", answers: drafts });
+      return undefined;
+    }
+    const delayMs = nearBuzzer ? 60 : 180;
     const handle = window.setTimeout(() => {
       lastSentRef.current = draftsStr;
       dispatch({ type: "update_answers", answers: drafts });
-    }, 350);
+    }, delayMs);
     return () => window.clearTimeout(handle);
-  }, [draftsStr, serverStr, view.canWrite, dispatch, drafts]);
+  }, [draftsStr, serverStr, view.canWrite, nearBuzzer, buzzerImminent, dispatch, drafts]);
 
   const setField = (categoryId: string, value: string) => {
     if (!view.canWrite) return;

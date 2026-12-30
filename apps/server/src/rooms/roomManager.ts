@@ -7,6 +7,7 @@ import {
   type GameEffect,
   type GameFinalResult,
   type GameParticipant,
+  type GameStandingResult,
   isCompetingParticipant,
   type ParticipantEvent,
   rankScoreEntries,
@@ -1236,11 +1237,51 @@ export class RoomManager {
     room: RoomRuntime,
     actor: ParticipantRuntime,
     socket: SocketLike,
-    _msg: Extract<ClientMessage, { type: "room:end_game" }>,
+    msg: Extract<ClientMessage, { type: "room:end_game" }>,
   ): void {
     if (!this.requireGm(actor, socket)) return;
+    let savedEarlyScores = false;
+    let endedGameName: string | null = null;
     if (room.activeGame) {
-      this.clearGameTimers(room.activeGame);
+      const game = room.activeGame;
+      endedGameName = game.manifest.name;
+      if (msg.commitScores && !game.resultCommitted) {
+        const endActionParse = game.module.actionSchema.safeParse({ type: "end_game" });
+        if (endActionParse.success) {
+          try {
+            const gameActor: GameActor = {
+              participantId: actor.id,
+              isGm: actor.isGm,
+              gmMode: actor.gmMode,
+            };
+            const transition = game.module.handleAction(
+              this.buildGameContext(room),
+              game.state,
+              gameActor,
+              endActionParse.data,
+            );
+            if (!transition.error) {
+              game.state = transition.state;
+              for (const effect of transition.effects ?? []) {
+                if (effect.type === "commit_result" && !game.resultCommitted) {
+                  this.commitResult(room, game, effect.result);
+                  savedEarlyScores = true;
+                }
+              }
+            }
+          } catch {
+            // Fall through to leaderboard-derived commit below.
+          }
+        }
+        if (!game.resultCommitted) {
+          const partialResult = this.buildPartialResultFromLeaderboard(room, game);
+          if (partialResult) {
+            this.commitResult(room, game, partialResult);
+            savedEarlyScores = true;
+          }
+        }
+      }
+      this.clearGameTimers(game);
       room.activeGame = null;
     }
     if (room.status !== "lobby") {
@@ -1248,7 +1289,84 @@ export class RoomManager {
       this.db.update(rooms).set({ status: "lobby" }).where(eq(rooms.id, room.id)).run();
     }
     room.lastActivityAt = Date.now();
+    if (savedEarlyScores && endedGameName) {
+      this.sendToast(
+        room,
+        `Saved ${endedGameName} scores to Tonight's Session!`,
+        "success",
+        "all",
+      );
+    }
     this.broadcastSnapshots(room);
+  }
+
+  private buildPartialResultFromLeaderboard(
+    room: RoomRuntime,
+    game: ActiveGameRuntime,
+  ): GameFinalResult | null {
+    let lb: LeaderboardSnapshot | null = null;
+    try {
+      lb = game.module.getLeaderboard(game.state) as LeaderboardSnapshot | null;
+    } catch {
+      return null;
+    }
+    if (!lb || lb.entries.length === 0) return null;
+
+    const standings: GameStandingResult[] = [];
+    const seen = new Set<string>();
+
+    if (lb.mode === "team") {
+      for (const entry of lb.entries) {
+        const teamId = entry.teamId ?? entry.id;
+        const teamName = entry.teamName ?? entry.label;
+        const memberIds = entry.memberIds ?? [];
+        for (const memberId of memberIds) {
+          if (!room.participants.has(memberId) || seen.has(memberId)) continue;
+          seen.add(memberId);
+          standings.push({
+            participantId: memberId,
+            rawScore: entry.score,
+            rank: entry.rank,
+            teamId,
+            teamName,
+          });
+        }
+      }
+      if (standings.length === 0 && Array.isArray(lb.secondaryEntries)) {
+        for (const entry of lb.secondaryEntries) {
+          if (!room.participants.has(entry.id) || seen.has(entry.id)) continue;
+          seen.add(entry.id);
+          const item: GameStandingResult = {
+            participantId: entry.id,
+            rawScore: entry.score,
+            rank: entry.rank,
+          };
+          if (entry.teamId !== undefined) item.teamId = entry.teamId;
+          if (entry.teamName !== undefined) item.teamName = entry.teamName;
+          standings.push(item);
+        }
+      }
+    } else {
+      for (const entry of lb.entries) {
+        if (!room.participants.has(entry.id) || seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        const item: GameStandingResult = {
+          participantId: entry.id,
+          rawScore: entry.score,
+          rank: entry.rank,
+        };
+        if (entry.teamId !== undefined) item.teamId = entry.teamId;
+        if (entry.teamName !== undefined) item.teamName = entry.teamName;
+        standings.push(item);
+      }
+    }
+
+    if (standings.length === 0) return null;
+    return {
+      gameId: game.gameId,
+      standings,
+      summary: `${game.manifest.name} ended early — scores saved.`,
+    };
   }
 
   private handleCloseRoom(

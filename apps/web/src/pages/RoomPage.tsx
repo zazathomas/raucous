@@ -164,6 +164,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   const [setupOpen, setSetupOpen] = useState(false);
   const [kickConfirmId, setKickConfirmId] = useState<string | null>(null);
   const [endGameArmed, setEndGameArmed] = useState(false);
+  const [endGameSheetOpen, setEndGameSheetOpen] = useState(false);
   const [closeRoomArmed, setCloseRoomArmed] = useState(false);
   const [gmTick, setGmTick] = useState(() => Date.now());
   const [backSheetOpen, setBackSheetOpen] = useState(false);
@@ -401,8 +402,15 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   useEffect(() => {
     if (!isGm) {
       setSetupOpen(false);
+      setEndGameSheetOpen(false);
     }
   }, [isGm]);
+
+  useEffect(() => {
+    if (room?.status !== "in_game") {
+      setEndGameSheetOpen(false);
+    }
+  }, [room?.status]);
 
   useEffect(() => {
     return () => {
@@ -817,6 +825,21 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
 
   const inGame = room.status === "in_game" && activeGame !== null;
   const gameFinished = inGame && activeGame !== null && activeGame.isFinished;
+  const npatInReview = Boolean(
+    activeGame &&
+      activeGame.gameId === "npat" &&
+      typeof activeGame.view === "object" &&
+      activeGame.view !== null &&
+      (activeGame.view as { phase?: string }).phase === "review",
+  );
+  const activeGameHasScores = Boolean(
+    inGame &&
+      !gameFinished &&
+      activeGame &&
+      ((activeGame.leaderboard?.entries.some((entry) => entry.score > 0) ?? false) ||
+        npatInReview),
+  );
+  const activeLeaderboardTop = (activeGame?.leaderboard?.entries ?? []).slice(0, 3);
   const activeMinPlayers = activeGame?.manifest.minPlayers ?? 1;
   const rematchBlockedReason =
     isGm && gameFinished && activeGame && competingCount < activeMinPlayers
@@ -1658,6 +1681,16 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                     >
                       <ArrowLeft size={14} /> Lobby
                     </button>
+                  ) : activeGameHasScores ? (
+                    <button
+                      type="button"
+                      data-open-end-game-sheet="true"
+                      onClick={() => setEndGameSheetOpen(true)}
+                      aria-label="Back to lobby (choose whether to save or discard scores)"
+                      className="btn-tactile inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 py-1.5 text-xs font-bold text-ink shadow-sm"
+                    >
+                      <ArrowLeft size={14} /> Lobby
+                    </button>
                   ) : endGameArmed ? (
                     <button
                       type="button"
@@ -2410,6 +2443,19 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                 >
                   End Game / Back to Lobby
                 </Button>
+              ) : activeGameHasScores ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="md"
+                  fullWidth
+                  onClick={() => {
+                    setControlsOpen(false);
+                    setEndGameSheetOpen(true);
+                  }}
+                >
+                  End Game / Back to Lobby
+                </Button>
               ) : endGameArmed ? (
                 <Button
                   type="button"
@@ -2517,18 +2563,49 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
       >
         <div className="space-y-2.5">
           {isGm && inGame ? (
-            <Button
-              type="button"
-              variant="primary"
-              size="lg"
-              fullWidth
-              onClick={() => {
-                send({ type: "room:end_game", returnToLobby: true });
-                setBackSheetOpen(false);
-              }}
-            >
-              <ArrowLeft size={17} /> Return Everyone to Lobby
-            </Button>
+            activeGameHasScores ? (
+              <>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  data-end-game-action="commit"
+                  onClick={() => {
+                    send({ type: "room:end_game", returnToLobby: true, commitScores: true });
+                    setBackSheetOpen(false);
+                  }}
+                >
+                  <Trophy size={17} /> Save Scores &amp; Return to Lobby
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  data-end-game-action="discard"
+                  onClick={() => {
+                    send({ type: "room:end_game", returnToLobby: true, commitScores: false });
+                    setBackSheetOpen(false);
+                  }}
+                >
+                  <ArrowLeft size={16} /> Discard Game &amp; Return to Lobby
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                fullWidth
+                onClick={() => {
+                  send({ type: "room:end_game", returnToLobby: true });
+                  setBackSheetOpen(false);
+                }}
+              >
+                <ArrowLeft size={17} /> Return Everyone to Lobby
+              </Button>
+            )
           ) : null}
           <Button
             type="button"
@@ -2577,6 +2654,100 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
           >
             Keep Playing
           </Button>
+        </div>
+      </SheetModal>
+
+      {/* -------------------- Mid-game Save / Discard sheet ------------------- */}
+      <SheetModal
+        open={endGameSheetOpen && isGm && inGame && !gameFinished && activeGame !== null}
+        onClose={() => setEndGameSheetOpen(false)}
+        title={`End ${activeGame?.manifest.name ?? "Game"} Early?`}
+        subtitle="Players already have points on the board. Choose whether to count them toward Tonight's Session."
+        footer={
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              fullWidth
+              data-end-game-action="commit"
+              onClick={() => {
+                send({ type: "room:end_game", returnToLobby: true, commitScores: true });
+                setEndGameSheetOpen(false);
+              }}
+              className="min-h-12"
+            >
+              <Trophy size={17} /> Save Scores &amp; Return to Lobby
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              fullWidth
+              data-end-game-action="discard"
+              onClick={() => {
+                send({ type: "room:end_game", returnToLobby: true, commitScores: false });
+                setEndGameSheetOpen(false);
+              }}
+              className="min-h-11"
+            >
+              <ArrowLeft size={16} /> Discard Game &amp; Return to Lobby
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              fullWidth
+              onClick={() => setEndGameSheetOpen(false)}
+              className="min-h-10"
+            >
+              Keep Playing
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-2.5">
+          {npatInReview ? (
+            <div className="rounded-2xl border border-sage/30 bg-sage-soft/60 px-3.5 py-2.5 text-xs font-semibold leading-snug text-sage">
+              Saving will also score the current Review round before updating Tonight&apos;s Session.
+            </div>
+          ) : null}
+          {activeLeaderboardTop.length > 0 ? (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-stone">
+                Current Standings
+              </p>
+              <ul className="space-y-1.5">
+                {activeLeaderboardTop.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card-alt/60 px-3 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`font-display flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-black tabular-nums ${
+                          entry.rank === 1
+                            ? "g-gold-badge"
+                            : "bg-card text-stone"
+                        }`}
+                      >
+                        {entry.rank}
+                      </span>
+                      <span className="truncate text-sm font-bold text-ink">
+                        {entry.label}
+                      </span>
+                    </div>
+                    <span className="font-display shrink-0 text-sm font-black tabular-nums text-ink">
+                      {entry.score}{" "}
+                      <span className="text-[10px] font-bold uppercase text-stone">
+                        {activeGame?.leaderboard?.unit ?? "pts"}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       </SheetModal>
 

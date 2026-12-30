@@ -1229,6 +1229,11 @@ function handleEndGame(
   }
   const next = cloneState(state);
   const effects: GameEffect[] = [];
+  // If ending directly from the review screen, score the reviewed round first
+  // so answers the room just evaluated count on the final podium and session board.
+  if (next.phase === "review") {
+    scoreRound(next, []);
+  }
   finishGame(next, effects);
   return { state: next, effects };
 }

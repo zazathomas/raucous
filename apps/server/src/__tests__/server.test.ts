@@ -3493,3 +3493,132 @@ describe("Skip Setup default launch (config: {})", () => {
     }
   });
 });
+
+describe("Mid-game room:end_game commitScores option", () => {
+  it("commits NPAT review-phase scores and Trivia team mid-game scores when commitScores=true, and discards when false", async () => {
+    const { app } = await createApp({
+      dbPath: ":memory:",
+      secret: "test-secret",
+      registry: createDefaultServerRegistry(),
+      builtinPacks: DEFAULT_BUILTIN_PACKS,
+      logger: false,
+    });
+    let gmSocket: TestSocket | undefined;
+    let p2Socket: TestSocket | undefined;
+    try {
+      const created = await injectJson<CreateRoomResponse>(app, {
+        method: "POST",
+        url: "/api/rooms",
+        payload: { nickname: "Zaza", roomName: "Score Tally Room" },
+      });
+      const room = created.body;
+      const p2 = await injectJson<JoinRoomResponse>(app, {
+        method: "POST",
+        url: `/api/rooms/${room.roomCode}/join`,
+        payload: { nickname: "Tunde" },
+      });
+
+      const { wsUrl } = await listen(app);
+      gmSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(room.deviceToken)}`,
+      );
+      p2Socket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(p2.body.deviceToken)}`,
+      );
+      await gmSocket.waitFor((m) => m.type === "room:snapshot");
+      await p2Socket.waitFor((m) => m.type === "room:snapshot");
+
+      // 1) NPAT: play Round 1 to review (Zaza answers 2 unique valid categories, Tunde blank),
+      //    then leave early with commitScores: true -> MUST score review round and update Tonight's Session.
+      gmSocket.send({
+        type: "room:start_game",
+        gameId: "npat",
+        config: { roundCount: 4, writeSeconds: 45, reviewSeconds: 45 },
+      });
+      await gmSocket.waitFor((m) => m.type === "room:snapshot" && m.activeGame?.view?.phase === "intro");
+      gmSocket.send({ type: "game:action", action: { type: "advance_phase", expectedPhase: "intro" } });
+      await gmSocket.waitFor((m) => m.type === "game:update" && m.view?.phase === "letter_spin");
+      gmSocket.send({ type: "game:action", action: { type: "advance_phase", expectedPhase: "letter_spin" } });
+      const writingUpdate = await gmSocket.waitFor(
+        (m) => m.type === "game:update" && m.view?.phase === "writing",
+      );
+      const letter: string = writingUpdate.view.roundLetter;
+      const cats: Array<{ id: string }> = writingUpdate.view.categories;
+      gmSocket.send({
+        type: "game:action",
+        action: {
+          type: "lock_in",
+          answers: { [cats[0]!.id]: `${letter}lpha`, [cats[1]!.id]: `${letter}buja` },
+        },
+      });
+      p2Socket.send({ type: "game:action", action: { type: "lock_in", answers: {} } });
+      await gmSocket.waitFor((m) => m.type === "game:update" && m.view?.phase === "review");
+
+      const npatEndMark = gmSocket.mark();
+      gmSocket.send({ type: "room:end_game", returnToLobby: true, commitScores: true });
+      const afterNpat = await gmSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.status === "lobby" && m.activeGame === null,
+        { fromIndex: npatEndMark },
+      );
+
+      expect(afterNpat.room.gameHistoryCount).toBe(1);
+      const zazaAfterNpat = afterNpat.sessionLeaderboard.find(
+        (e: { participantId: string }) => e.participantId === room.participantId,
+      );
+      const tundeAfterNpat = afterNpat.sessionLeaderboard.find(
+        (e: { participantId: string }) => e.participantId === p2.body.participantId,
+      );
+      expect(zazaAfterNpat).toMatchObject({ sessionPoints: 10, gamesPlayed: 1, wins: 1 });
+      expect(tundeAfterNpat).toMatchObject({ sessionPoints: 7, gamesPlayed: 1, wins: 0 });
+
+      // 2) Trivia (Teams mode): start with 2 teams, play Q1 (discard with commitScores: false -> no change),
+      //    then start again, answer Q1 so leaderboard has scores, and end early with commitScores: true -> must commit!
+      gmSocket.send({
+        type: "room:update_teams",
+        enabled: true,
+        teamCount: 2,
+        teamNames: ["Team Zaza", "Team Tunde"],
+      });
+      await gmSocket.waitFor((m) => m.type === "room:snapshot" && m.room.roomTeams?.enabled === true);
+
+      gmSocket.send({
+        type: "room:start_game",
+        gameId: "trivia",
+        config: { mode: "teams", questionCount: 5, useRoomTeams: true, autoAdvanceOnAllAnswered: true },
+      });
+      await gmSocket.waitFor((m) => m.type === "room:snapshot" && m.activeGame?.view?.phase === "intro");
+      const discardMark = gmSocket.mark();
+      gmSocket.send({ type: "room:end_game", returnToLobby: true, commitScores: false });
+      const afterDiscard = await gmSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.status === "lobby",
+        { fromIndex: discardMark },
+      );
+      expect(afterDiscard.room.gameHistoryCount).toBe(1);
+
+      // Start Trivia again in teams mode and end early with commitScores: true -> gameHistoryCount increments to 2
+      gmSocket.send({
+        type: "room:start_game",
+        gameId: "trivia",
+        config: { mode: "teams", questionCount: 5, useRoomTeams: true },
+      });
+      await gmSocket.waitFor((m) => m.type === "room:snapshot" && m.activeGame?.view?.phase === "intro");
+      const triviaCommitMark = gmSocket.mark();
+      gmSocket.send({ type: "room:end_game", returnToLobby: true, commitScores: true });
+      const afterTriviaCommit = await gmSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.status === "lobby",
+        { fromIndex: triviaCommitMark },
+      );
+      expect(afterTriviaCommit.room.gameHistoryCount).toBe(2);
+      const zazaAfterTrivia = afterTriviaCommit.sessionLeaderboard.find(
+        (e: { participantId: string }) => e.participantId === room.participantId,
+      );
+      expect(zazaAfterTrivia.gamesPlayed).toBe(2);
+      expect(zazaAfterTrivia.sessionPoints).toBeGreaterThan(10);
+    } finally {
+      for (const s of [gmSocket, p2Socket]) {
+        if (s) closeSockets(s);
+      }
+      await app.close();
+    }
+  });
+});
