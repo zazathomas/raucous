@@ -394,7 +394,7 @@ const REACTION_BURST_WINDOW_MS = 1000;
 const REACTION_COOLDOWN_HINT_MS = 600;
 
 /* -------------------------------------------------------------------------- */
-/* ReactionBar — 6-button pill strip for phones                               */
+/* ReactionBar — 12-button Hype Soundboard grid for phones                    */
 /* -------------------------------------------------------------------------- */
 
 export interface ReactionBarProps {
@@ -473,9 +473,7 @@ export function ReactionBar({
         aria-label="Send a reaction"
         aria-busy={coolingDown}
         className={cn(
-          compact
-            ? "flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            : "grid w-full grid-cols-4 gap-1.5 sm:grid-cols-6",
+          "grid w-full grid-cols-4 gap-1.5 sm:grid-cols-6",
           "transition-opacity",
           coolingDown && "opacity-60 saturate-50",
         )}
@@ -492,7 +490,7 @@ export function ReactionBar({
               aria-label={def.stageLabel}
               className={cn(
                 "relative flex min-h-[44px] min-w-0 select-none flex-col items-center justify-center gap-0.5 rounded-xl border bg-card px-1.5 py-1.5 text-ink transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/40 active:scale-95",
-                compact && "min-h-[42px] min-w-[54px] shrink-0 rounded-lg px-2 py-1",
+                compact && "min-h-[42px] rounded-lg px-1 py-1",
                 isPopped && "animate-pop scale-105",
               )}
               style={{

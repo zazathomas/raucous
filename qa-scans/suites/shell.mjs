@@ -613,6 +613,85 @@ export async function run() {
     const remAfterReset = Number((errReset?.message || "").match(/in (\d+)s/)?.[1] || 0);
     report.check("P2", "D4", "Grace timer restarts near 30s after GM leaves again", remAfterReset >= 27, JSON.stringify(errReset));
 
+    /* ---------- Hype the Table consistency: all 12 reactions visible in lobby AND in-game (GM + guest) ---------- */
+    {
+      const hypeTable = await setupRoomTable(tracker, {
+        tag: "HY",
+        roomName: "QA Scan Hype Parity",
+        names: ["HypeHost", "HypeGuest"],
+        stage: false,
+      });
+      const hypeHostPhone = await openPhone(browser, tracker, {
+        path: `/room/${hypeTable.roomCode}`,
+        session: hypeTable.seats[0],
+        theme: "clubhouse",
+        label: "shell-hype-host",
+        bag,
+      });
+      const hypeGuestPhone = await openPhone(browser, tracker, {
+        path: `/room/${hypeTable.roomCode}`,
+        session: hypeTable.seats[1],
+        theme: "riso",
+        label: "shell-hype-guest",
+        bag,
+      });
+      await hypeHostPhone.page.waitForSelector('[aria-label="Send a reaction"]', { timeout: 8000 });
+      await hypeGuestPhone.page.waitForSelector('[aria-label="Send a reaction"]', { timeout: 8000 });
+
+      const measureReactions = (page) =>
+        page.evaluate(() => {
+          const group = document.querySelector('[aria-label="Send a reaction"]');
+          if (!group) return { count: 0, visibleInViewportX: 0, overflowX: false };
+          const vw = window.innerWidth;
+          const btns = [...group.querySelectorAll("button")];
+          const visibleInViewportX = btns.filter((b) => {
+            const r = b.getBoundingClientRect();
+            return r.width >= 36 && r.height >= 40 && r.left >= -1 && r.right <= vw + 1;
+          }).length;
+          return {
+            count: btns.length,
+            visibleInViewportX,
+            overflowX: group.scrollWidth > group.clientWidth + 2,
+          };
+        });
+
+      const lobbyHost = await measureReactions(hypeHostPhone.page);
+      const lobbyGuest = await measureReactions(hypeGuestPhone.page);
+      report.check(
+        "P2",
+        "D5",
+        "Lobby Hype bar renders all 12 reaction buttons without horizontal clipping (GM + guest)",
+        lobbyHost.count === 12 &&
+          lobbyHost.visibleInViewportX === 12 &&
+          !lobbyHost.overflowX &&
+          lobbyGuest.count === 12 &&
+          lobbyGuest.visibleInViewportX === 12 &&
+          !lobbyGuest.overflowX,
+        JSON.stringify({ lobbyHost, lobbyGuest }),
+      );
+
+      hypeTable.host.send({ type: "room:start_game", gameId: "trivia", config: { questionCount: 1 } });
+      await hypeTable.host.waitPhase("intro", 5000);
+      await sleep(400);
+      const inGameHost = await measureReactions(hypeHostPhone.page);
+      const inGameGuest = await measureReactions(hypeGuestPhone.page);
+      report.check(
+        "P2",
+        "D5",
+        "In-game Hype bar renders all 12 reaction buttons consistently without hidden horizontal overflow (GM + guest)",
+        inGameHost.count === 12 &&
+          inGameHost.visibleInViewportX === 12 &&
+          !inGameHost.overflowX &&
+          inGameGuest.count === 12 &&
+          inGameGuest.visibleInViewportX === 12 &&
+          !inGameGuest.overflowX,
+        JSON.stringify({ inGameHost, inGameGuest }),
+      );
+
+      await hypeHostPhone.ctx.close();
+      await hypeGuestPhone.ctx.close();
+    }
+
     reportPageHygiene(bag, report, "H1");
   } finally {
     await tracker.cleanup();
