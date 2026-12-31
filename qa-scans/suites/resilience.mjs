@@ -40,8 +40,8 @@ import { SuiteReporter } from "../lib/report.mjs";
 export const META = {
   name: "resilience",
   description:
-    "Registry-driven systemic resilience scans: 1-item custom pack isolation (R1), 0-score podium/session integrity (R2), GM mode churn & anti-peek (R3), ghost-team parity (R4), pause+churn recovery (R5), reload/role-removal resilience (R6), double-tap & cross-card races (R7)",
-  rules: ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "H1"],
+    "Registry-driven systemic resilience scans: 1-item custom pack isolation (R1), 0-score podium/session integrity (R2), GM mode churn & anti-peek (R3), ghost-team parity (R4), pause+churn recovery (R5), reload/role-removal resilience (R6), double-tap & cross-card races (R7), intro/Co-GM anti-peek & host re-deal collapse (R8), moderating Co-GM team exclusion & finalized-phase churn stability (R9), in-engine rematch session commit & degenerate round guards (R10)",
+  rules: ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "H1"],
 };
 
 async function returnToLobby(host, all) {
@@ -897,6 +897,401 @@ export async function run() {
       await returnToLobby(host, all);
 
       await r7Phone.ctx.close().catch(() => {});
+    }
+
+    /* ================================================================== */
+    /* R8: Intro & Co-GM Demote Anti-Peek + Host Re-deal Collapse         */
+    /* ================================================================== */
+    {
+      const r8Table = await setupRoomTable(tracker, {
+        tag: "R8",
+        roomName: "QA R8 AntiPeek",
+        names: ["R8Host", "R8P2", "R8P3", "R8P4"],
+        stage: false,
+      });
+      const { roomCode, seats, host, guests: [p2, p3], all } = r8Table;
+
+      // R8a: Generic intro-phase secret check across ALL discovered games (moderating GM must not receive undealt secrets during intro)
+      host.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+      await host.waitFor((c) => c.self?.gmMode === "moderating", 4000);
+      for (const m of manifests) {
+        host.send({ type: "room:start_game", gameId: m.id, config: {} });
+        const started = await host.waitFor((c) => c.activeGame?.gameId === m.id, 5000).catch(() => false);
+        if (!started) continue;
+        if (host.view?.phase === "intro") {
+          const introSecretLeak = Boolean(
+            host.view?.moderatorSecret ||
+              host.view?.moderatorSpoiler?.answer ||
+              typeof host.view?.targetPos === "number",
+          );
+          report.check(
+            "P2",
+            "R8",
+            `[${m.id}] intro phase never exposes undealt moderatorSecret/targetPos before round 1 starts`,
+            !introSecretLeak,
+            `phase=${host.view?.phase} hasModSecret=${Boolean(host.view?.moderatorSecret)} targetPos=${host.view?.targetPos}`,
+          );
+        }
+        await returnToLobby(host, all);
+      }
+
+      // R8b: Wavelength moderating GM flip-to-Playing AND demoted Co-GM mid-guess both blocked from locking memorized target
+      host.send({ type: "room:start_game", gameId: "wavelength", config: { mode: "solo", totalRounds: 2 } });
+      await host.waitFor((c) => c.activeGame?.gameId === "wavelength", 5000);
+      const wlTarget = host.view?.targetPos;
+      const wlPsychic = all.find((c) => c.view?.viewerRole === "psychic");
+      if (wlPsychic && typeof wlTarget === "number") {
+        wlPsychic.action({ type: "submit_clue", clue: "R8Clue" });
+        await host.waitPhase("guess", 4000);
+        // Flip moderating Host to Playing mid-guess -> must be blocked from locking memorized target
+        host.send({ type: "room:set_gm_mode", gmMode: "playing" });
+        await host.waitFor((c) => c.self?.gmMode === "playing", 4000);
+        const errBefore = host.errors.length;
+        host.action({ type: "set_guess", position: wlTarget, locked: true });
+        await sleep(250);
+        report.check(
+          "P1",
+          "R8",
+          "[wavelength] moderating GM switching to Playing mid-guess is blocked from locking memorized target",
+          host.view?.canSetGuess === false && host.errors.length > errBefore,
+          `canSetGuess=${host.view?.canSetGuess} errs=${JSON.stringify(host.errors.slice(errBefore))}`,
+        );
+      }
+      await returnToLobby(host, all);
+
+      // R8c: Trivia Co-GM moderating during question -> demoted mid-question blocked from answering that same question
+      host.send({ type: "room:set_gm_mode", gmMode: "playing" });
+      await host.waitFor((c) => c.self?.gmMode === "playing", 4000);
+      host.send({ type: "room:start_game", gameId: "trivia", config: { questionCount: 2, autoAdvanceOnAllAnswered: false } });
+      await host.waitFor((c) => c.activeGame?.gameId === "trivia", 5000);
+      host.action({ type: "gm_next", expectedPhase: "intro" });
+      await host.waitPhase("question", 4000);
+      host.send({ type: "room:set_gm", targetParticipantId: p2.self.participantId, isGm: true });
+      await p2.waitFor((c) => c.self?.isGm === true, 4000);
+      p2.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+      await p2.waitFor((c) => c.self?.gmMode === "moderating", 4000);
+      host.send({ type: "room:set_gm", targetParticipantId: p2.self.participantId, isGm: false });
+      await p2.waitFor((c) => c.self?.isGm === false, 4000);
+      const p2ErrBefore = p2.errors.length;
+      p2.action({ type: "submit_answer", optionIndex: 0, boolValue: true, textAnswer: "test" });
+      await sleep(250);
+      report.check(
+        "P2",
+        "R8",
+        "[trivia] demoted moderating Co-GM is blocked from answering the same question they moderated",
+        p2.view?.canAnswer === false && p2.errors.length > p2ErrBefore,
+        `canAnswer=${p2.view?.canAnswer} errs=${JSON.stringify(p2.errors.slice(p2ErrBefore))}`,
+      );
+      await returnToLobby(host, all);
+
+      // R8d: Imposter Host Secret Card collapses on Re-deal Word (dealVersion bump without roundNumber change)
+      host.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+      await host.waitFor((c) => c.self?.gmMode === "moderating", 4000);
+      const r8ModPhone = await openPhone(browser, tracker, {
+        path: `/room/${roomCode}`,
+        session: seats[0],
+        theme: "riso",
+        label: "resilience-r8-imposter-mod",
+        bag,
+      });
+      host.send({ type: "room:start_game", gameId: "imposter", config: { roundCount: 2, imposterCount: 1 } });
+      await host.waitPhase("roles", 5000);
+      await sleep(350);
+      const showBtn = r8ModPhone.page.getByRole("button", { name: /Show Host Secrets/i }).first();
+      if (await showBtn.count()) {
+        await showBtn.click();
+        await sleep(200);
+        const beforeExpanded = await r8ModPhone.page.getByRole("button", { name: /Hide Host Secrets/i }).count();
+        host.action({ type: "gm_skip_round" });
+        await sleep(450);
+        const collapsedAfterRedeal = await r8ModPhone.page.getByRole("button", { name: /Show Host Secrets/i }).count();
+        report.check(
+          "P2",
+          "R8",
+          "[imposter] Host Secret Card auto-collapses across Re-deal Word (dealVersion bump)",
+          beforeExpanded > 0 && collapsedAfterRedeal > 0,
+          `beforeExpanded=${beforeExpanded} collapsedAfterRedeal=${collapsedAfterRedeal}`,
+        );
+      }
+      await r8ModPhone.ctx.close().catch(() => {});
+      await returnToLobby(host, all);
+      void p3;
+    }
+
+    /* ================================================================== */
+    /* R9: Moderating Co-GM Team Exclusion & Finalized-Phase Churn        */
+    /* ================================================================== */
+    {
+      // R9a: Debate kicking just-finished speaker during verdict preserves verdict & GM advance button on live phone (no P1 soft-lock)
+      const dbTable = await setupRoomTable(tracker, {
+        tag: "R9D",
+        roomName: "QA R9 Debate Verdict",
+        names: ["R9DH", "R9D2", "R9D3"],
+        stage: false,
+      });
+      const { roomCode: dbCode, seats: dbSeats, host: dbh, guests: [db2, db3], all: dbAll } = dbTable;
+      const dbPhone = await openPhone(browser, tracker, {
+        path: `/room/${dbCode}`,
+        session: dbSeats[0],
+        theme: "clubhouse",
+        label: "resilience-r9-debate",
+        bag,
+      });
+      await dbPhone.page.waitForSelector("text=At the Table", { timeout: 10000 });
+      dbh.send({
+        type: "room:start_game",
+        gameId: "debate",
+        config: { mode: "solo", roundCount: 1, speakDurationSec: 0, judgeDurationSec: 20, autoAdvanceOnAllStances: true, autoAdvanceOnAllJudged: true },
+      });
+      await dbh.waitPhase("stance", 5000);
+      for (const c of dbAll) c.action({ type: "pick_stance", stance: "agree" });
+      await dbh.waitPhase("speaking", 4000);
+      const spkId = dbh.view?.currentSpeaker?.speakerParticipantId;
+      const spkClient = dbAll.find((c) => c.self?.participantId === spkId) || dbh;
+      spkClient.action({ type: "finish_speaking" });
+      await dbh.waitPhase("judging", 4000);
+      for (const c of dbAll.filter((x) => x !== spkClient)) {
+        c.action({ type: "submit_verdict", vote: "valid" });
+      }
+      await dbh.waitPhase("verdict", 4000);
+      // Kick speaker if not host; else kick db2 and ensure verdict & advance button survive
+      const victim = spkClient !== dbh ? spkClient : db2;
+      dbh.send({ type: "room:kick_participant", targetParticipantId: victim.self.participantId });
+      await victim.waitFor((c) => c.closed, 4000);
+      await sleep(400);
+      const hasAdvanceBtn =
+        (await dbPhone.page.getByRole("button", { name: /Next Speaker|Round Recap|See Final Podium/i }).count()) > 0;
+      report.check(
+        "P1",
+        "R9",
+        "[debate] kicking speaker during verdict keeps verdict card intact and renders GM advance button (no UI soft-lock)",
+        dbh.view?.verdict !== null && hasAdvanceBtn,
+        `verdictNull=${dbh.view?.verdict === null} hasAdvanceBtn=${hasAdvanceBtn}`,
+      );
+      await dbPhone.ctx.close().catch(() => {});
+
+      // R9b: Trivia switching scored player to moderating during reveal preserves option pick counts
+      const trTable = await setupRoomTable(tracker, {
+        tag: "R9T",
+        roomName: "QA R9 Trivia Reveal",
+        names: ["R9TH", "R9T2"],
+        stage: false,
+      });
+      const { host: trh, guests: [tr2] } = trTable;
+      const mcPack = await tracker.createPack({
+        gameId: "trivia",
+        title: "R9 Trivia MC",
+        description: "R9 reveal mutation test",
+        category: "R9",
+        items: [
+          { id: "r9-tr-1", type: "multiple_choice", prompt: "R9 MC?", options: ["Zero", "One", "Two", "Three"], correctIndex: 0, difficulty: "easy" },
+        ],
+      });
+      trh.send({
+        type: "room:start_game",
+        gameId: "trivia",
+        config: { packIds: [mcPack.id], subcategories: [], questionCount: 1, mode: "solo", autoAdvanceOnAllAnswered: false },
+      });
+      await trh.waitPhase("intro", 5000);
+      trh.action({ type: "gm_next", expectedPhase: "intro" });
+      await trh.waitPhase("question", 4000);
+      tr2.action({ type: "submit_answer", optionIndex: 0 });
+      trh.action({ type: "submit_answer", optionIndex: 1 });
+      await sleep(150);
+      trh.action({ type: "gm_next", expectedPhase: "question" });
+      await trh.waitPhase("reveal", 4000);
+      const countsBefore = [...(trh.view?.reveal?.optionCounts || [])];
+      trh.send({ type: "room:set_gm", targetParticipantId: tr2.self.participantId, isGm: true });
+      await tr2.waitFor((c) => c.self?.isGm === true, 4000);
+      tr2.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+      await tr2.waitFor((c) => c.self?.gmMode === "moderating", 4000);
+      await sleep(200);
+      const countsAfter = [...(trh.view?.reveal?.optionCounts || [])];
+      report.check(
+        "P2",
+        "R9",
+        "[trivia] switching scored player to moderating during reveal preserves option distribution counts",
+        JSON.stringify(countsBefore) === JSON.stringify(countsAfter) && countsAfter[0] === 1,
+        `before=${JSON.stringify(countsBefore)} after=${JSON.stringify(countsAfter)}`,
+      );
+
+      // R9c: NPAT bare single-letter answer rejected + Cap!-struck answer stays 0 on voter socket drop
+      const npTable = await setupRoomTable(tracker, {
+        tag: "R9N",
+        roomName: "QA R9 NPAT Review",
+        names: ["R9NH", "R9N2", "R9N3"],
+        stage: false,
+      });
+      const { host: nph, guests: [np2, np3] } = npTable;
+      nph.send({ type: "room:start_game", gameId: "npat", config: { roundCount: 3, writeSeconds: 45, reviewSeconds: 45, allowGroupVeto: true } });
+      await nph.waitPhase("intro", 5000);
+      nph.action({ type: "advance_phase", expectedPhase: "intro" });
+      await nph.waitPhase("letter_spin", 4000);
+      nph.action({ type: "advance_phase", expectedPhase: "letter_spin" });
+      await nph.waitPhase("writing", 6000);
+      const cat0 = nph.view.categories[0].id;
+      const cat1 = nph.view.categories[1].id;
+      const L = nph.view.roundLetter;
+      nph.action({ type: "lock_in", answers: { [cat0]: `${L}alpha`, [cat1]: L } });
+      np2.action({ type: "lock_in", answers: { [cat0]: `${L}beta`, [cat1]: `${L}!!` } });
+      np3.action({ type: "lock_in", answers: { [cat0]: `${L}gamma` } });
+      await nph.waitPhase("review", 5000);
+      const cat1Board = (nph.view?.reviewBoard?.categories || []).find((c) => c.categoryId === cat1);
+      const singleLetterPts = (cat1Board?.answers || []).reduce((s, r) => s + (r.points || 0), 0);
+      report.check(
+        "P2",
+        "R9",
+        "[npat] bare single-letter and letter+punctuation answers score 0 pts",
+        (cat1Board?.answers?.length ?? 0) >= 2 && singleLetterPts === 0,
+        `answers=${cat1Board?.answers?.length ?? 0} singleLetterPts=${singleLetterPts}`,
+      );
+      // Flag & strike host's cat0 answer (2/2 strikes -> 0 pts), then drop np3's socket -> must stay struck (0 pts)
+      np2.action({ type: "flag_answer", targetParticipantId: nph.self.participantId, categoryId: cat0 });
+      await sleep(150);
+      np3.action({ type: "vote_veto", targetParticipantId: nph.self.participantId, categoryId: cat0, vote: "strike" });
+      await sleep(200);
+      np3.close();
+      await sleep(300);
+      const cat0BoardAfter = (nph.view?.reviewBoard?.categories || []).find((c) => c.categoryId === cat0);
+      const hostCat0Row = (cat0BoardAfter?.answers || []).find((r) => r.participantId === nph.self.participantId);
+      report.check(
+        "P2",
+        "R9",
+        "[npat] Cap!-struck answer stays struck (0 pts) when a supporting voter's socket drops during review",
+        hostCat0Row?.struck === true && hostCat0Row?.points === 0,
+        `row=${JSON.stringify(hostCat0Row)}`,
+      );
+    }
+
+    /* ================================================================== */
+    /* R10: In-Engine gm_rematch Session Commit & Degenerate Round Guards */
+    /* ================================================================== */
+    {
+      // R10a: Banter All-In with 1 caption auto-reveals without stalling on lone author; zero-caption duel skips voting
+      const bnTable = await setupRoomTable(tracker, {
+        tag: "R10B",
+        roomName: "QA R10 Banter",
+        names: ["R10BH", "R10B2", "R10B3", "R10B4"],
+        stage: false,
+      });
+      const { host: bnh, guests: [bn2, bn3, bn4] } = bnTable;
+      bnh.send({ type: "room:start_game", gameId: "banter", config: { matchupMode: "all_in", roundCount: 2, writeSeconds: 35, voteSeconds: 20 } });
+      await bnh.waitFor((c) => c.activeGame?.gameId === "banter", 5000);
+      if (bnh.view?.phase === "intro") bnh.action({ type: "gm_next", expectedPhase: "intro" });
+      await bnh.waitPhase("writing", 5000);
+      const pId = bn2.view?.writing?.prompts?.[0]?.id;
+      if (pId) bn2.action({ type: "submit_caption", promptId: pId, text: "Solo caption R10" });
+      await sleep(150);
+      bnh.action({ type: "gm_next", expectedPhase: "writing" });
+      await bnh.waitPhase("voting", 4000);
+      const capId = bnh.view?.voting?.captions?.find((c) => !c.isBlank)?.captionId;
+      for (const voter of [bnh, bn3, bn4]) {
+        if (capId) voter.action({ type: "vote_caption", captionId: capId });
+      }
+      const autoRevealed = await bnh.waitPhase("matchup_reveal", 3500).then(() => true).catch(() => false);
+      report.check(
+        "P2",
+        "R10",
+        "[banter] All-In with 1 submitted caption auto-reveals once other voters vote (does not stall on lone author)",
+        autoRevealed && bn2.view?.canVote !== true,
+        `autoRevealed=${autoRevealed} phase=${bnh.view?.phase}`,
+      );
+      await returnToLobby(bnh, [bnh, bn2, bn3, bn4]);
+
+      // Zero-caption duel skips dead voting phase
+      bnh.send({ type: "room:start_game", gameId: "banter", config: { matchupMode: "duels", roundCount: 2, writeSeconds: 35, voteSeconds: 20 } });
+      await bnh.waitFor((c) => c.activeGame?.gameId === "banter", 5000);
+      if (bnh.view?.phase === "intro") bnh.action({ type: "gm_next", expectedPhase: "intro" });
+      await bnh.waitPhase("writing", 5000);
+      bnh.action({ type: "gm_next", expectedPhase: "writing" });
+      await sleep(300);
+      report.check(
+        "P2",
+        "R10",
+        "[banter] all-blank duel round skips dead voting timer straight to round_scores",
+        bnh.view?.phase === "round_scores",
+        `phase=${bnh.view?.phase}`,
+      );
+      await returnToLobby(bnh, [bnh, bn2, bn3, bn4]);
+
+      // R10b: Word Shake in-engine gm_rematch resets RoomManager.resultCommitted so Game #2 commits to sessionLeaderboard!
+      const wsTable = await setupRoomTable(tracker, {
+        tag: "R10W",
+        roomName: "QA R10 Rematch",
+        names: ["R10WH", "R10W2"],
+        stage: false,
+      });
+      const { host: wsh, guests: [ws2] } = wsTable;
+      // Score Game #1 and Game #2 via Word Shake board words using the wordshake adapter's board solver or a 3-letter word scan
+      const wsMod = adapters.get("wordshake");
+      void wsMod;
+      const findOneWord = (board) => {
+        if (!Array.isArray(board) || board.length < 16) return null;
+        const n = Math.round(Math.sqrt(board.length));
+        const common = ["the", "and", "are", "for", "not", "but", "all", "can", "had", "her", "was", "one", "our", "out", "day", "get", "has", "him", "his", "how", "man", "new", "now", "old", "see", "two", "way", "who", "boy", "did", "its", "let", "put", "say", "she", "too", "use", "art", "ate", "bad", "bag", "bar", "bat", "bed", "bet", "big", "bit", "box", "bus", "car", "cat", "cup", "cut", "dad", "dog", "dot", "dry", "ear", "eat", "egg", "end", "eye", "far", "fat", "fed", "few", "fit", "fix", "fly", "fun", "gas", "god", "got", "gun", "hat", "hit", "hot", "ice", "ill", "job", "joy", "key", "kid", "lab", "lap", "law", "lay", "led", "leg", "lie", "lip", "log", "lot", "low", "mad", "map", "mat", "may", "men", "met", "mix", "mom", "mud", "net", "nod", "nor", "nut", "oak", "odd", "off", "oil", "ore", "owe", "owl", "own", "pad", "pan", "pat", "paw", "pay", "pea", "pen", "pet", "pie", "pig", "pin", "pit", "pod", "pop", "pot", "pro", "pub", "pun", "rag", "ram", "ran", "rap", "rat", "raw", "ray", "red", "rib", "rid", "rig", "rim", "rip", "rob", "rod", "rot", "row", "rub", "rug", "run", "rut", "sad", "sat", "saw", "sea", "set", "sew", "shy", "sin", "sip", "sir", "sit", "six", "ski", "sky", "sly", "sob", "sod", "son", "sop", "sot", "sow", "soy", "spa", "spy", "sty", "sub", "sue", "sum", "sun", "sup", "tab", "tad", "tag", "tan", "tap", "tar", "tat", "tax", "tea", "ten", "tin", "tip", "toe", "tog", "ton", "top", "tot", "tow", "toy", "try", "tub", "tug", "tun", "van", "vat", "vet", "vex", "via", "vie", "vow", "wad", "wag", "wan", "war", "was", "wax", "web", "wed", "wee", "wet", "who", "why", "wig", "win", "wit", "woe", "wok", "won", "woo", "wow", "yak", "yam", "yap", "yaw", "yea", "yen", "yep", "yes", "yet", "yew", "yin", "yip", "yok", "you", "yow", "zap", "zed", "zee", "zen", "zig", "zip", "zit", "zoo"];
+        const set = new Set(common);
+        const dirs = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+        let found = null;
+        const dfs = (r, c, path, str) => {
+          if (found) return;
+          if (str.length === 3) {
+            if (set.has(str)) found = { word: str, path: [...path] };
+            return;
+          }
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr < 0 || nr >= n || nc < 0 || nc >= n) continue;
+            const idx = nr * n + nc;
+            if (path.includes(idx)) continue;
+            const tile = String(board[idx] || "").toLowerCase();
+            if (str.length + tile.length <= 3) dfs(nr, nc, [...path, idx], str + tile);
+          }
+        };
+        for (let r = 0; r < n && !found; r += 1) {
+          for (let c = 0; c < n && !found; c += 1) {
+            const idx = r * n + c;
+            const tile = String(board[idx] || "").toLowerCase();
+            if (tile.length <= 3) dfs(r, c, [idx], tile);
+          }
+        }
+        return found;
+      };
+      wsh.send({ type: "room:start_game", gameId: "wordshake", config: { mode: "solo", roundCount: 1, roundSeconds: 60 } });
+      await wsh.waitPhase("ready", 5000);
+      wsh.action({ type: "gm_start_round" });
+      await wsh.waitPhase("playing", 4000);
+      const w1 = findOneWord(wsh.view?.board);
+      if (w1) wsh.action({ type: "submit_word", word: w1.word, path: w1.path });
+      await sleep(150);
+      wsh.action({ type: "gm_end_round" });
+      await wsh.waitPhase("round_reveal", 4000);
+      wsh.action({ type: "gm_next", expectedPhase: "round_reveal" });
+      await wsh.waitFor((c) => c.isFinished === true, 5000);
+      await sleep(200);
+      const g1Games = (wsh.sessionLeaderboard || []).find((e) => e.participantId === wsh.self.participantId)?.gamesPlayed ?? 0;
+      // Trigger in-engine gm_rematch (Play Again)
+      wsh.action({ type: "gm_rematch" });
+      await wsh.waitPhase("ready", 5000);
+      wsh.action({ type: "gm_start_round" });
+      await wsh.waitPhase("playing", 4000);
+      const w2 = findOneWord(wsh.view?.board);
+      if (w2) ws2.action({ type: "submit_word", word: w2.word, path: w2.path });
+      await sleep(150);
+      wsh.action({ type: "gm_end_round" });
+      await wsh.waitPhase("round_reveal", 4000);
+      wsh.action({ type: "gm_next", expectedPhase: "round_reveal" });
+      await wsh.waitFor((c) => c.isFinished === true, 5000);
+      await sleep(250);
+      const g2Host = (wsh.sessionLeaderboard || []).find((e) => e.participantId === wsh.self.participantId);
+      const g2Guest = (wsh.sessionLeaderboard || []).find((e) => e.participantId === ws2.self.participantId);
+      report.check(
+        "P2",
+        "R10",
+        "[wordshake] in-engine gm_rematch ('Play Again') commits Game #2 to sessionLeaderboard (gamesPlayed=2, new winner streak=1)",
+        g1Games === 1 && g2Host?.gamesPlayed === 2 && (w2 ? g2Guest?.winStreak === 1 : true),
+        `g1Games=${g1Games} g2Host=${JSON.stringify(g2Host)} g2Guest=${JSON.stringify(g2Guest)} w1=${w1?.word} w2=${w2?.word}`,
+      );
     }
 
     reportPageHygiene(bag, report, "H1");
