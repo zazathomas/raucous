@@ -29,8 +29,9 @@ import * as guardsSuite from "./suites/guards.mjs";
 import * as regressionsSuite from "./suites/regressions.mjs";
 import * as copySuite from "./suites/copy.mjs";
 import * as shellSuite from "./suites/shell.mjs";
+import * as resilienceSuite from "./suites/resilience.mjs";
 
-const ALL_SUITES = [genericSuite, secretsSuite, shellSuite, copySuite, guardsSuite, regressionsSuite, layoutSuite];
+const ALL_SUITES = [genericSuite, secretsSuite, shellSuite, copySuite, guardsSuite, regressionsSuite, resilienceSuite, layoutSuite];
 const SUITE_MAP = new Map(ALL_SUITES.map((s) => [s.META.name, s]));
 const REPORTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "reports");
 
