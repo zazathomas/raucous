@@ -6,6 +6,8 @@ import {
   GameManifestSchema,
   GmModeSchema,
   LeaderboardSnapshotSchema,
+  ReactionAudioModeSchema,
+  ReactionAudioTargetSchema,
   ReactionKindSchema,
   RoomStatePublicSchema,
   RoomStatusSchema,
@@ -117,6 +119,10 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     reaction: ReactionKindSchema,
   }),
   z.object({
+    type: z.literal("room:set_reaction_audio_mode"),
+    mode: ReactionAudioModeSchema,
+  }),
+  z.object({
     type: z.literal("room:spin_wheel"),
     gameIds: z.array(z.string().min(1)).min(2).max(16).optional(),
   }),
@@ -173,6 +179,8 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
     avatarIcon: AvatarIconSchema,
     reaction: ReactionKindSchema,
     timestamp: z.number(),
+    /** Authoritative audio route: "stage" = TV only (phones stay quiet); "all" = TV + all phones. */
+    audioTarget: ReactionAudioTargetSchema.optional(),
   }),
   z.object({
     type: z.literal("room:wheel_spin"),

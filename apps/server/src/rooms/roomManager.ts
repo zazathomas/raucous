@@ -33,6 +33,8 @@ import {
   isValidRoomCode,
   type JoinRoomRequest,
   type JoinRoomResponse,
+  type ReactionAudioMode,
+  type ReactionAudioTarget,
   type LeaderboardSnapshot,
   normalizeRoomCode,
   type ParticipantPublic,
@@ -175,6 +177,7 @@ interface RoomRuntime {
   sessionScoringMode: SessionScoringMode;
   hostParticipantId: string | null;
   roomTeams: RoomTeamsRuntime;
+  reactionAudioMode: ReactionAudioMode;
   createdAt: number;
   closedAt: number | null;
   participants: Map<string, ParticipantRuntime>;
@@ -350,6 +353,7 @@ export class RoomManager {
       sessionScoringMode,
       hostParticipantId: hostId,
       roomTeams,
+      reactionAudioMode: "tv_only",
       createdAt: now,
       closedAt: null,
       participants: new Map(),
@@ -396,6 +400,7 @@ export class RoomManager {
         sessionScoringMode,
         hostParticipantId: hostId,
         roomTeamsJson: JSON.stringify(roomTeams),
+        reactionAudioMode: "tv_only",
         createdAt: now,
         closedAt: null,
       })
@@ -596,8 +601,13 @@ export class RoomManager {
     const room = this.ensureRoom(code);
     if (!room || room.status === "closed") return false;
     room.lastActivityAt = Date.now();
+    const hadStage = room.stageSockets.size > 0;
     room.stageSockets.add(socket);
-    safeSend(socket, this.buildSnapshotForViewer(room, { kind: "stage" }));
+    if (!hadStage) {
+      this.broadcastSnapshots(room);
+    } else {
+      safeSend(socket, this.buildSnapshotForViewer(room, { kind: "stage" }));
+    }
     return true;
   }
 
@@ -608,6 +618,9 @@ export class RoomManager {
     room.lastActivityAt = Date.now();
 
     if (room.stageSockets.delete(socket)) {
+      if (room.stageSockets.size === 0) {
+        this.broadcastSnapshots(room);
+      }
       return;
     }
 
@@ -770,6 +783,9 @@ export class RoomManager {
         break;
       case "room:react":
         this.handleReact(room, actor, conn.socket, msg);
+        break;
+      case "room:set_reaction_audio_mode":
+        this.handleSetReactionAudioMode(room, actor, conn.socket, msg);
         break;
       case "room:spin_wheel":
         this.handleSpinWheel(room, actor, conn.socket, msg);
@@ -1522,6 +1538,8 @@ export class RoomManager {
     this.reactionTimestamps.set(actor.id, recent);
     room.lastActivityAt = now;
 
+    const audioTarget: ReactionAudioTarget =
+      room.stageSockets.size > 0 && room.reactionAudioMode === "tv_only" ? "stage" : "all";
     const message: ServerMessage = {
       type: "room:reaction",
       id: shortId(),
@@ -1531,8 +1549,38 @@ export class RoomManager {
       avatarIcon: actor.avatarIcon,
       reaction: msg.reaction,
       timestamp: now,
+      audioTarget,
     };
     this.sendToAllSockets(room, message);
+  }
+
+  private handleSetReactionAudioMode(
+    room: RoomRuntime,
+    actor: ParticipantRuntime,
+    socket: SocketLike,
+    msg: Extract<ClientMessage, { type: "room:set_reaction_audio_mode" }>,
+  ): void {
+    if (!this.requireGm(actor, socket)) return;
+    if (room.reactionAudioMode === msg.mode) {
+      this.broadcastSnapshots(room);
+      return;
+    }
+    room.reactionAudioMode = msg.mode;
+    room.lastActivityAt = Date.now();
+    this.db
+      .update(rooms)
+      .set({ reactionAudioMode: msg.mode })
+      .where(eq(rooms.id, room.id))
+      .run();
+    this.sendToast(
+      room,
+      msg.mode === "tv_only"
+        ? "Hype sounds set to TV only when TV is connected."
+        : "Hype sounds set to TV + all phones.",
+      "info",
+      "all",
+    );
+    this.broadcastSnapshots(room);
   }
 
   private handleSpinWheel(
@@ -2185,6 +2233,8 @@ export class RoomManager {
       hostParticipantId: room.hostParticipantId,
       roomTeams: this.resolveRoomTeamsPublic(room),
       allGmsDisconnectedSince: room.allGmsDisconnectedSince,
+      stageConnected: room.stageSockets.size > 0,
+      reactionAudioMode: room.reactionAudioMode,
     };
   }
 
@@ -2695,6 +2745,8 @@ export class RoomManager {
       sessionScoringMode,
       hostParticipantId: restoredHostId,
       roomTeams: parseRoomTeamsJson(roomRow.roomTeamsJson),
+      reactionAudioMode:
+        roomRow.reactionAudioMode === "all_devices" ? "all_devices" : "tv_only",
       createdAt: roomRow.createdAt,
       closedAt: roomRow.closedAt,
       participants: new Map(),

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   session_scoring_mode TEXT NOT NULL,
   host_participant_id TEXT,
   room_teams_json TEXT,
+  reaction_audio_mode TEXT NOT NULL DEFAULT 'tv_only',
   created_at INTEGER NOT NULL,
   closed_at INTEGER
 );
@@ -123,6 +124,11 @@ export function createDatabase(dbPath: string): DatabaseHandle {
   }
   if (!roomCols.some((c) => c.name === "host_participant_id")) {
     sqlite.exec("ALTER TABLE rooms ADD COLUMN host_participant_id TEXT");
+  }
+  if (!roomCols.some((c) => c.name === "reaction_audio_mode")) {
+    sqlite.exec(
+      "ALTER TABLE rooms ADD COLUMN reaction_audio_mode TEXT NOT NULL DEFAULT 'tv_only'",
+    );
   }
 
   // Additive migration for pre-existing SQLite databases lacking win_streak.

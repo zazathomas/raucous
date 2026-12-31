@@ -34,6 +34,8 @@ import {
   type LeaderboardSnapshot,
   type ParticipantPublic,
   pickRandomAvatar,
+  type ReactionAudioMode,
+  type ReactionAudioTarget,
   type RoomPreviewResponse,
   type RoomStatePublic,
   type RoomStatus,
@@ -112,6 +114,7 @@ interface PersistedRoomState {
   sessionScoringMode: SessionScoringMode;
   hostParticipantId?: string | null;
   roomTeams: RoomTeamsRuntime;
+  reactionAudioMode?: ReactionAudioMode;
   createdAt: number;
   closedAt: number | null;
   participants: ParticipantRecord[];
@@ -262,13 +265,14 @@ export class RoomDO extends DurableObject<Env> {
     );
   }
 
-  private getSocketsByRole(): {
+  private getSocketsByRole(excludeWs?: WebSocket): {
     participantSockets: Map<string, WebSocket[]>;
     stageSockets: WebSocket[];
   } {
     const participantSockets = new Map<string, WebSocket[]>();
     const stageSockets: WebSocket[] = [];
     for (const ws of this.ctx.getWebSockets()) {
+      if (excludeWs && ws === excludeWs) continue;
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       if (!att) continue;
       if (att.kind === "stage") {
@@ -492,6 +496,7 @@ export class RoomDO extends DurableObject<Env> {
       sessionScoringMode,
       hostParticipantId: participant.id,
       roomTeams,
+      reactionAudioMode: "tv_only",
       createdAt: now,
       closedAt: null,
       participants: [participant],
@@ -727,10 +732,15 @@ export class RoomDO extends DurableObject<Env> {
         return new Response(null, { status: 101, webSocket: client });
       }
       room.lastActivityAt = Date.now();
+      const hadStage = this.getSocketsByRole().stageSockets.length > 0;
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment({ kind: "stage" } satisfies SocketAttachment);
       this.saveRoom(room);
-      safeSend(server, this.buildSnapshotForViewer(room, { kind: "stage" }));
+      if (!hadStage) {
+        this.broadcastSnapshots(room);
+      } else {
+        safeSend(server, this.buildSnapshotForViewer(room, { kind: "stage" }));
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -880,6 +890,9 @@ export class RoomDO extends DurableObject<Env> {
       case "room:react":
         this.handleReact(room, actor, msg);
         break;
+      case "room:set_reaction_audio_mode":
+        this.handleSetReactionAudioMode(room, actor, ws, msg);
+        break;
       case "room:spin_wheel":
         this.handleSpinWheel(room, actor, ws, msg);
         break;
@@ -901,7 +914,17 @@ export class RoomDO extends DurableObject<Env> {
 
   private async handleDisconnect(ws: WebSocket): Promise<void> {
     const att = ws.deserializeAttachment() as SocketAttachment | null;
-    if (!att || att.kind !== "participant") return;
+    if (!att) return;
+    if (att.kind === "stage") {
+      const room = this.loadRoom();
+      if (!room || room.status === "closed") return;
+      room.lastActivityAt = Date.now();
+      if (this.getSocketsByRole(ws).stageSockets.length === 0) {
+        this.broadcastSnapshots(room, ws);
+      }
+      return;
+    }
+    if (att.kind !== "participant") return;
 
     const room = this.loadRoom();
     if (!room || room.status === "closed") return;
@@ -1630,6 +1653,12 @@ export class RoomDO extends DurableObject<Env> {
     recent.push(now);
     this.reactionTimestamps.set(actor.id, recent);
 
+    const { stageSockets } = this.getSocketsByRole();
+    const audioTarget: ReactionAudioTarget =
+      stageSockets.length > 0 && (room.reactionAudioMode ?? "tv_only") === "tv_only"
+        ? "stage"
+        : "all";
+
     // Ephemeral broadcast — zero SQLite/D1 writes!
     this.sendToAllSockets({
       type: "room:reaction",
@@ -1640,7 +1669,34 @@ export class RoomDO extends DurableObject<Env> {
       avatarIcon: actor.avatarIcon,
       reaction: msg.reaction,
       timestamp: now,
+      audioTarget,
     });
+  }
+
+  private handleSetReactionAudioMode(
+    room: PersistedRoomState,
+    actor: ParticipantRecord,
+    ws: WebSocket,
+    msg: Extract<ClientMessage, { type: "room:set_reaction_audio_mode" }>,
+  ): void {
+    if (!this.requireGm(actor, ws)) return;
+    const current: ReactionAudioMode = room.reactionAudioMode ?? "tv_only";
+    if (current === msg.mode) {
+      this.broadcastSnapshots(room);
+      return;
+    }
+    room.reactionAudioMode = msg.mode;
+    room.lastActivityAt = Date.now();
+    this.saveRoom(room);
+    this.sendToast(
+      room,
+      msg.mode === "tv_only"
+        ? "Hype sounds set to TV only when TV is connected."
+        : "Hype sounds set to TV + all phones.",
+      "info",
+      "all",
+    );
+    this.broadcastSnapshots(room);
   }
 
   private handleSpinWheel(
@@ -2003,7 +2059,7 @@ export class RoomDO extends DurableObject<Env> {
 
   private broadcastSnapshots(room: PersistedRoomState, excludeSocket?: WebSocket): void {
     const now = Date.now();
-    const roomPublic = this.toRoomStatePublic(room);
+    const roomPublic = this.toRoomStatePublic(room, excludeSocket);
     const availableGames = this.registry.listManifests();
     const sessionLeaderboard = this.buildSessionLeaderboard(room);
     const sessionTeamLeaderboard = this.buildSessionTeamLeaderboard(room);
@@ -2196,7 +2252,11 @@ export class RoomDO extends DurableObject<Env> {
     }));
   }
 
-  private toRoomStatePublic(room: PersistedRoomState): RoomStatePublic {
+  private toRoomStatePublic(
+    room: PersistedRoomState,
+    excludeSocket?: WebSocket,
+  ): RoomStatePublic {
+    const { stageSockets } = this.getSocketsByRole(excludeSocket);
     return {
       id: room.id,
       code: room.code,
@@ -2227,6 +2287,8 @@ export class RoomDO extends DurableObject<Env> {
       hostParticipantId: this.getHostParticipantId(room),
       roomTeams: this.resolveRoomTeamsPublic(room),
       allGmsDisconnectedSince: room.allGmsDisconnectedSince,
+      stageConnected: stageSockets.length > 0,
+      reactionAudioMode: room.reactionAudioMode ?? "tv_only",
     };
   }
 

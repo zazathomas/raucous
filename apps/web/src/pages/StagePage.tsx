@@ -40,6 +40,7 @@ import {
   getGameManifest,
   useClientGameModule,
 } from "../lib/games";
+import { probeAudioUnlocked, subscribeAudioUnlock, unlockAudio } from "../lib/sound";
 import { saveLastTvRoomCode } from "../lib/storage";
 
 const TV_BTN =
@@ -67,6 +68,26 @@ export function StagePage() {
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qrOverlayOpen, setQrOverlayOpen] = useState(false);
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => probeAudioUnlocked());
+
+  useEffect(() => {
+    setAudioUnlocked(probeAudioUnlocked());
+    const unsub = subscribeAudioUnlock((unlocked) => setAudioUnlocked(unlocked));
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (audioUnlocked) return;
+    const handleUnlockGesture = () => {
+      unlockAudio();
+    };
+    window.addEventListener("pointerdown", handleUnlockGesture, { passive: true });
+    window.addEventListener("keydown", handleUnlockGesture, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", handleUnlockGesture);
+      window.removeEventListener("keydown", handleUnlockGesture);
+    };
+  }, [audioUnlocked]);
 
   const activeGame = snapshot?.activeGame ?? null;
   const { module: activeModule, loading: activeModuleLoading } = useClientGameModule(
@@ -271,7 +292,10 @@ export function StagePage() {
           <ThemeToggle dark />
           <button
             type="button"
-            onClick={toggleSoundMuted}
+            onClick={() => {
+              unlockAudio();
+              toggleSoundMuted();
+            }}
             className={TV_BTN}
             aria-label={soundMuted ? "Unmute sounds" : "Mute sounds"}
           >
@@ -279,6 +303,21 @@ export function StagePage() {
           </button>
         </div>
       </header>
+
+      {/* Autoplay sound-unlock notification for TV / desktop browsers */}
+      {!soundMuted && !audioUnlocked ? (
+        <div className="pointer-events-none fixed inset-x-0 top-[68px] z-40 flex justify-center px-4">
+          <button
+            type="button"
+            onClick={() => unlockAudio()}
+            aria-label="Enable TV sound"
+            className="pointer-events-auto inline-flex min-h-[40px] items-center gap-2 rounded-full border-2 border-[#E7B44E] bg-[#241B14]/95 px-4 py-2 text-xs font-extrabold tracking-wide text-[#FAF6EF] shadow-lg backdrop-blur-sm transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E7B44E]"
+          >
+            <Volume2 size={16} className="shrink-0 animate-pulse text-[#E7B44E]" aria-hidden="true" />
+            <span>Click anywhere or press any key to enable TV sound</span>
+          </button>
+        </div>
+      ) : null}
 
       {/* ----------------------------- Lobby view ----------------------------- */}
       {!inGame ? (

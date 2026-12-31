@@ -29,6 +29,8 @@ export const rooms = sqliteTable("rooms", {
   sessionScoringMode: text("session_scoring_mode").notNull(),
   hostParticipantId: text("host_participant_id"),
   roomTeamsJson: text("room_teams_json"),
+  /** 'tv_only' | 'all_devices' — whether hype reactions play on TV only or TV + all phones when a TV is connected. */
+  reactionAudioMode: text("reaction_audio_mode").notNull().default("tv_only"),
   createdAt: integer("created_at").notNull(),
   closedAt: integer("closed_at"),
 });

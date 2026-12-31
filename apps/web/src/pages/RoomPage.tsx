@@ -1418,19 +1418,72 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
 
             {/* Live crowd reactions — lights up the TV stage */}
             <Card className="animate-pop space-y-2.5">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-terracotta-soft text-terracotta">
-                  <Flame size={16} />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-display text-sm font-bold leading-tight text-ink">
-                    Hype the Table
-                  </h2>
-                  <p className="text-[11px] font-medium text-stone">
-                    Send to TV — reactions pop live on the big screen.
-                  </p>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-terracotta-soft text-terracotta">
+                    <Flame size={16} />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm font-bold leading-tight text-ink">
+                      Hype the Table
+                    </h2>
+                    <p className="text-[11px] font-medium text-stone">
+                      {room.stageConnected
+                        ? (room.reactionAudioMode ?? "tv_only") === "tv_only"
+                          ? "TV connected — sounds play on TV only."
+                          : "TV connected — sounds play on TV & all phones."
+                        : "No TV connected — sounds play on all phones."}
+                    </p>
+                  </div>
                 </div>
+                {room.stageConnected ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sage/35 bg-sage-soft px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-sage">
+                    <Tv size={11} aria-hidden="true" /> TV Live
+                  </span>
+                ) : null}
               </div>
+
+              {isGm ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-card-alt/70 px-2.5 py-1.5">
+                  <span className="flex items-center gap-1.5 text-[11px] font-bold text-stone">
+                    <Volume2 size={13} aria-hidden="true" />
+                    {room.stageConnected ? "Hype Sound" : "When TV Connects"}
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Hype sound output mode"
+                    className="grid grid-cols-2 gap-1 rounded-xl bg-card p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={(room.reactionAudioMode ?? "tv_only") === "tv_only"}
+                      onClick={() =>
+                        send({ type: "room:set_reaction_audio_mode", mode: "tv_only" })
+                      }
+                      className={`${
+                        (room.reactionAudioMode ?? "tv_only") === "tv_only"
+                          ? SEG_ACTIVE
+                          : SEG_INACTIVE
+                      } min-h-[40px] whitespace-nowrap px-2.5 py-1.5 text-[11px]`}
+                    >
+                      TV Only
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={room.reactionAudioMode === "all_devices"}
+                      onClick={() =>
+                        send({ type: "room:set_reaction_audio_mode", mode: "all_devices" })
+                      }
+                      className={`${
+                        room.reactionAudioMode === "all_devices" ? SEG_ACTIVE : SEG_INACTIVE
+                      } min-h-[40px] whitespace-nowrap px-2.5 py-1.5 text-[11px]`}
+                    >
+                      TV + Phones
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               <ReactionBar onReact={(reaction) => send({ type: "room:react", reaction })} />
             </Card>
 
@@ -2147,6 +2200,55 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                   standings).
                 </p>
               ) : null}
+            </section>
+          ) : null}
+
+          {/* Hype sound output preference (GM-only, works mid-game and in lobby) */}
+          {isGm ? (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider text-stone">
+                <span className="flex items-center gap-1.5">
+                  <Volume2 size={13} /> Hype Sound Output
+                </span>
+                <span className="text-[10px] font-semibold normal-case tracking-normal">
+                  {room.stageConnected ? "TV connected" : "No TV connected"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 rounded-2xl bg-card-alt p-1">
+                <button
+                  type="button"
+                  aria-pressed={(room.reactionAudioMode ?? "tv_only") === "tv_only"}
+                  className={`${
+                    (room.reactionAudioMode ?? "tv_only") === "tv_only"
+                      ? SEG_ACTIVE
+                      : SEG_INACTIVE
+                  } min-h-[44px]`}
+                  onClick={() =>
+                    send({ type: "room:set_reaction_audio_mode", mode: "tv_only" })
+                  }
+                >
+                  TV Only
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={room.reactionAudioMode === "all_devices"}
+                  className={`${
+                    room.reactionAudioMode === "all_devices" ? SEG_ACTIVE : SEG_INACTIVE
+                  } min-h-[44px]`}
+                  onClick={() =>
+                    send({ type: "room:set_reaction_audio_mode", mode: "all_devices" })
+                  }
+                >
+                  TV + All Phones
+                </button>
+              </div>
+              <p className="text-[11px] font-medium leading-snug text-stone">
+                {room.stageConnected
+                  ? (room.reactionAudioMode ?? "tv_only") === "tv_only"
+                    ? "Hype sounds play on the connected TV only (phones stay quiet)."
+                    : "Hype sounds play on both the connected TV and all unmuted phones."
+                  : "No TV is connected right now, so hype sounds play on all unmuted phones automatically."}
+              </p>
             </section>
           ) : null}
 

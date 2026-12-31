@@ -374,7 +374,9 @@ export function useRoomSocket(options: UseRoomSocketOptions): {
           };
           setReactions((prev) => [...prev, event].slice(-MAX_REACTIONS));
           scheduleReactionRemoval(event.id);
-          playReactionSound(msg.reaction);
+          if (mode === "stage" || msg.audioTarget !== "stage") {
+            playReactionSound(msg.reaction);
+          }
           break;
         }
         case "room:wheel_spin": {

@@ -2927,11 +2927,167 @@ describe("live crowd reactions", () => {
       expect(typeof bobReactions[0]?.avatarColor).toBe("string");
       expect(typeof bobReactions[0]?.avatarIcon).toBe("string");
       expect(typeof bobReactions[0]?.timestamp).toBe("number");
+      // Stage is connected and default reactionAudioMode is tv_only -> audioTarget should be "stage".
+      expect(bobReactions[0]?.audioTarget).toBe("stage");
     } finally {
       if (adaSocket) closeSockets(adaSocket);
       if (bobSocket) closeSockets(bobSocket);
       if (stageSocket) closeSockets(stageSocket);
       await app.close();
+    }
+  }, 15_000);
+
+  it("routes reaction audioTarget by TV connection + GM-only reactionAudioMode toggle and persists across restart", async () => {
+    const dbPath = path.join(tmpdir(), `raucous-react-audio-${Date.now()}-${Math.random().toString(16).slice(2)}.db`);
+    let app1: FastifyInstance | null = null;
+    let app2: FastifyInstance | null = null;
+    let hostSocket: TestSocket | null = null;
+    let guestSocket: TestSocket | null = null;
+    let stageSocket: TestSocket | null = null;
+    let hostSocket2: TestSocket | null = null;
+
+    try {
+      const created = await createApp({
+        dbPath,
+        logger: false,
+        registry: createDefaultServerRegistry(),
+      });
+      app1 = created.app;
+      await app1.listen({ port: 0, host: "127.0.0.1" });
+      const addr1 = app1.server.address() as { port: number };
+      const baseUrl1 = `http://127.0.0.1:${addr1.port}`;
+      const wsUrl1 = `ws://127.0.0.1:${addr1.port}`;
+
+      const createRes = await fetch(`${baseUrl1}/api/rooms`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nickname: "Ada", roomName: "Hype Routing" }),
+      });
+      const room = (await createRes.json()) as {
+        roomCode: string;
+        participantId: string;
+        deviceToken: string;
+      };
+      const joinRes = await fetch(`${baseUrl1}/api/rooms/${room.roomCode}/join`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ nickname: "Bob" }),
+      });
+      const bob = (await joinRes.json()) as { deviceToken: string };
+
+      hostSocket = await connectSocket(
+        `${wsUrl1}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(room.deviceToken)}`,
+      );
+      guestSocket = await connectSocket(
+        `${wsUrl1}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(bob.deviceToken)}`,
+      );
+      const initSnap = await hostSocket.waitFor((m) => m.type === "room:snapshot");
+      expect(initSnap.room.stageConnected).toBe(false);
+      expect(initSnap.room.reactionAudioMode).toBe("tv_only");
+
+      // 1) No TV connected -> reaction broadcasts audioTarget: "all" (all phones play)
+      const noTvMark = guestSocket.mark();
+      hostSocket.send({ type: "room:react", reaction: "boom" });
+      const noTvReact = await guestSocket.waitFor((m) => m.type === "room:reaction", {
+        fromIndex: noTvMark,
+      });
+      expect(noTvReact.audioTarget).toBe("all");
+
+      // 2) TV Stage connects -> phones live-update stageConnected=true & audioTarget switches to "stage"
+      const stageJoinMark = hostSocket.mark();
+      stageSocket = await connectSocket(`${wsUrl1}/ws/rooms/${room.roomCode}?mode=stage`);
+      await stageSocket.waitFor((m) => m.type === "room:snapshot");
+      const tvSnap = await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room?.stageConnected === true,
+        { fromIndex: stageJoinMark },
+      );
+      expect(tvSnap.room.stageConnected).toBe(true);
+
+      const tvOnlyMark = guestSocket.mark();
+      hostSocket.send({ type: "room:react", reaction: "ehee" });
+      const tvOnlyReact = await guestSocket.waitFor((m) => m.type === "room:reaction", {
+        fromIndex: tvOnlyMark,
+      });
+      expect(tvOnlyReact.audioTarget).toBe("stage");
+
+      // 3) Non-GM cannot toggle reactionAudioMode
+      const errMark = guestSocket.mark();
+      guestSocket.send({ type: "room:set_reaction_audio_mode", mode: "all_devices" });
+      const errMsg = await guestSocket.waitFor((m) => m.type === "error", { fromIndex: errMark });
+      expect(errMsg.code).toBe("NOT_GM");
+
+      // 4) GM switches to "all_devices" -> audioTarget becomes "all" even while TV is connected
+      const modeMark = hostSocket.mark();
+      hostSocket.send({ type: "room:set_reaction_audio_mode", mode: "all_devices" });
+      const modeSnap = await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room?.reactionAudioMode === "all_devices",
+        { fromIndex: modeMark },
+      );
+      expect(modeSnap.room.reactionAudioMode).toBe("all_devices");
+
+      const allDevMark = guestSocket.mark();
+      hostSocket.send({ type: "room:react", reaction: "win" });
+      const allDevReact = await guestSocket.waitFor((m) => m.type === "room:reaction", {
+        fromIndex: allDevMark,
+      });
+      expect(allDevReact.audioTarget).toBe("all");
+
+      // 5) Switch back to "tv_only", then disconnect TV Stage -> falls back to "all" automatically
+      hostSocket.send({ type: "room:set_reaction_audio_mode", mode: "tv_only" });
+      await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room?.reactionAudioMode === "tv_only",
+      );
+      const discMark = hostSocket.mark();
+      closeSockets(stageSocket);
+      stageSocket = null;
+      const afterDiscSnap = await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room?.stageConnected === false,
+        { fromIndex: discMark },
+      );
+      expect(afterDiscSnap.room.stageConnected).toBe(false);
+
+      const fallbackMark = guestSocket.mark();
+      guestSocket.send({ type: "room:react", reaction: "problems" });
+      const fallbackReact = await guestSocket.waitFor((m) => m.type === "room:reaction", {
+        fromIndex: fallbackMark,
+      });
+      expect(fallbackReact.audioTarget).toBe("all");
+
+      // 6) Persist "all_devices" and verify SQLite rehydration after server restart
+      hostSocket.send({ type: "room:set_reaction_audio_mode", mode: "all_devices" });
+      await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room?.reactionAudioMode === "all_devices",
+      );
+      closeSockets(hostSocket);
+      closeSockets(guestSocket);
+      hostSocket = null;
+      guestSocket = null;
+      await app1.close();
+      app1 = null;
+
+      const restarted = await createApp({
+        dbPath,
+        logger: false,
+        registry: createDefaultServerRegistry(),
+      });
+      app2 = restarted.app;
+      await app2.listen({ port: 0, host: "127.0.0.1" });
+      const addr2 = app2.server.address() as { port: number };
+      hostSocket2 = await connectSocket(
+        `ws://127.0.0.1:${addr2.port}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(room.deviceToken)}`,
+      );
+      const restoredSnap = await hostSocket2.waitFor((m) => m.type === "room:snapshot");
+      expect(restoredSnap.room.reactionAudioMode).toBe("all_devices");
+    } finally {
+      if (hostSocket) closeSockets(hostSocket);
+      if (guestSocket) closeSockets(guestSocket);
+      if (stageSocket) closeSockets(stageSocket);
+      if (hostSocket2) closeSockets(hostSocket2);
+      if (app1) await app1.close();
+      if (app2) await app2.close();
+      rmSync(dbPath, { force: true });
+      rmSync(`${dbPath}-wal`, { force: true });
+      rmSync(`${dbPath}-shm`, { force: true });
     }
   }, 15_000);
 });

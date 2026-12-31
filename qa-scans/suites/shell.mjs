@@ -670,6 +670,59 @@ export async function run() {
         JSON.stringify({ lobbyHost, lobbyGuest }),
       );
 
+      // Verify GM-only Hype Sound output toggle & live TV-connection audio routing
+      const gmToggleCount = await hypeHostPhone.page.locator('[aria-label="Hype sound output mode"]').count();
+      const guestToggleCount = await hypeGuestPhone.page.locator('[aria-label="Hype sound output mode"]').count();
+      report.check(
+        "P2",
+        "D1",
+        "Hype sound output toggle (TV Only / TV + Phones) is visible to GM and hidden from non-GM guests",
+        gmToggleCount === 1 && guestToggleCount === 0,
+        JSON.stringify({ gmToggleCount, guestToggleCount }),
+      );
+
+      // Without TV connected -> reaction broadcasts audioTarget: "all"
+      const rxBeforeTv = hypeTable.guests[0].reactions.length;
+      hypeTable.host.send({ type: "room:react", reaction: "boom" });
+      await hypeTable.guests[0].waitFor((c) => c.reactions.length > rxBeforeTv, 3000);
+      const reactNoTv = hypeTable.guests[0].reactions[hypeTable.guests[0].reactions.length - 1];
+
+      // Connect TV Stage -> default tv_only routes audioTarget: "stage"; GM toggling TV + Phones routes "all"
+      const hypeStage = await openStage(browser, tracker, {
+        roomCode: hypeTable.roomCode,
+        theme: "riso",
+        label: "shell-hype-stage",
+        bag,
+      });
+      await hypeTable.host.waitFor((c) => c.room?.stageConnected === true, 5000);
+      await sleep(250);
+      const rxTvOnly = hypeTable.guests[0].reactions.length;
+      hypeTable.host.send({ type: "room:react", reaction: "ehee" });
+      await hypeTable.guests[0].waitFor((c) => c.reactions.length > rxTvOnly, 3000);
+      const reactTvOnly = hypeTable.guests[0].reactions[hypeTable.guests[0].reactions.length - 1];
+
+      await hypeHostPhone.page.getByRole("button", { name: "TV + Phones" }).click();
+      await hypeTable.host.waitFor((c) => c.room?.reactionAudioMode === "all_devices", 4000);
+      const rxAllDev = hypeTable.guests[0].reactions.length;
+      hypeTable.host.send({ type: "room:react", reaction: "win" });
+      await hypeTable.guests[0].waitFor((c) => c.reactions.length > rxAllDev, 3000);
+      const reactAllDev = hypeTable.guests[0].reactions[hypeTable.guests[0].reactions.length - 1];
+
+      report.check(
+        "P2",
+        "D5",
+        "Reaction audioTarget routes all (no TV) -> stage (TV connected, TV Only) -> all (GM toggles TV + Phones)",
+        reactNoTv?.audioTarget === "all" &&
+          reactTvOnly?.audioTarget === "stage" &&
+          reactAllDev?.audioTarget === "all",
+        JSON.stringify({
+          noTv: reactNoTv?.audioTarget,
+          tvOnly: reactTvOnly?.audioTarget,
+          allDev: reactAllDev?.audioTarget,
+        }),
+      );
+      await hypeStage.ctx.close();
+
       hypeTable.host.send({ type: "room:start_game", gameId: "trivia", config: { questionCount: 1 } });
       await hypeTable.host.waitPhase("intro", 5000);
       await sleep(400);

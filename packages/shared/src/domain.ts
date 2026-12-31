@@ -234,6 +234,12 @@ export type ActiveTimerPublic = z.infer<typeof ActiveTimerPublicSchema>;
 /* Room state                                                                 */
 /* -------------------------------------------------------------------------- */
 
+export const ReactionAudioModeSchema = z.enum(["tv_only", "all_devices"]);
+export type ReactionAudioMode = z.infer<typeof ReactionAudioModeSchema>;
+
+export const ReactionAudioTargetSchema = z.enum(["stage", "all"]);
+export type ReactionAudioTarget = z.infer<typeof ReactionAudioTargetSchema>;
+
 export const RoomStatePublicSchema = z.object({
   id: z.string(),
   code: z.string(),
@@ -249,5 +255,9 @@ export const RoomStatePublicSchema = z.object({
   hostParticipantId: z.string().nullable().optional(),
   roomTeams: RoomTeamsStateSchema.default({ enabled: false, teamCount: 2, teams: [] }),
   allGmsDisconnectedSince: z.number().nullable().optional(),
+  /** True while at least one Big Screen TV Stage socket is connected to this room. */
+  stageConnected: z.boolean().default(false),
+  /** Per-room GM preference: when a TV is connected, play hype sounds on TV only or TV + all phones. */
+  reactionAudioMode: ReactionAudioModeSchema.default("tv_only"),
 });
 export type RoomStatePublic = z.infer<typeof RoomStatePublicSchema>;

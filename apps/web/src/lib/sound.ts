@@ -18,6 +18,20 @@ interface ToneSpec {
 }
 
 let audioCtx: AudioContext | null = null;
+const audioUnlockListeners = new Set<(unlocked: boolean) => void>();
+let lastNotifiedUnlocked: boolean | null = null;
+
+function notifyAudioUnlock(unlocked: boolean): void {
+  if (lastNotifiedUnlocked === unlocked) return;
+  lastNotifiedUnlocked = unlocked;
+  for (const listener of audioUnlockListeners) {
+    try {
+      listener(unlocked);
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -27,19 +41,60 @@ function getAudioContext(): AudioContext | null {
   if (!Ctor) return null;
   try {
     audioCtx = new Ctor();
+    audioCtx.addEventListener("statechange", () => {
+      if (audioCtx) {
+        notifyAudioUnlock(audioCtx.state === "running");
+      }
+    });
+    notifyAudioUnlock(audioCtx.state === "running");
   } catch {
     audioCtx = null;
   }
   return audioCtx;
 }
 
-/** Call from a user gesture (tap/click) so mobile browsers allow audio later. */
+/** True once WebAudio's AudioContext is running (autoplay unlocked by the browser). */
+export function isAudioUnlocked(): boolean {
+  if (typeof window === "undefined") return true;
+  if (!audioCtx) return false;
+  return audioCtx.state === "running";
+}
+
+/**
+ * Probes WebAudio autoplay state without requiring a prior click.
+ * Returns true if the browser immediately permits audio playback, false if
+ * a user gesture (click / tap / remote key) is needed first.
+ */
+export function probeAudioUnlocked(): boolean {
+  const ctx = getAudioContext();
+  if (!ctx) return true;
+  const unlocked = ctx.state === "running";
+  notifyAudioUnlock(unlocked);
+  return unlocked;
+}
+
+/** Subscribe to changes in browser audio-unlock state (e.g. for TV autoplay banner). */
+export function subscribeAudioUnlock(listener: (unlocked: boolean) => void): () => void {
+  audioUnlockListeners.add(listener);
+  return () => {
+    audioUnlockListeners.delete(listener);
+  };
+}
+
+/** Call from a user gesture (tap/click) so mobile & TV browsers allow audio later. */
 export function unlockAudio(): void {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
     if (ctx.state === "suspended") {
-      void ctx.resume().catch(() => {});
+      void ctx
+        .resume()
+        .then(() => {
+          notifyAudioUnlock(ctx.state === "running");
+        })
+        .catch(() => {});
+    } else if (ctx.state === "running") {
+      notifyAudioUnlock(true);
     }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
