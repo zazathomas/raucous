@@ -101,12 +101,15 @@ function PodiumPedestal({
   place,
   dark,
   coWinner = false,
+  scoreless = false,
 }: {
   entry: PodiumEntry | null;
   place: 1 | 2 | 3;
   dark: boolean;
   /** True when this entry tied for rank 1 (even if displayed on a lower step). */
   coWinner?: boolean;
+  /** True when every participant finished with 0 or fewer points. */
+  scoreless?: boolean;
 }): JSX.Element {
   const heightClass =
     place === 1
@@ -121,19 +124,23 @@ function PodiumPedestal({
           ? "h-20 sm:h-24"
           : "h-12 sm:h-16";
 
-  const isWinner = place === 1 || coWinner;
+  const isWinner = !scoreless && (place === 1 || coWinner);
 
-  const pedestalTone = isWinner
+  const pedestalTone = scoreless
     ? dark
-      ? "border-[#FAF6EF] bg-terracotta text-white"
-      : "border-transparent bg-terracotta text-white"
-    : place === 2
+      ? "border-[#5A4E44] bg-[#2A221D] text-[#B8AEA3]"
+      : "border-line bg-card-alt text-stone"
+    : isWinner
       ? dark
-        ? "border-[#5A4E44] bg-[#2A221D] text-[#FAF6EF]"
-        : "border-line bg-cobalt-soft text-cobalt"
-      : dark
-        ? "border-[#5A4E44] bg-[#2A221D] text-[#E7B44E]"
-        : "border-line bg-ochre-soft text-ochre";
+        ? "border-[#FAF6EF] bg-terracotta text-white"
+        : "border-transparent bg-terracotta text-white"
+      : place === 2
+        ? dark
+          ? "border-[#5A4E44] bg-[#2A221D] text-[#FAF6EF]"
+          : "border-line bg-cobalt-soft text-cobalt"
+        : dark
+          ? "border-[#5A4E44] bg-[#2A221D] text-[#E7B44E]"
+          : "border-line bg-ochre-soft text-ochre";
 
   if (!entry) {
     return (
@@ -149,13 +156,15 @@ function PodiumPedestal({
     );
   }
 
-  const placeLabel = coWinner
-    ? "CO-WINNER"
-    : place === 1
-      ? "WINNER"
-      : place === 2
-        ? "RUNNER-UP"
-        : "THIRD";
+  const placeLabel = scoreless
+    ? "NO SCORE"
+    : coWinner
+      ? "CO-WINNER"
+      : place === 1
+        ? "WINNER"
+        : place === 2
+          ? "RUNNER-UP"
+          : "THIRD";
 
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-end">
@@ -206,7 +215,7 @@ function PodiumPedestal({
         )}
       >
         <span className="font-display text-3xl font-black tabular-nums leading-tight sm:text-4xl">
-          {coWinner ? 1 : place}
+          {scoreless ? "—" : coWinner ? 1 : place}
         </span>
         <span className="text-xs font-extrabold uppercase tracking-[0.14em] opacity-90">
           {placeLabel}
@@ -271,19 +280,24 @@ export function VictoryCeremony({
     }));
   }, [leaderboard, sessionLeaderboard]);
 
-  const podiumEntries = useMemo(() => allEntries.slice(0, 3), [allEntries]);
-  const rankOneEntries = useMemo(
-    () => allEntries.filter((entry) => entry.rank === 1),
+  const scorelessGame = useMemo(
+    () => allEntries.length === 0 || allEntries.every((entry) => entry.score <= 0),
     [allEntries],
   );
+
+  const podiumEntries = useMemo(() => allEntries.slice(0, 3), [allEntries]);
+  const rankOneEntries = useMemo(
+    () => (scorelessGame ? [] : allEntries.filter((entry) => entry.rank === 1)),
+    [allEntries, scorelessGame],
+  );
   const extraCoWinners = useMemo(() => {
-    if (rankOneEntries.length <= 3) return [];
+    if (scorelessGame || rankOneEntries.length <= 3) return [];
     const podiumIds = new Set(podiumEntries.map((entry) => entry.id));
     return rankOneEntries.filter((entry) => !podiumIds.has(entry.id));
-  }, [rankOneEntries, podiumEntries]);
+  }, [scorelessGame, rankOneEntries, podiumEntries]);
 
-  // A true tie: two or more entries share rank 1.
-  const tiedWinners = rankOneEntries.length >= 2;
+  // A true tie: two or more entries share rank 1 with positive points.
+  const tiedWinners = !scorelessGame && rankOneEntries.length >= 2;
 
   // A real clutch climb needs a distinct positive game score (suppressed when
   // everyone tied at 0 or every score is identical).
@@ -398,7 +412,7 @@ export function VictoryCeremony({
       )}
     >
       <ConfettiBurst
-        trigger={burstTrigger !== null && burstTrigger > 0 ? burstTrigger : null}
+        trigger={!scorelessGame && burstTrigger !== null && burstTrigger > 0 ? burstTrigger : null}
         dark={dark}
         intensity="celebration"
       />
@@ -408,17 +422,23 @@ export function VictoryCeremony({
         <span
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold uppercase tracking-[0.16em]",
-            dark
-              ? "border-[#E7B44E]/60 bg-[#E7B44E]/15 text-[#E7B44E]"
-              : "border-ochre/40 bg-ochre-soft text-ochre",
+            scorelessGame
+              ? dark
+                ? "border-[#5A4E44] bg-[#2A221D] text-[#B8AEA3]"
+                : "border-line-strong bg-card-alt text-stone"
+              : dark
+                ? "border-[#E7B44E]/60 bg-[#E7B44E]/15 text-[#E7B44E]"
+                : "border-ochre/40 bg-ochre-soft text-ochre",
           )}
         >
-          {tiedWinners ? (
+          {scorelessGame ? (
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden="true" />
+          ) : tiedWinners ? (
             <Crown className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden="true" />
           ) : (
             <Trophy className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden="true" />
           )}
-          {tiedWinners ? "TIED AT THE TOP!" : "Victory"}
+          {scorelessGame ? "NO POINTS SCORED" : tiedWinners ? "TIED AT THE TOP!" : "Victory"}
         </span>
         <h1
           className={cn(
@@ -432,9 +452,11 @@ export function VictoryCeremony({
           className={cn("mt-1 text-sm font-medium", mutedColor)}
           style={{ overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}
         >
-          {tiedWinners
-            ? "Shared crown — top scores are dead level!"
-            : leaderboard?.subtitle ?? leaderboard?.title ?? "Final standings are in!"}
+          {scorelessGame
+            ? "All square at zero — nobody landed a point this game!"
+            : tiedWinners
+              ? "Shared crown — top scores are dead level!"
+              : leaderboard?.subtitle ?? leaderboard?.title ?? "Final standings are in!"}
         </p>
       </div>
 
@@ -450,18 +472,21 @@ export function VictoryCeremony({
           place={2}
           dark={dark}
           coWinner={isTiedCoWinner(second)}
+          scoreless={scorelessGame}
         />
         <PodiumPedestal
           entry={first}
           place={1}
           dark={dark}
           coWinner={isTiedCoWinner(first)}
+          scoreless={scorelessGame}
         />
         <PodiumPedestal
           entry={third}
           place={3}
           dark={dark}
           coWinner={isTiedCoWinner(third)}
+          scoreless={scorelessGame}
         />
       </div>
 

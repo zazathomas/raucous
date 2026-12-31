@@ -1531,6 +1531,139 @@ describe("handleParticipantChange", () => {
     expect(result.state.teams[1]?.memberIds).toEqual(["dee"]);
   });
 
+  it("keeps the last turn playable when its scheduled actor switches to moderating", () => {
+    const { ctx, state } = start([ADA, BEN], { mode: "solo", turnsPerPlayer: 1 });
+    const firstActorId = state.currentActorId;
+    expect(firstActorId).toBeTruthy();
+    const firstActor = firstActorId === "ada" ? ADA : BEN;
+    const secondActor = firstActorId === "ada" ? BEN : ADA;
+
+    const acting = beginTurn(ctx, state, actorOf(firstActor)).state;
+    const summary = act(ctx, acting, actorOf(MOD_GM), { type: "gm_next" }).state;
+    const ready = act(ctx, summary, actorOf(MOD_GM), { type: "gm_next" }).state;
+    expect(ready.phase).toBe("ready");
+    expect(ready.turnIndex).toBe(1);
+    expect(ready.currentActorId).toBe(secondActor.id);
+
+    const switched = handleParticipantChange(ready, {
+      type: "gm_changed",
+      participantId: secondActor.id,
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(switched.state.phase).toBe("ready");
+    expect(switched.state.turnIndex).toBe(1);
+    expect(switched.state.currentActorId).toBe(firstActor.id);
+    expect(switched.state.turnQueue[1]).toBe(firstActor.id);
+
+    // The saved turn is immediately playable by the remaining competitor.
+    const lastTurn = beginTurn(ctx, switched.state, actorOf(firstActor));
+    expect(lastTurn.state.phase).toBe("acting");
+    expect(lastTurn.state.currentActorId).toBe(firstActor.id);
+  });
+
+  it("keeps the last turn playable when its scheduled actor leaves", () => {
+    const { ctx, state } = start([ADA, BEN], { mode: "solo", turnsPerPlayer: 1 });
+    const firstActorId = state.currentActorId;
+    expect(firstActorId).toBeTruthy();
+    const firstActor = firstActorId === "ada" ? ADA : BEN;
+    const secondActor = firstActorId === "ada" ? BEN : ADA;
+
+    const acting = beginTurn(ctx, state, actorOf(firstActor)).state;
+    const summary = act(ctx, acting, actorOf(MOD_GM), { type: "gm_next" }).state;
+    const ready = act(ctx, summary, actorOf(MOD_GM), { type: "gm_next" }).state;
+    expect(ready.currentActorId).toBe(secondActor.id);
+
+    const left = handleParticipantChange(ready, {
+      type: "left",
+      participantId: secondActor.id,
+    });
+    expect(left.state.phase).toBe("ready");
+    expect(left.state.turnIndex).toBe(1);
+    expect(left.state.currentActorId).toBe(firstActor.id);
+    const lastTurn = beginTurn(ctx, left.state, actorOf(firstActor));
+    expect(lastTurn.state.phase).toBe("acting");
+  });
+
+  it("finishes cleanly when the last remaining competing actor leaves during ready", () => {
+    const { ctx, state } = start([ADA, BEN], { mode: "solo", turnsPerPlayer: 1 });
+    const firstActorId = state.currentActorId;
+    expect(firstActorId).toBeTruthy();
+    const firstActor = firstActorId === "ada" ? ADA : BEN;
+    const secondActor = firstActorId === "ada" ? BEN : ADA;
+
+    const acting = beginTurn(ctx, state, actorOf(firstActor)).state;
+    const summary = act(ctx, acting, actorOf(MOD_GM), { type: "gm_next" }).state;
+    const ready = act(ctx, summary, actorOf(MOD_GM), { type: "gm_next" }).state;
+    expect(ready.currentActorId).toBe(secondActor.id);
+
+    // First actor's turn is already done and leaves; then the last acting slot leaves too.
+    const firstLeft = handleParticipantChange(ready, {
+      type: "left",
+      participantId: firstActor.id,
+    });
+    expect(firstLeft.state.phase).toBe("ready");
+    const noneLeft = handleParticipantChange(firstLeft.state, {
+      type: "left",
+      participantId: secondActor.id,
+    });
+    expect(noneLeft.state.phase).toBe("podium");
+    expect(noneLeft.state.committed).toBe(true);
+    expect(noneLeft.effects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "commit_result" }),
+        expect.objectContaining({ type: "cue_sound", cue: "fanfare" }),
+      ]),
+    );
+  });
+
+  it("repairs a broken ready state with currentActorId null instead of soft-locking", () => {
+    const { ctx, state } = start([ADA, BEN], { mode: "solo", turnsPerPlayer: 1 });
+    const broken: CharadesState = { ...state, currentActorId: null };
+    const healed = act(ctx, broken, actorOf(MOD_GM), { type: "gm_next" });
+    expect(healed.state.phase).toBe("ready");
+    expect(healed.state.currentActorId).not.toBeNull();
+    const actingId = healed.state.currentActorId;
+    const actingParticipant = actingId === "ada" ? ADA : BEN;
+    const started = beginTurn(ctx, healed.state, actorOf(actingParticipant));
+    expect(started.state.phase).toBe("acting");
+  });
+
+  it("assigns a referee switching to playing mid-game to the smallest squad", () => {
+    const { ctx, state } = start([ADA, BEN, CY, MOD_GM], { turnsPerPlayer: 1 });
+    expect(state.teams).toHaveLength(2);
+    expect(state.teams.every((team) => !team.memberIds.includes(MOD_GM.id))).toBe(true);
+    const smallerTeam = state.teams.reduce((smallest, team) =>
+      team.memberIds.length < smallest.memberIds.length ? team : smallest,
+    );
+    expect(smallerTeam.memberIds.length).toBe(1);
+
+    const promoted = handleParticipantChange(state, {
+      type: "gm_changed",
+      participantId: MOD_GM.id,
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(promoted.teams.find((team) => team.id === smallerTeam.id)?.memberIds).toContain(
+      MOD_GM.id,
+    );
+    expect(promoted.teams.reduce((count, team) => count + team.memberIds.length, 0)).toBe(4);
+
+    // Swapping the newly-playing GM in as actor credits that squad on guess.
+    const playingActor: GameActor = { participantId: MOD_GM.id, isGm: true, gmMode: "playing" };
+    const swapped = act(ctx, promoted, playingActor, {
+      type: "gm_swap_actor",
+      participantId: MOD_GM.id,
+    });
+    expect(swapped.error).toBeUndefined();
+    expect(swapped.state.currentActorId).toBe(MOD_GM.id);
+    const acting = beginTurn(ctx, swapped.state, playingActor).state;
+    const scored = act(ctx, acting, playingActor, { type: "mark_got_it" });
+    expect(scored.error).toBeUndefined();
+    expect(scored.state.teams.find((team) => team.id === smallerTeam.id)?.score).toBe(1);
+    expect(scored.state.participantScores[MOD_GM.id]).toBe(1);
+  });
+
   it("treats disconnect/reconnect as a no-op", () => {
     const { state } = start([ADA, BEN]);
     const disconnected = handleParticipantChange(state, {

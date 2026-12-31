@@ -112,7 +112,11 @@ export const TriviaActionSchema = z.discriminatedUnion("type", [
     expectedPhase: TriviaPhaseSchema.optional(),
   }),
   z.object({ type: z.literal("gm_pause_toggle") }),
-  z.object({ type: z.literal("gm_skip_question") }),
+  z.object({
+    type: z.literal("gm_skip_question"),
+    /** Guards against a stale double-tap skipping a second question. */
+    expectedQuestionIndex: z.number().int().min(0).optional(),
+  }),
   z.object({
     type: z.literal("gm_override_answer"),
     participantId: z.string().optional(),

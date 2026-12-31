@@ -38,6 +38,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import {
+  doOrDrinkCanSkipCard,
   doOrDrinkShotChampionLabel,
   doOrDrinkSpiceLabel,
   doOrDrinkTakeLabel,
@@ -1285,10 +1286,34 @@ export function GmControls({
   view: DoOrDrinkView;
   dispatch: (action: DoOrDrinkAction) => void;
 }) {
+  const [skipLatchCardId, setSkipLatchCardId] = useState<string | null>(null);
+  const skipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentCardKey = view.card?.id ?? "__no_card__";
+
+  useEffect(() => {
+    if (skipLatchCardId !== null && skipLatchCardId !== currentCardKey) {
+      setSkipLatchCardId(null);
+    }
+  }, [currentCardKey, skipLatchCardId]);
+
+  useEffect(() => {
+    return () => {
+      if (skipTimerRef.current !== null) clearTimeout(skipTimerRef.current);
+    };
+  }, []);
+
   if (!view.canActAsGm || view.phase === "final_podium") return null;
 
   const canPause = view.phase === "card_active" && view.config.turnSeconds > 0;
   const canSkip = view.phase === "intro" || view.phase === "card_active";
+  const skipLatched = !doOrDrinkCanSkipCard(skipLatchCardId, view.card?.id);
+  const handleSkipCard = () => {
+    if (skipLatched) return;
+    setSkipLatchCardId(currentCardKey);
+    dispatch({ type: "gm_skip_card", expectedCardId: view.card?.id });
+    if (skipTimerRef.current !== null) clearTimeout(skipTimerRef.current);
+    skipTimerRef.current = setTimeout(() => setSkipLatchCardId(null), 1200);
+  };
   const isLastRound = view.roundNumber >= view.totalRounds;
   const isSoloActive =
     view.phase === "card_active" && view.card?.type === "solo";
@@ -1344,7 +1369,8 @@ export function GmControls({
           <button
             type="button"
             className="doordrink-btn doordrink-btn-ghost"
-            onClick={() => dispatch({ type: "gm_skip_card" })}
+            onClick={handleSkipCard}
+            disabled={skipLatched}
             style={{
               padding: "7px 12px",
               fontSize: 12,

@@ -29,6 +29,7 @@ import {
   DOORDRINK_SOLO_MULTI_SHOT_POINTS,
   DOORDRINK_TABLE_SAFE_POINTS,
   DOORDRINK_TURN_SECONDS_OPTIONS,
+  doOrDrinkPackCardCount,
   doOrDrinkSpiceForPackId,
 } from "../shared/index.js";
 import type { DoOrDrinkConfig } from "../shared/index.js";
@@ -291,9 +292,15 @@ export function SetupPanel({
     });
   };
 
-  const selectedCardCount = packOptions
-    .filter((pack) => config.packIds.includes(pack.id))
-    .reduce((sum, pack) => sum + pack.itemCount, 0);
+  const selectedPacks = packOptions.filter((pack) => config.packIds.includes(pack.id));
+  const selectedCardTotal = selectedPacks.reduce((sum, pack) => sum + pack.itemCount, 0);
+  const selectedCardCount = selectedPacks.reduce(
+    (sum, pack) => sum + doOrDrinkPackCardCount(pack.id, pack.itemCount, config.includeTableCards),
+    0,
+  );
+  const tableCardsDropped = config.includeTableCards ? 0 : selectedCardTotal - selectedCardCount;
+  const zeroSoloCards =
+    !config.includeTableCards && selectedCardTotal > 0 && selectedCardCount === 0;
 
   const zero = config.nonAlcoholMode;
 
@@ -520,6 +527,33 @@ export function SetupPanel({
             } selected · ${config.roundCount} rounds`}
             style={{ background: PALETTE.cardAlt, color: PALETTE.espresso, fontSize: 12 }}
           />
+          {zeroSoloCards ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+                background: PALETTE.ochreSoft,
+                color: PALETTE.crimsonDark,
+                border: `1px solid ${PALETTE.ochreBorder}`,
+                borderRadius: 12,
+                padding: "8px 10px",
+                fontSize: 12,
+                fontWeight: 700,
+              }}
+            >
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>
+                Selected packs only contain Table-Wide cards — table cards will be kept in the
+                shuffle. Enable Table-Wide Cards to keep the full deck.
+              </span>
+            </div>
+          ) : tableCardsDropped > 0 ? (
+            <div style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted }}>
+              Table-Wide cards are off — {tableCardsDropped}{" "}
+              {tableCardsDropped === 1 ? "card is" : "cards are"} excluded from the shuffle.
+            </div>
+          ) : null}
         </Card>
       ),
     },

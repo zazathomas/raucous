@@ -2691,6 +2691,9 @@ function FinalPodiumPhase({
         .filter((player) => player.totalScore === topScore)
         .map((player) => player.nickname);
   const hasStandings = isTeams ? sortedTeams.length > 0 : sortedPlayers.length > 0;
+  const awards = view.awards;
+  const winnerLabel = awards?.winnerLabel;
+  const noWinner = winnerLabel === "No winner";
 
   const lockRef = useRef(0);
   const [locking, setLocking] = useState(false);
@@ -2712,8 +2715,6 @@ function FinalPodiumPhase({
     dispatch({ type: "gm_rematch" });
     timeoutRef.current = window.setTimeout(() => setLocking(false), 500);
   };
-
-  const awards = view.awards;
 
   return (
     <>
@@ -2752,7 +2753,11 @@ function FinalPodiumPhase({
             color: "#8A6012",
           }}
         >
-          {winnerNames.length > 1 ? "Match Champions" : "Match Champion"}
+          {noWinner
+            ? "Game Result"
+            : winnerNames.length > 1
+              ? "Match Champions"
+              : "Match Champion"}
         </div>
         {hasStandings ? (
           <>
@@ -2760,8 +2765,17 @@ function FinalPodiumPhase({
               className="wsh-display wsh-wrap"
               style={{ fontSize: 26, fontWeight: 900, lineHeight: 1.12, color: PALETTE.ink }}
             >
-              {winnerNames.length > 0 ? winnerNames.join(" & ") : "—"}
+              {noWinner
+                ? "No winner"
+                : winnerNames.length > 0
+                  ? winnerNames.join(" & ")
+                  : "—"}
             </div>
+            {noWinner && awards?.summary ? (
+              <div className="wsh-wrap" style={{ fontSize: 13, fontWeight: 700, color: PALETTE.muted }}>
+                {awards.summary}
+              </div>
+            ) : null}
             <div
               className="wsh-chip wsh-tabular"
               style={{

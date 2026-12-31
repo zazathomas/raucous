@@ -1044,7 +1044,7 @@ describe("judging & verdict scoring", () => {
     }
   });
 
-  it("scores a 50/50 split as validated with the +100 majority bonus (600 pts)", () => {
+  it("rejects a 50/50 tied jury vote: no VALID ARGUMENT and no +100 bonus (500 pts)", () => {
     const { ctx, state } = startSpeakingWithStances(
       [ADA, BEN, CY],
       [
@@ -1072,11 +1072,42 @@ describe("judging & verdict scoring", () => {
       invalidCount: 1,
       totalVotes: 2,
       validPercent: 50,
-      passed: true,
+      passed: false,
       unanimous: false,
-      pointsAwarded: 600,
+      pointsAwarded: 500,
     });
-    expect(final.effects).toContainEqual({ type: "cue_sound", cue: "correct" });
+    // Strict majority required: a tie never stamps VALID ARGUMENT or pays the bonus.
+    const verdictView = viewOf(current, STAGE_VIEWER).verdict;
+    expect(verdictView?.passed).toBe(false);
+    expect(verdictView?.pointsAwarded).toBe(500);
+    expect(final.effects).toContainEqual({ type: "cue_sound", cue: "wrong" });
+  });
+
+  it("regression: an explicit 1-1 tie fails the majority rule and pays 500 pts without bonus", () => {
+    const { ctx, state } = startSpeakingWithStances(
+      [ADA, BEN, CY],
+      [
+        [ADA, "agree"],
+        [BEN, "disagree"],
+        [CY, "disagree"],
+      ],
+      { packIds: [SINGLE_PACK] },
+    );
+    const speakerId = state.currentSpeakerEntityId!;
+    const speaker = [ADA, BEN, CY].find((p) => p.id === speakerId)!;
+    const voters = [ADA, BEN, CY].filter((p) => p.id !== speakerId);
+    let current = noError(act(ctx, state, actorOf(speaker), { type: "finish_speaking" }));
+    current = noError(act(ctx, current, actorOf(voters[0]!), { type: "submit_verdict", vote: "valid" }));
+    const tied = noError(
+      act(ctx, current, actorOf(voters[1]!), { type: "submit_verdict", vote: "invalid" }),
+    );
+    const result = tied.roundResults[0];
+    expect(result?.validCount).toBe(1);
+    expect(result?.invalidCount).toBe(1);
+    expect(result?.passed).toBe(false);
+    expect(result?.unanimous).toBe(false);
+    expect(result?.pointsAwarded).toBe(500);
+    expect(tied.invalidVotesByParticipant[voters[1]!.id]).toBe(1);
   });
 
   it("scores 2 of 3 valid as proportional 767 pts and all-invalid as 0 with a wrong cue", () => {
@@ -1337,16 +1368,16 @@ describe("teams mode", () => {
       validCount: 1,
       invalidCount: 1,
       validPercent: 50,
-      passed: true,
+      passed: false,
       unanimous: false,
-      pointsAwarded: 600,
+      pointsAwarded: 500,
     });
 
     const speakerId = current.roundResults[0]?.speakerParticipantId;
     expect(speakerId).toBe("ada");
-    expect(current.entityScores[speakingTeamId]).toBe(600);
-    expect(current.participantScores["ada"]).toBe(600);
-    expect(current.teams.find((t) => t.id === speakingTeamId)?.score).toBe(600);
+    expect(current.entityScores[speakingTeamId]).toBe(500);
+    expect(current.participantScores["ada"]).toBe(500);
+    expect(current.teams.find((t) => t.id === speakingTeamId)?.score).toBe(500);
 
     const leaderboard = getLeaderboard(current);
     expect(leaderboard.mode).toBe("team");
@@ -1354,14 +1385,14 @@ describe("teams mode", () => {
     expect(leaderboard.title).toBe("Team Standings");
     expect(leaderboard.entries[0]).toMatchObject({
       id: speakingTeamId,
-      score: 600,
+      score: 500,
       rank: 1,
       teamId: speakingTeamId,
     });
     expect(leaderboard.secondaryTitle).toBe("Top Debaters");
     expect(leaderboard.secondaryEntries?.[0]).toMatchObject({
       id: "ada",
-      score: 600,
+      score: 500,
       badge: "MVP",
     });
   });
@@ -2064,5 +2095,100 @@ describe("participant changes", () => {
     expect(projected.myStance).toBeNull();
     expect(debateServerModule.isFinished(state)).toBe(false);
     expect(debateServerModule.getLeaderboard(state)?.unit).toBe("pts");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 12. Regression tests: deck recycling, strict majority, zero-score podium   */
+/* -------------------------------------------------------------------------- */
+
+describe("Regression: custom 1-motion deck recycling", () => {
+  it("recycles a 1-motion custom pack across rounds without leaking built-in topics", () => {
+    const one = customPack("one-motion", [
+      { motion: "Only Custom Motion", category: "Custom" },
+    ]);
+    const { ctx, state } = start(
+      [ADA, BEN],
+      { packIds: ["one-motion"], roundCount: 3 },
+      { packs: [one] },
+    );
+    expect(state.currentTopic?.id).toBe("one-motion-1");
+    expect(state.packTitles).toEqual(["Pack one-motion"]);
+
+    // Skipping inside the same round recycles the sole custom motion.
+    const skipped = noError(
+      act({ ...ctx, now: ctx.now + 400 }, state, actorOf(MOD_GM), { type: "gm_skip_topic" }),
+    );
+    expect(skipped.currentTopic?.id).toBe("one-motion-1");
+
+    // Drive a full round into round 2: the draw must stay on the custom pack.
+    let current = state;
+    let guard = 0;
+    while (guard < 40) {
+      guard += 1;
+      current = noError(act({ ...ctx, now: ctx.now + 1000 + guard }, current, actorOf(MOD_GM), { type: "gm_next" }));
+      if (current.currentTopic) {
+        expect(current.currentTopic.id).toBe("one-motion-1");
+      }
+      if (current.phase === "stance" && current.roundIndex > 0) break;
+    }
+    expect(current.roundIndex).toBe(1);
+    expect(current.currentTopic?.id).toBe("one-motion-1");
+    expect(current.packTitles).toEqual(["Pack one-motion"]);
+    for (const pool of current.topicPools) {
+      expect(pool.packId).toBe("one-motion");
+      for (const topic of [...pool.deck, ...pool.discard]) {
+        expect(topic.id).toBe("one-motion-1");
+      }
+    }
+  });
+});
+
+describe("Regression: zero-score podium", () => {
+  it("announces No winner instead of a co-champion tie when no points were scored (solo)", () => {
+    const { ctx, state } = start([ADA, BEN], {
+      packIds: [SINGLE_PACK],
+      roundCount: 1,
+    });
+    let current = state;
+    let guard = 0;
+    while (current.phase !== "podium" && guard < 40) {
+      guard += 1;
+      const next = act({ ...ctx, now: ctx.now + guard }, current, actorOf(MOD_GM), { type: "gm_next" });
+      current = noError(next);
+      if (current.phase === "podium") {
+        const commit = next.effects?.find((effect) => effect.type === "commit_result");
+        expect(commit?.type).toBe("commit_result");
+        if (commit && commit.type === "commit_result") {
+          expect(commit.result.summary).toBe("No points were scored this debate.");
+        }
+      }
+    }
+    expect(current.phase).toBe("podium");
+    const podium = viewOf(current, STAGE_VIEWER).podium;
+    expect(podium?.winnerLabel).toBe("No winner");
+    expect(podium?.summary).toBe("No points were scored this debate.");
+  });
+
+  it("announces No winner for an all-zero game in teams mode", () => {
+    const { ctx, state } = start([ADA, BEN], {
+      packIds: [SINGLE_PACK],
+      roundCount: 1,
+      mode: "teams",
+      teamCount: 2,
+      teamAssignments: { ada: TEAM_PRESETS[0]!.id, ben: TEAM_PRESETS[1]!.id },
+    });
+    let current = state;
+    let guard = 0;
+    while (current.phase !== "podium" && guard < 40) {
+      guard += 1;
+      current = noError(
+        act({ ...ctx, now: ctx.now + guard }, current, actorOf(MOD_GM), { type: "gm_next" }),
+      );
+    }
+    expect(current.phase).toBe("podium");
+    const podium = viewOf(current, STAGE_VIEWER).podium;
+    expect(podium?.winnerLabel).toBe("No winner");
+    expect(podium?.summary).toBe("No points were scored this debate.");
   });
 });

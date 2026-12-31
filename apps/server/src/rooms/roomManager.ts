@@ -1846,9 +1846,16 @@ export class RoomManager {
     room.lastActivityAt = now;
     const gameId = result.gameId || game.gameId;
     const standings = Array.isArray(result.standings) ? result.standings : [];
+    const hasAnyPositiveScore = standings.some(
+      (s) => Number.isFinite(s.rawScore) && s.rawScore > 0,
+    );
 
     const deltas: Record<string, number> = {};
-    if (room.sessionScoringMode === "placement") {
+    if (!hasAnyPositiveScore) {
+      for (const standing of standings) {
+        deltas[standing.participantId] = 0;
+      }
+    } else if (room.sessionScoringMode === "placement") {
       const placement = computePlacementPoints(
         standings.map((s) => ({ id: s.participantId, rank: s.rank })),
       );
@@ -1895,11 +1902,13 @@ export class RoomManager {
       if (participant) {
         participant.sessionPoints += delta;
         participant.gamesPlayed += 1;
-        if (rank === 1) {
-          participant.wins += 1;
-          participant.winStreak += 1;
-        } else {
-          participant.winStreak = 0;
+        if (hasAnyPositiveScore) {
+          if (rank === 1) {
+            participant.wins += 1;
+            participant.winStreak += 1;
+          } else {
+            participant.winStreak = 0;
+          }
         }
         participant.lastGameDelta = delta;
         this.db

@@ -2063,3 +2063,323 @@ describe("Moderating GM score preservation", () => {
     }
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* 11. Regression tests: mid-vote departures, tiny decks, pause, 2P tie, reveal */
+/* -------------------------------------------------------------------------- */
+
+describe("Regression: mid-vote imposter departure", () => {
+  it("never promotes a crewmate and closes cleanly when the sole imposter leaves mid-vote", () => {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, DEE],
+      { packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    const voting = enterVoting(ctx, state);
+    const imposter = voting.imposterIds[0] ?? "";
+    const crew = crewOf(voting);
+    expect(crew).toHaveLength(3);
+    const c0 = crew[0] ?? "";
+    const c1 = crew[1] ?? "";
+    const c2 = crew[2] ?? "";
+
+    let current = voting;
+    current = noError(
+      act(ctx, current, actorById(current, c0), {
+        type: "submit_vote",
+        targetParticipantId: imposter,
+      }),
+    );
+    current = noError(
+      act(ctx, current, actorById(current, c1), {
+        type: "submit_vote",
+        targetParticipantId: imposter,
+      }),
+    );
+    const imposterNickname = current.roster.find((p) => p.id === imposter)?.nickname ?? "";
+
+    const left = handleParticipantChange(current, { type: "left", participantId: imposter });
+    expect(left.state.phase).toBe("reveal");
+    // No replacement imposter was minted from the crew.
+    expect(left.state.imposterIds).toHaveLength(0);
+    expect(left.state.imposterIds.some((id) => crew.includes(id))).toBe(false);
+
+    const outcome = left.state.roundOutcome;
+    expect(outcome?.outcome).toBe("crew_wins");
+    expect(outcome?.accusedParticipantId).toBe(imposter);
+    // Votes that had locked on the departing imposter still count.
+    expect(outcome?.roundPoints[c0]).toBe(3);
+    expect(outcome?.roundPoints[c1]).toBe(3);
+    expect(outcome?.roundPoints[c2]).toBe(1);
+
+    const reveal = viewOf(left.state, STAGE_VIEWER).reveal;
+    expect(reveal?.outcome).toBe("crew_wins");
+    expect(reveal?.accusedNickname).toBe(imposterNickname);
+    expect(reveal?.imposterIds).toEqual([imposter]);
+    expect(reveal?.imposters.map((i) => i.id)).toEqual([imposter]);
+    expect(reveal?.imposters[0]?.nickname).toBe(imposterNickname);
+  });
+
+  it("keeps voting open, mints no replacement, and only clears voided votes when a 2nd imposter leaves mid-vote", () => {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, DEE, EVE, FAY],
+      { imposterCount: 2, packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    expect(state.imposterIds).toHaveLength(2);
+    const voting = enterVoting(ctx, state);
+    const [impA, impB] = voting.imposterIds;
+    if (!impA || !impB) throw new Error("expected two imposters");
+    const crew = crewOf(voting);
+    expect(crew).toHaveLength(4);
+    const c0 = crew[0] ?? "";
+    const c1 = crew[1] ?? "";
+    const c2 = crew[2] ?? "";
+    const c3 = crew[3] ?? "";
+
+    let current = voting;
+    current = noError(
+      act(ctx, current, actorById(current, c0), { type: "submit_vote", targetParticipantId: impA }),
+    );
+    current = noError(
+      act(ctx, current, actorById(current, c1), { type: "submit_vote", targetParticipantId: impB }),
+    );
+    current = noError(
+      act(ctx, current, actorById(current, c2), { type: "submit_vote", targetParticipantId: c3 }),
+    );
+
+    const demoted = handleParticipantChange(current, {
+      type: "gm_changed",
+      participantId: impA,
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(demoted.state.phase).toBe("voting");
+    // 6 -> 5 competing still allows 2 imposters by clamp math, but no one is promoted mid-vote.
+    expect(demoted.state.imposterIds).toEqual([impB]);
+    expect(demoted.state.speakerOrder).not.toContain(impA);
+    // Only the vote that targeted the removed imposter is cleared.
+    expect(demoted.state.votes[c0]).toBeUndefined();
+    expect(demoted.state.votes[c1]).toBe(impB);
+    expect(demoted.state.votes[c2]).toBe(c3);
+
+    // The cleared voter can cast a fresh vote instead of being locked out.
+    const revote = act(ctx, demoted.state, actorById(demoted.state, c0), {
+      type: "submit_vote",
+      targetParticipantId: impB,
+    });
+    expect(revote.error).toBeUndefined();
+    expect(revote.state.votes[c0]).toBe(impB);
+  });
+});
+
+describe("Regression: 1-word custom pack recycle", () => {
+  it("recycles its own word from round 2 instead of leaking the built-in Nigeria deck", () => {
+    const single = customPack("one-word", [
+      { word: "Lonely Word", category: "Solo Deck", difficulty: "medium" },
+    ]);
+    const { ctx, state } = start(
+      [ADA, BEN, CY],
+      { packIds: ["one-word"], roundCount: 3 },
+      { packs: [single] },
+    );
+    expect(state.currentWord?.id).toBe("one-word-01");
+    expect(state.packTitles).toEqual(["Pack one-word"]);
+
+    const clue = enterClueCircle(ctx, state);
+    const voting = noError(act(ctx, clue, actorOf(MOD_GM), { type: "gm_next" }));
+    const revealed = noError(act(ctx, voting, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(revealed.phase).toBe("reveal");
+    const round2 = noError(
+      act(ctx, revealed, actorOf(MOD_GM), { type: "gm_next", expectedPhase: "reveal" }),
+    );
+    expect(round2.phase).toBe("roles");
+    expect(round2.currentWord?.id).toBe("one-word-01");
+    expect(round2.currentWord?.word).toBe("Lonely Word");
+    for (const word of [...round2.deck, ...round2.discard]) {
+      expect(word.id).toBe("one-word-01");
+    }
+    expect(round2.packTitles).toEqual(["Pack one-word"]);
+
+    const skipped = noError(
+      act({ ...ctx, now: ctx.now + 500 }, round2, actorOf(MOD_GM), { type: "gm_skip_round" }),
+    );
+    expect(skipped.currentWord?.id).toBe("one-word-01");
+    expect(skipped.currentWord?.word).toBe("Lonely Word");
+    for (const word of [...skipped.deck, ...skipped.discard]) {
+      expect(word.id).toBe("one-word-01");
+    }
+  });
+});
+
+describe("Regression: pause survives last speaker removal in clue_circle", () => {
+  it("keeps the voting clock paused when the last speaker is removed while paused", () => {
+    // Pick a seed where the final speaker is a crewmate (not the imposter).
+    let seed = 1;
+    let setup = start(
+      [ADA, BEN, CY, DEE],
+      { packIds: ["test-pack"], discussionDurationSec: 60 },
+      { packs: [TEST_PACK], random: seededRandom(seed) },
+    );
+    let lastSpeaker = "";
+    for (; seed < 50; seed += 1) {
+      setup = start(
+        [ADA, BEN, CY, DEE],
+        { packIds: ["test-pack"], discussionDurationSec: 60 },
+        { packs: [TEST_PACK], random: seededRandom(seed) },
+      );
+      const order = setup.state.speakerOrder;
+      const candidate = order[order.length - 1] ?? "";
+      if (!setup.state.imposterIds.includes(candidate)) {
+        lastSpeaker = candidate;
+        break;
+      }
+    }
+    const { ctx, state } = setup;
+    expect(lastSpeaker).toBeTruthy();
+
+    let clue = enterClueCircle(ctx, state);
+    let stepNow = ctx.now + 500;
+    while (clue.currentSpeakerIndex < clue.speakerOrder.length - 1) {
+      clue = noError(
+        act({ ...ctx, now: stepNow }, clue, actorOf(MOD_GM), { type: "next_speaker" }),
+      );
+      stepNow += 500;
+    }
+    expect(clue.speakerOrder[clue.currentSpeakerIndex]).toBe(lastSpeaker);
+
+    const paused = noError(act({ ...ctx, now: stepNow }, clue, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(paused.paused).toBe(true);
+
+    const removed = handleParticipantChange(paused, { type: "left", participantId: lastSpeaker });
+    expect(removed.state.phase).toBe("voting");
+    expect(removed.state.paused).toBe(true);
+    expect(removed.effects).toContainEqual({
+      type: "pause_timer",
+      timerId: IMPOSTER_VOTING_TIMER_ID,
+    });
+    expect(
+      removed.effects?.some(
+        (effect) => effect.type === "schedule_timer" && effect.timerId === IMPOSTER_VOTING_TIMER_ID,
+      ),
+    ).toBe(true);
+    // Timer expiry is ignored while paused.
+    expect(handleTimer(removed.state, IMPOSTER_VOTING_TIMER_ID).state).toBe(removed.state);
+
+    const voterId = removed.state.speakerOrder[0] ?? "";
+    const targetId = removed.state.speakerOrder[1] ?? "";
+    expect(
+      act(ctx, removed.state, actorById(removed.state, voterId), {
+        type: "submit_vote",
+        targetParticipantId: targetId,
+      }).error,
+    ).toBeTruthy();
+
+    const resumed = noError(
+      act(ctx, removed.state, actorOf(MOD_GM), { type: "gm_pause_toggle" }),
+    );
+    expect(resumed.phase).toBe("voting");
+    expect(resumed.paused).toBe(false);
+    expect(
+      act(ctx, resumed, actorById(resumed, voterId), {
+        type: "submit_vote",
+        targetParticipantId: targetId,
+      }).error,
+    ).toBeUndefined();
+  });
+});
+
+describe("Regression: final-two 1-1 vote split", () => {
+  it("resolves a 2-player 1-1 split as crew_wins when the sole crewmate voted the imposter", () => {
+    const { ctx, state } = start(
+      [ADA, BEN],
+      { packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    expect(state.imposterIds).toHaveLength(1);
+    const voting = enterVoting(ctx, state);
+    const imposter = voting.imposterIds[0] ?? "";
+    const crewmate = voting.speakerOrder.find((id) => id !== imposter) ?? "";
+    expect(crewmate).toBeTruthy();
+
+    let current = noError(
+      act(ctx, voting, actorById(voting, crewmate), {
+        type: "submit_vote",
+        targetParticipantId: imposter,
+      }),
+    );
+    expect(current.phase).toBe("voting");
+    current = noError(
+      act(ctx, current, actorById(current, imposter), {
+        type: "submit_vote",
+        targetParticipantId: crewmate,
+      }),
+    );
+    expect(current.phase).toBe("reveal");
+    const outcome = current.roundOutcome;
+    expect(outcome?.outcome).toBe("crew_wins");
+    expect(outcome?.accusedParticipantId).toBe(imposter);
+    expect(outcome?.isTie).toBe(false);
+    expect(outcome?.roundPoints[crewmate]).toBe(3);
+    expect(outcome?.roundPoints[imposter]).toBe(0);
+    expect(current.crewWinCount).toBe(1);
+    expect(current.imposterWinCounts[imposter] ?? 0).toBe(0);
+  });
+});
+
+describe("Regression: reveal keeps names after roster departures", () => {
+  it("snapshots accused and imposter names so kicking them on reveal keeps the reveal intact", () => {
+    const caught = start([ADA, BEN, CY, DEE], { packIds: ["test-pack"] }, { packs: [TEST_PACK] });
+    const caughtVoting = enterVoting(caught.ctx, caught.state);
+    const imposter = caughtVoting.imposterIds[0] ?? "";
+    const crew = crewOf(caughtVoting);
+    const [c1, c2, c3] = crew;
+    if (!c1 || !c2 || !c3) throw new Error("expected 3 crewmates");
+    const { state: caughtReveal } = castVotes(caught.ctx, caughtVoting, {
+      [c1]: imposter,
+      [c2]: imposter,
+      [c3]: c1,
+      [imposter]: c2,
+    });
+    expect(caughtReveal.phase).toBe("reveal");
+    const imposterNickname = caughtReveal.roster.find((p) => p.id === imposter)?.nickname ?? "";
+
+    const afterImposterLeft = handleParticipantChange(caughtReveal, {
+      type: "left",
+      participantId: imposter,
+    }).state;
+    expect(afterImposterLeft.roster.some((p) => p.id === imposter)).toBe(false);
+    const reveal = viewOf(afterImposterLeft, STAGE_VIEWER).reveal;
+    expect(reveal?.accusedParticipantId).toBe(imposter);
+    expect(reveal?.accusedNickname).toBe(imposterNickname);
+    expect(reveal?.imposterIds).toEqual([imposter]);
+    expect(reveal?.imposters.map((i) => i.id)).toEqual([imposter]);
+    expect(reveal?.imposters[0]?.nickname).toBe(imposterNickname);
+
+    // Innocent accused kicked on an imposter_wins reveal also keeps their name.
+    const framed = start([ADA, BEN, CY, DEE], { packIds: ["test-pack"] }, { packs: [TEST_PACK] });
+    const framedVoting = enterVoting(framed.ctx, framed.state);
+    const imp2 = framedVoting.imposterIds[0] ?? "";
+    const crew2 = crewOf(framedVoting);
+    const [a1, a2, a3] = crew2;
+    if (!a1 || !a2 || !a3) throw new Error("expected 3 crewmates");
+    const { state: framedReveal } = castVotes(framed.ctx, framedVoting, {
+      [a1]: imp2,
+      [a2]: a3,
+      [a3]: a2,
+      [imp2]: a2,
+    });
+    expect(framedReveal.roundOutcome?.outcome).toBe("imposter_wins");
+    const accusedId = framedReveal.roundOutcome?.accusedParticipantId ?? "";
+    const accusedNickname = framedReveal.roster.find((p) => p.id === accusedId)?.nickname ?? "";
+    expect(accusedId).toBe(a2);
+    const afterAccusedLeft = handleParticipantChange(framedReveal, {
+      type: "left",
+      participantId: accusedId,
+    }).state;
+    expect(afterAccusedLeft.roster.some((p) => p.id === accusedId)).toBe(false);
+    const framedRevealView = viewOf(afterAccusedLeft, STAGE_VIEWER).reveal;
+    expect(framedRevealView?.accusedParticipantId).toBe(accusedId);
+    expect(framedRevealView?.accusedNickname).toBe(accusedNickname);
+  });
+});

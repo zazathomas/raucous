@@ -142,6 +142,8 @@ export interface RiddlesState {
   attempts: RiddlesAttempt[];
   attemptSeq: number;
   reveal: RiddlesRevealState | null;
+  /** Participants who were moderating GMs at some point during the active riddle. */
+  riddleModeratedByIds: string[];
   players: Record<string, RiddlesPlayerRecord>;
   teams: RiddlesTeamRecord[];
   roster: Record<string, GameParticipant>;
@@ -247,9 +249,10 @@ function collectPackRecords(packs: readonly ContentPackFull[]): RiddleRecord[] {
 function loadRiddles(
   ctx: GameContext,
   config: RiddlesConfig,
-): { riddles: RiddleRecord[]; packTitles: string[] } {
+): { riddles: RiddleRecord[]; packTitles: string[]; usedFallback: boolean } {
   const resolvedPacks: ContentPackFull[] = [];
   const seenPacks = new Set<string>();
+  let resolvedRequestedCount = 0;
   const addPack = (pack: ContentPackFull | null | undefined): void => {
     if (!pack || seenPacks.has(pack.id)) return;
     if (pack.gameId && pack.gameId !== RIDDLES_GAME_ID) return;
@@ -260,13 +263,17 @@ function loadRiddles(
   if (config.packIds.length > 0) {
     for (const packId of config.packIds) {
       if (seenPacks.has(packId)) continue;
+      const before = resolvedPacks.length;
       const fromProvider = ctx.packs.getPack(packId);
       addPack(fromProvider);
       if (!seenPacks.has(packId)) {
         addPack(RIDDLES_BUILTIN_PACKS.find((pack) => pack.id === packId));
       }
+      if (resolvedPacks.length > before) resolvedRequestedCount += 1;
     }
   }
+  const usedFallback =
+    config.packIds.length > 0 && resolvedRequestedCount === 0;
   if (resolvedPacks.length === 0) {
     for (const pack of RIDDLES_BUILTIN_PACKS) addPack(pack);
   }
@@ -290,7 +297,7 @@ function loadRiddles(
   const pool = filtered.length > 0 ? filtered : records;
   const shuffled = shuffleArray(pool, ctx.random);
   const target = Math.max(1, config.riddleCount);
-  return { riddles: shuffled.slice(0, target), packTitles };
+  return { riddles: shuffled.slice(0, target), packTitles, usedFallback };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -568,6 +575,9 @@ function startRiddle(
     triedTeamIndices: [],
     attempts: [],
     reveal: null,
+    riddleModeratedByIds: Object.values(state.roster)
+      .filter((participant) => !isCompetingParticipant(participant))
+      .map((participant) => participant.id),
   };
   const holder = selectInitialHolder(base);
   const nextState: RiddlesState = { ...base, ...holder };
@@ -1345,6 +1355,7 @@ function viewerCanRequestHint(
   }
   if (!viewerId || !participant) return false;
   if (!isCompetingParticipant(participant) || !participant.connected) return false;
+  if (state.riddleModeratedByIds.includes(viewerId)) return false;
   if (mode === "solo" || mode === "turn_based") {
     return state.activeParticipantId === viewerId;
   }
@@ -1360,6 +1371,7 @@ function viewerCanAnswerNow(
   if (state.phase !== "answering" || state.paused) return false;
   if (!viewerId || !participant) return false;
   if (!isCompetingParticipant(participant) || !participant.connected) return false;
+  if (state.riddleModeratedByIds.includes(viewerId)) return false;
   const mode = state.config.mode;
   if (mode === "free_for_all") {
     const wrongCount = state.attempts.filter(
@@ -1372,6 +1384,90 @@ function viewerCanAnswerNow(
     return team !== undefined && team.index === state.activeTeamIndex;
   }
   return state.activeParticipantId === viewerId;
+}
+
+/**
+ * Ensures an active riddle's turn/steal holder is still eligible. Shared by
+ * participant-change handling and pause-resume so a holder kicked or
+ * disconnected while paused never stalls the round on a ghost turn.
+ */
+function revalidateActiveHolder(
+  ctx: GameContext,
+  state: RiddlesState,
+  opts: { revealSoloEmpty?: boolean } = {},
+): { state: RiddlesState; effects: GameEffect[] } {
+  if (state.phase !== "answering" || state.paused) {
+    return { state, effects: [] };
+  }
+  const mode = state.config.mode;
+  let nextState = state;
+  const effects: GameEffect[] = [];
+
+  if (mode === "solo") {
+    const holderId = nextState.activeParticipantId;
+    const holder = holderId ? nextState.roster[holderId] : undefined;
+    if (!holder || !isCompetingParticipant(holder)) {
+      const replacement = competingIdsFromRoster(nextState.roster).find(
+        (id) => nextState.roster[id]?.connected,
+      );
+      if (replacement) {
+        nextState = { ...nextState, activeParticipantId: replacement };
+      } else if (opts.revealSoloEmpty) {
+        const revealed = revealUnsolved(ctx, nextState, []);
+        return { state: revealed.state, effects: revealed.effects ?? [] };
+      }
+    }
+    return { state: nextState, effects };
+  }
+
+  if (mode === "turn_based") {
+    const holderId = nextState.activeParticipantId;
+    const holder = holderId ? nextState.roster[holderId] : undefined;
+    const holderEligible =
+      holder !== undefined && isCompetingParticipant(holder) && holder.connected;
+    if (!holderEligible) {
+      const name =
+        (holderId ? state.roster[holderId]?.nickname : undefined) ??
+        holder?.nickname ??
+        "Player";
+      const missed = advanceAfterMiss(ctx, nextState, {
+        participantId: holderId ?? "",
+        participantName: name,
+        teamIndex: null,
+        guess: "",
+        kind: "timeout",
+      });
+      return { state: missed.state, effects: [...effects, ...(missed.effects ?? [])] };
+    }
+    return { state: nextState, effects };
+  }
+
+  if (mode === "teams") {
+    const teamIndex = nextState.activeTeamIndex;
+    if (teamIndex === null || !teamHasConnectedMember(nextState, teamIndex)) {
+      const team = teamIndex !== null ? nextState.teams[teamIndex] : undefined;
+      const memberId =
+        team?.memberIds.find((id) => nextState.roster[id]?.connected) ??
+        team?.memberIds[0] ??
+        "";
+      const name =
+        (memberId ? state.roster[memberId]?.nickname : undefined) ??
+        nextState.roster[memberId]?.nickname ??
+        team?.name ??
+        "Team";
+      const missed = advanceAfterMiss(ctx, nextState, {
+        participantId: memberId,
+        participantName: name,
+        teamIndex,
+        guess: "",
+        kind: "timeout",
+      });
+      return { state: missed.state, effects: [...effects, ...(missed.effects ?? [])] };
+    }
+    return { state: nextState, effects };
+  }
+
+  return { state: nextState, effects };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1424,6 +1520,7 @@ export const riddlesServerModule = defineServerGameModule<
       attempts: [],
       attemptSeq: 0,
       reveal: null,
+      riddleModeratedByIds: [],
       players,
       teams,
       roster,
@@ -1432,6 +1529,19 @@ export const riddlesServerModule = defineServerGameModule<
       summaryText: null,
       committed: false,
     };
+    if (loaded.usedFallback) {
+      return {
+        state,
+        effects: [
+          {
+            type: "toast",
+            message: "Selected pack unavailable — using built-in riddles instead.",
+            level: "warning",
+            audience: "all",
+          },
+        ],
+      };
+    }
     return { state };
   },
 
@@ -1450,6 +1560,12 @@ export const riddlesServerModule = defineServerGameModule<
       }
       if (!participant.connected) {
         return { state, error: "Reconnect before answering." };
+      }
+      if (state.riddleModeratedByIds.includes(actor.participantId)) {
+        return {
+          state,
+          error: "You moderated this riddle — you'll rejoin on the next riddle.",
+        };
       }
       const riddle = state.riddles[state.riddleIndex];
       if (!riddle) return { state, error: "No riddle is available." };
@@ -1545,6 +1661,12 @@ export const riddlesServerModule = defineServerGameModule<
       ) {
         return { state, error: "Only connected playing participants can pass." };
       }
+      if (state.riddleModeratedByIds.includes(actor.participantId)) {
+        return {
+          state,
+          error: "You moderated this riddle — you'll rejoin on the next riddle.",
+        };
+      }
       const mode = state.config.mode;
       if (mode === "free_for_all") {
         return { state, error: "Passing is not available in Free-for-All — keep guessing!" };
@@ -1584,8 +1706,18 @@ export const riddlesServerModule = defineServerGameModule<
       if (state.hintRevealed) {
         return { state, error: "The hint is already revealed." };
       }
-      const mode = state.config.mode;
       const participant = state.roster[actor.participantId];
+      if (
+        participant !== undefined &&
+        isCompetingParticipant(participant) &&
+        state.riddleModeratedByIds.includes(actor.participantId)
+      ) {
+        return {
+          state,
+          error: "You moderated this riddle — you'll rejoin on the next riddle.",
+        };
+      }
+      const mode = state.config.mode;
       let allowed = false;
       if (mode === "free_for_all") {
         allowed = actor.isGm;
@@ -1851,6 +1983,22 @@ export const riddlesServerModule = defineServerGameModule<
               ? ctx.now + remaining - state.timerTotalSeconds * 1000
               : state.timerStartedAt,
         };
+        const revalidated = revalidateActiveHolder(ctx, nextState, {
+          revealSoloEmpty: true,
+        });
+        if (revalidated.effects.length > 0 || revalidated.state !== nextState) {
+          if (
+            revalidated.state.phase === "answering" &&
+            revalidated.state.paused === false &&
+            revalidated.effects.length === 0
+          ) {
+            return {
+              state: revalidated.state,
+              effects: [{ type: "resume_timer", timerId: RIDDLES_TIMER_ID }],
+            };
+          }
+          return { state: revalidated.state, effects: revalidated.effects };
+        }
         return {
           state: nextState,
           effects: [{ type: "resume_timer", timerId: RIDDLES_TIMER_ID }],
@@ -1911,6 +2059,7 @@ export const riddlesServerModule = defineServerGameModule<
     let roster = state.roster;
     let players = state.players;
     let teams = state.teams;
+    let riddleModeratedByIds = state.riddleModeratedByIds;
 
     switch (event.type) {
       case "joined":
@@ -1961,6 +2110,9 @@ export const riddlesServerModule = defineServerGameModule<
         if (isTeams) {
           teams = removeParticipantFromTeams(teams, event.participantId);
         }
+        riddleModeratedByIds = riddleModeratedByIds.filter(
+          (id) => id !== event.participantId,
+        );
         break;
       }
       case "gm_changed": {
@@ -1982,18 +2134,26 @@ export const riddlesServerModule = defineServerGameModule<
             if (isTeams) {
               teams = addParticipantToTeams(teams, event.participantId, state.config);
             }
-          } else if (!isTeams && players[event.participantId]) {
-            const record = players[event.participantId]!;
+          } else {
             if (
-              record.score === 0 &&
-              record.solves === 0 &&
-              record.steals === 0 &&
-              record.streak === 0 &&
-              record.bestStreak === 0
+              state.phase === "answering" &&
+              !riddleModeratedByIds.includes(event.participantId)
             ) {
-              const { [event.participantId]: _removedPlayer, ...restPlayers } = players;
-              void _removedPlayer;
-              players = restPlayers;
+              riddleModeratedByIds = [...riddleModeratedByIds, event.participantId];
+            }
+            if (!isTeams && players[event.participantId]) {
+              const record = players[event.participantId]!;
+              if (
+                record.score === 0 &&
+                record.solves === 0 &&
+                record.steals === 0 &&
+                record.streak === 0 &&
+                record.bestStreak === 0
+              ) {
+                const { [event.participantId]: _removedPlayer, ...restPlayers } = players;
+                void _removedPlayer;
+                players = restPlayers;
+              }
             }
           }
         }
@@ -2003,71 +2163,59 @@ export const riddlesServerModule = defineServerGameModule<
         break;
     }
 
-    let nextState: RiddlesState = { ...state, roster, players, teams };
+    let nextState: RiddlesState = {
+      ...state,
+      roster,
+      players,
+      teams,
+      riddleModeratedByIds,
+    };
     const effects: GameEffect[] = [];
 
-    if (nextState.phase === "answering" && !nextState.paused) {
-      const mode = nextState.config.mode;
-
-      if (mode === "solo") {
-        const holderId = nextState.activeParticipantId;
-        const holder = holderId ? nextState.roster[holderId] : undefined;
-        if (!holder || !isCompetingParticipant(holder)) {
-          const replacement = competingIdsFromRoster(nextState.roster).find(
-            (id) => nextState.roster[id]?.connected,
-          );
-          if (replacement) {
-            nextState = { ...nextState, activeParticipantId: replacement };
-          } else if (event.type === "left" || event.type === "gm_changed") {
-            const revealed = revealUnsolved(ctx, nextState, []);
-            return { state: revealed.state, effects: revealed.effects };
-          }
-        }
-      } else if (mode === "turn_based") {
-        const holderId = nextState.activeParticipantId;
-        const holder = holderId ? nextState.roster[holderId] : undefined;
-        const holderEligible =
-          holder !== undefined && isCompetingParticipant(holder) && holder.connected;
-        if (!holderEligible) {
-          const name =
-            (holderId ? state.roster[holderId]?.nickname : undefined) ??
-            holder?.nickname ??
-            "Player";
-          const missed = advanceAfterMiss(ctx, nextState, {
-            participantId: holderId ?? "",
-            participantName: name,
-            teamIndex: null,
-            guess: "",
-            kind: "timeout",
-          });
-          nextState = missed.state;
-          effects.push(...(missed.effects ?? []));
-        }
-      } else if (mode === "teams") {
-        const teamIndex = nextState.activeTeamIndex;
-        if (teamIndex === null || !teamHasConnectedMember(nextState, teamIndex)) {
-          const team = teamIndex !== null ? nextState.teams[teamIndex] : undefined;
-          const memberId =
-            team?.memberIds.find((id) => nextState.roster[id]?.connected) ??
-            team?.memberIds[0] ??
-            "";
-          const name =
-            (memberId ? state.roster[memberId]?.nickname : undefined) ??
-            nextState.roster[memberId]?.nickname ??
-            team?.name ??
-            "Team";
-          const missed = advanceAfterMiss(ctx, nextState, {
-            participantId: memberId,
-            participantName: name,
-            teamIndex,
-            guess: "",
-            kind: "timeout",
-          });
-          nextState = missed.state;
-          effects.push(...(missed.effects ?? []));
-        }
+    // In solo mode, the sole player switching to Moderating pauses the live
+    // riddle instead of ending it as unsolved.
+    if (
+      event.type === "gm_changed" &&
+      nextState.config.mode === "solo" &&
+      nextState.phase === "answering" &&
+      !nextState.paused
+    ) {
+      const holderId = nextState.activeParticipantId;
+      const holder = holderId ? nextState.roster[holderId] : undefined;
+      if (
+        holderId === event.participantId &&
+        (!holder || !isCompetingParticipant(holder))
+      ) {
+        const remaining =
+          nextState.timerEndsAt !== null
+            ? Math.max(0, nextState.timerEndsAt - ctx.now)
+            : null;
+        nextState = {
+          ...nextState,
+          paused: true,
+          pausedAt: ctx.now,
+          remainingMsWhenPaused: remaining,
+        };
+        return {
+          state: nextState,
+          effects: [
+            { type: "pause_timer", timerId: RIDDLES_TIMER_ID },
+            {
+              type: "toast",
+              message: "Paused — switch back to Playing or advance when ready.",
+              level: "info",
+              audience: "all",
+            },
+          ],
+        };
       }
     }
+
+    const revalidated = revalidateActiveHolder(ctx, nextState, {
+      revealSoloEmpty: event.type === "left" || event.type === "gm_changed",
+    });
+    nextState = revalidated.state;
+    effects.push(...revalidated.effects);
 
     return effects.length > 0 ? { state: nextState, effects } : { state: nextState };
   },

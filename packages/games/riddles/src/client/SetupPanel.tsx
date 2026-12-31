@@ -26,6 +26,8 @@ import type { CSSProperties, ReactNode } from "react";
 
 import {
   RIDDLES_DEFAULT_CONFIG,
+  isRiddlePoolLimited,
+  resolveDealtRiddleCount,
   RIDDLES_DEFAULT_TEAM_NAMES,
   RIDDLES_GAME_ID,
   RIDDLES_MODE_LABELS,
@@ -941,6 +943,18 @@ export function RiddlesSetupPanel({
   const selectedPacks = catalog.filter((pack) => selectedPackIdSet.has(pack.id));
   const selectedPackCount = selectedPacks.length;
   const availableRiddleCount = selectedPacks.reduce((sum, pack) => sum + pack.itemCount, 0);
+  const hasLimitedRiddlePool = isRiddlePoolLimited(
+    config.riddleCount,
+    availableRiddleCount,
+  );
+  const effectiveRiddleCount = resolveDealtRiddleCount(
+    config.riddleCount,
+    availableRiddleCount,
+  );
+  const availablePoolNote =
+    availableRiddleCount === 1
+      ? `1 riddle available in ${selectedPackCount === 1 ? "selected pack" : "selected packs"}`
+      : `${availableRiddleCount} riddles available in ${selectedPackCount === 1 ? "selected pack" : "selected packs"}`;
 
   const togglePack = (packId: string) => {
     if (!isGm) return;
@@ -1228,7 +1242,9 @@ export function RiddlesSetupPanel({
           className="rdl-wrap rdl-tabular"
           style={{ fontSize: 12, fontWeight: 700, color: PALETTE.muted }}
         >
-          {config.riddleCount} {config.riddleCount === 1 ? "riddle" : "riddles"} in the round
+          {effectiveRiddleCount} {effectiveRiddleCount === 1 ? "riddle" : "riddles"} in the
+          round
+          {hasLimitedRiddlePool ? ` · ${availablePoolNote}` : ""}
         </div>
       </Card>
 
@@ -1602,7 +1618,9 @@ export function RiddlesSetupPanel({
         className="rdl-chip rdl-tabular"
         style={{ background: PALETTE.card, color: PALETTE.ink, borderColor: PALETTE.border }}
       >
-        <ListChecks size={12} /> {config.riddleCount} riddles
+        <ListChecks size={12} /> {effectiveRiddleCount}{" "}
+        {effectiveRiddleCount === 1 ? "riddle" : "riddles"}
+        {hasLimitedRiddlePool ? ` (${availableRiddleCount} available)` : ""}
       </span>
       <span
         className="rdl-chip rdl-tabular"

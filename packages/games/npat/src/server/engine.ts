@@ -94,8 +94,6 @@ export interface NpatAnswerVetoState {
   flaggedBy: string[];
   votes: Record<string, NpatVetoVote>;
   gmOverride: NpatGmOverride;
-  /** Eligible non-target voters captured when the challenge opened, so later disconnects cannot flip the majority threshold. */
-  eligibleVoterCount?: number;
 }
 
 export interface NpatState {
@@ -179,9 +177,6 @@ function cloneVetoState(veto: NpatAnswerVetoState): NpatAnswerVetoState {
     flaggedBy: [...veto.flaggedBy],
     votes: { ...veto.votes },
     gmOverride: veto.gmOverride,
-    ...(veto.eligibleVoterCount !== undefined
-      ? { eligibleVoterCount: veto.eligibleVoterCount }
-      : {}),
   };
 }
 
@@ -361,10 +356,11 @@ export function evaluateCategory(
     const startsWithLetter =
       hasAnswer && lowerLetter.length > 0 && normalized.charAt(0) === lowerLetter;
     const veto = state.vetoes[answerKey(entry.id, categoryId)];
-    const currentEligibleVoters = competitors.filter(
+    // Compute the eligible non-target voter threshold dynamically from currently
+    // connected competing players so late joiners' votes count properly.
+    const eligibleVoters = competitors.filter(
       (candidate) => candidate.connected && candidate.id !== entry.id,
     ).length;
-    const eligibleVoters = veto?.eligibleVoterCount ?? currentEligibleVoters;
     const flaggedBy = veto ? [...veto.flaggedBy] : [];
     const flaggedByNames = flaggedBy.map(
       (id) => findRosterEntry(state, id)?.nickname ?? id,
@@ -387,10 +383,10 @@ export function evaluateCategory(
       else keeps += 1;
     }
     const gmOverride: NpatGmOverride = veto?.gmOverride ?? "none";
-    // Challenger's own Cap! counts as a strike; a strict majority of eligible
-    // non-target voters captured when the challenge opened is required to strike
-    // (ties keep the answer). With fewer than 2 eligible voters (e.g. a 2-player
-    // table), a lone challenger cannot auto-strike without a GM override.
+    // Challenger's own Cap! counts as a strike; a strict majority of currently
+    // connected eligible non-target voters is required to strike (ties keep the
+    // answer). With fewer than 2 eligible voters (e.g. a 2-player table), a lone
+    // challenger cannot auto-strike without a GM override.
     const vetoStruck = eligibleVoters >= 2 && strikes > Math.floor(eligibleVoters / 2);
     const gmStruck = gmOverride === "strike";
     const struck = gmStruck ? true : gmOverride === "keep" ? false : vetoStruck;
@@ -744,6 +740,9 @@ function computePodiumOutcome(state: NpatState): {
   if (winnerNames.length === 0) {
     winnerLabel = "No winner";
     summary = "No one competed in this game.";
+  } else if (topScore <= 0) {
+    winnerLabel = "No points scored";
+    summary = "Nobody landed a point this game!";
   } else if (winnerNames.length === 1) {
     const winnerName = winnerNames[0] ?? "Nobody";
     winnerLabel = winnerName;
@@ -1001,20 +1000,13 @@ function handleFlagAnswer(
   }
 
   const next = cloneState(state);
-  const eligibleVoterCount = state.roster.filter(
-    (entry) => entry.competing && entry.connected && entry.id !== targetParticipantId,
-  ).length;
   const record: NpatAnswerVetoState = next.vetoes[key] ?? {
     targetParticipantId,
     categoryId,
     flaggedBy: [],
     votes: {},
     gmOverride: "none",
-    eligibleVoterCount,
   };
-  if (record.eligibleVoterCount === undefined) {
-    record.eligibleVoterCount = eligibleVoterCount;
-  }
   record.flaggedBy = [...record.flaggedBy, actor.participantId];
   // Calling Cap! immediately registers the challenger's own strike vote.
   if (record.votes[actor.participantId] === undefined) {
@@ -1075,11 +1067,6 @@ function handleVoteVeto(
   if (!nextRecord) {
     return { state, error: "That answer has not been challenged yet." };
   }
-  if (nextRecord.eligibleVoterCount === undefined) {
-    nextRecord.eligibleVoterCount = state.roster.filter(
-      (entry) => entry.competing && entry.connected && entry.id !== targetParticipantId,
-    ).length;
-  }
   nextRecord.votes = { ...nextRecord.votes, [actor.participantId]: vote };
 
   const updated = evaluateSingleAnswer(next, targetParticipantId, categoryId);
@@ -1096,6 +1083,12 @@ function handleGmToggleStrike(
 ): TransitionResult<NpatState> {
   if (!actor.isGm) {
     return { state, error: "Only a GM can strike or restore answers." };
+  }
+  if (actor.gmMode !== "moderating" && state.config.allowGroupVeto) {
+    return {
+      state,
+      error: "Only a moderating GM can strike or restore answers while group veto is active.",
+    };
   }
   if (state.phase !== "review") {
     return { state, error: "Answers can only be struck or restored during the review phase." };
@@ -1387,7 +1380,9 @@ export function handleParticipantChange(
       if (!entry) return { state: next };
       entry.connected = event.type === "reconnected";
       const effects: GameEffect[] = [];
-      maybeAutoAdvanceWriting(next, effects);
+      // A momentary socket drop (reload, Wi-Fi blip) must not force writing into
+      // review — let the writing timer keep running so the player can reconnect.
+      if (event.type === "reconnected") maybeAutoAdvanceWriting(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1630,7 +1625,9 @@ export function projectState(state: NpatState, viewer: StateViewer): NpatView {
     canLockIn: canWrite,
     canFlag,
     canVoteVeto: canFlag,
-    canToggleStrike: anyGm && state.phase === "review",
+    canToggleStrike:
+      state.phase === "review" &&
+      (moderating || (anyGm && !state.config.allowGroupVeto)),
     canAdvancePhase: anyGm && state.phase !== "final_podium",
     canPauseTimer: anyGm && timerActive && !state.paused,
     canResumeTimer: anyGm && timerActive && state.paused,

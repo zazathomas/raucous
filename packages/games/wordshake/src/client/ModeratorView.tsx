@@ -1883,9 +1883,13 @@ export function WordShakeModeratorView({
             <SectionHeader
               icon={<Trophy size={18} />}
               title="Final Podium"
-              hint={`${view.totalRounds} ${
-                view.totalRounds === 1 ? "round" : "rounds"
-              } complete`}
+              hint={
+                awards?.winnerLabel === "No winner"
+                  ? (awards.summary ?? "No winner")
+                  : `${view.totalRounds} ${
+                      view.totalRounds === 1 ? "round" : "rounds"
+                    } complete`
+              }
               tone="ochre"
             />
           </ModCard>

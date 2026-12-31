@@ -245,8 +245,10 @@ function singularizeToken(word: string): string {
     word.endsWith("ches") ||
     word.endsWith("shes") ||
     word.endsWith("xes") ||
-    word.endsWith("zes") ||
-    word.endsWith("ses")
+    word.endsWith("sses") ||
+    word.endsWith("zzes") ||
+    (word.endsWith("oes") &&
+      !/(?:shoes|canoes|toes|hoes|foes|woes|does|goes|oboes|floes|aloes)$/.test(word))
   ) {
     return word.slice(0, -2);
   }
@@ -371,6 +373,26 @@ export function synthesizeRiddleHint(
   }
   const lengths = words.map((w) => w.length).join(" + ");
   return `${words.length} words (${lengths} letters) · starts with "${firstLetter}"`;
+}
+
+/** Effective number of riddles a setup can actually deal from the available pool. */
+export function resolveDealtRiddleCount(requested: number, available: number): number {
+  return available > 0 ? Math.min(requested, available) : requested;
+}
+
+export function isRiddlePoolLimited(requested: number, available: number): boolean {
+  return available > 0 && available < requested;
+}
+
+/** Two-tap confirmation state transition for the GM Accept Anyway override. */
+export function resolveOverrideConfirmTap(
+  armedAttemptId: string | null,
+  attemptId: string,
+): { armedAttemptId: string | null; confirmed: boolean } {
+  if (armedAttemptId === attemptId) {
+    return { armedAttemptId: null, confirmed: true };
+  }
+  return { armedAttemptId: attemptId, confirmed: false };
 }
 
 /* -------------------------------------------------------------------------- */

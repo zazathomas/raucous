@@ -2284,3 +2284,195 @@ describe("tabooServerModule", () => {
     expect(changed.state.roster.find((p) => p.id === "ada")?.nickname).toBe("Ada Prime");
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* 13. Regression fixes: handoff dead-ends, offline clue-givers, card races   */
+/* -------------------------------------------------------------------------- */
+
+describe("Regression fixes", () => {
+  it("finishes the game instead of dead-ending handoff when the last scheduled clue-giver is removed", () => {
+    // `left` on the only competing player during handoff.
+    const leftScene = startGame([ADA, MOD_GM], { roundsPerTeam: 2 });
+    const afterLeft = handleParticipantChange(leftScene.handoff, {
+      type: "left",
+      participantId: "ada",
+    });
+    expect(afterLeft.state.phase).toBe("final_podium");
+    expect(afterLeft.state.currentTeamId).toBeNull();
+    expect(afterLeft.state.currentClueGiverId).toBeNull();
+    expect(afterLeft.state.podium).not.toBeNull();
+    expect(afterLeft.effects).toContainEqual(
+      expect.objectContaining({ type: "commit_result" }),
+    );
+    const leftView = viewOf(afterLeft.state, STAGE_VIEWER);
+    expect(leftView.phase).toBe("final_podium");
+    expect(leftView.currentTeamId).toBeNull();
+    expect(leftView.activeClueGiver).toBeNull();
+    expect(leftView.podium).not.toBeNull();
+
+    // `gm_changed` (playing -> moderating) on the only competing player during handoff.
+    const gmScene = startGame([ADA, MOD_GM], { roundsPerTeam: 2 });
+    const afterGm = handleParticipantChange(gmScene.handoff, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(afterGm.state.phase).toBe("final_podium");
+    expect(afterGm.state.currentTeamId).toBeNull();
+    expect(afterGm.state.currentClueGiverId).toBeNull();
+    expect(afterGm.state.podium).not.toBeNull();
+    expect(afterGm.effects).toContainEqual(
+      expect.objectContaining({ type: "commit_result" }),
+    );
+  });
+
+  it("blocks start_turn for a disconnected solo clue-giver but lets a GM skip to the next team", () => {
+    const { ctx, handoff } = startGame(
+      [ADA, BEN, CY, DEE, MOD_GM],
+      {
+        teamAssignments: {
+          ada: TEAM_PRESETS[0].id,
+          ben: TEAM_PRESETS[1].id,
+          cy: TEAM_PRESETS[1].id,
+          dee: TEAM_PRESETS[1].id,
+        },
+      },
+    );
+    expect(handoff.currentTeamId).toBe(TEAM_PRESETS[0].id);
+    expect(handoff.currentClueGiverId).toBe("ada");
+
+    const offline = handleParticipantChange(handoff, {
+      type: "disconnected",
+      participantId: "ada",
+    });
+    expect(offline.state.phase).toBe("handoff");
+    expect(offline.state.currentClueGiverId).toBe("ada");
+    expect(offline.state.roster.find((p) => p.id === "ada")?.connected).toBe(false);
+    const gmView = viewOf(offline.state, viewerOf(MOD_GM));
+    expect(gmView.activeClueGiver?.id).toBe("ada");
+    expect(gmView.players.find((p) => p.id === "ada")?.connected).toBe(false);
+    expect(gmView.canStartTurn).toBe(false);
+
+    const blocked = act(ctx, offline.state, actorOf(MOD_GM), { type: "start_turn" });
+    expect(blocked.error).toBe(
+      "Wait for the clue-giver to reconnect, swap clue-giver, or skip to the next team.",
+    );
+    const blockedBySelf = act(ctx, offline.state, actorOf(ADA), { type: "start_turn" });
+    expect(blockedBySelf.error).toBe(
+      "Wait for the clue-giver to reconnect, swap clue-giver, or skip to the next team.",
+    );
+
+    // GM skips past the offline team's handoff to the next playable team.
+    const skipped = act(ctx, offline.state, actorOf(MOD_GM), { type: "next_turn" });
+    expect(skipped.error).toBeUndefined();
+    expect(skipped.state.phase).toBe("handoff");
+    expect(skipped.state.currentTeamId).toBe(TEAM_PRESETS[1].id);
+    expect(skipped.state.currentClueGiverId).toBe("ben");
+    const started = act(ctx, skipped.state, actorOf(BEN), { type: "start_turn" });
+    expect(started.error).toBeUndefined();
+    expect(started.state.phase).toBe("turn");
+  });
+
+  it("rejects stale cross-card got_it, buzz_taboo and pass actions via cardSequence", () => {
+    const { ctx, handoff } = startGame(
+      [ADA, BEN, CY, DEE, MOD_GM],
+      { packIds: ["synth"] },
+      { packs: [SYNTH_PACK] },
+    );
+    const { state: turn } = beginTurn(ctx, handoff);
+    const before = viewOf(turn, viewerOf(ADA));
+    expect(before.cardSequence).toBeGreaterThan(0);
+    const firstSequence = before.cardSequence;
+    const firstCardId = before.currentCard?.id;
+    expect(firstCardId).toBeTruthy();
+
+    const scored = act(ctx, turn, actorOf(ADA), {
+      type: "got_it",
+      expectedCardSequence: firstSequence,
+    });
+    expect(scored.error).toBeUndefined();
+    const afterScore = scored.state;
+    expect(afterScore.cardSequence).toBe(firstSequence + 1);
+    const nextCardId = viewOf(afterScore, viewerOf(ADA)).currentCard?.id;
+    expect(nextCardId).toBeTruthy();
+    expect(nextCardId).not.toBe(firstCardId);
+
+    // An in-flight buzz racing the got_it must not penalize or discard the new card.
+    const staleBuzz = act(ctx, afterScore, actorOf(BEN), {
+      type: "buzz_taboo",
+      expectedCardSequence: firstSequence,
+    });
+    expect(staleBuzz.error).toBeTruthy();
+    expect(staleBuzz.state).toBe(afterScore);
+
+    const staleBuzzId = act(ctx, afterScore, actorOf(BEN), {
+      type: "buzz_taboo",
+      expectedCardId: firstCardId,
+    });
+    expect(staleBuzzId.error).toBeTruthy();
+    expect(staleBuzzId.state).toBe(afterScore);
+
+    const stalePass = act(ctx, afterScore, actorOf(ADA), {
+      type: "pass",
+      expectedCardSequence: firstSequence,
+    });
+    expect(stalePass.error).toBeTruthy();
+    expect(stalePass.state).toBe(afterScore);
+
+    expect(afterScore.turnHistory).toHaveLength(1);
+    expect(afterScore.teams[0]?.score).toBe(1);
+    expect(afterScore.teams[1]?.score).toBe(0);
+
+    // Fresh actions carrying the current sequence succeed and bump the sequence again.
+    const freshBuzz = act(ctx, afterScore, actorOf(BEN), {
+      type: "buzz_taboo",
+      expectedCardSequence: afterScore.cardSequence,
+      expectedCardId: nextCardId,
+    });
+    expect(freshBuzz.error).toBeUndefined();
+    expect(freshBuzz.state.cardSequence).toBe(afterScore.cardSequence + 1);
+    expect(freshBuzz.state.teams[0]?.score).toBe(0);
+  });
+
+  it("recomputes playable totals and the final-podium CTA after a team is eliminated", () => {
+    const { ctx, handoff } = startGame(
+      [ADA, BEN, CY, DEE, MOD_GM],
+      { roundsPerTeam: 1 },
+    );
+    // Turn 1: team 0 (Ada clue-giver, Cy teammate).
+    const { state: turn } = beginTurn(ctx, handoff);
+    const scored = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+
+    // Both members of team 0 leave mid-turn; the turn ends and the team is gone.
+    const afterAda = handleParticipantChange(scored, { type: "left", participantId: "ada" });
+    const afterCy = handleParticipantChange(afterAda.state, {
+      type: "left",
+      participantId: "cy",
+    });
+    expect(afterCy.state.phase).toBe("turn_summary");
+    expect(afterCy.state.teams).toHaveLength(1);
+
+    const recapView = viewOf(afterCy.state, viewerOf(MOD_GM));
+    expect(recapView.hasNextPlayableTurn).toBe(true);
+    expect(recapView.totalTurns).toBe(2);
+    expect(recapView.turnNumber).toBe(1);
+
+    // Advance to team 1's turn and finish it.
+    const nextHandoff = act(ctx, afterCy.state, actorOf(MOD_GM), { type: "next_turn" });
+    expect(nextHandoff.error).toBeUndefined();
+    expect(nextHandoff.state.currentTeamId).toBe(TEAM_PRESETS[1].id);
+    const { state: team1Turn } = beginTurn(ctx, nextHandoff.state);
+    const ended = handleTimer(team1Turn, TABOO_TURN_TIMER_ID);
+    expect(ended.state.phase).toBe("turn_summary");
+
+    const finalRecapView = viewOf(ended.state, viewerOf(MOD_GM));
+    expect(finalRecapView.hasNextPlayableTurn).toBe(false);
+    expect(finalRecapView.totalTurns).toBe(2);
+    expect(finalRecapView.turnNumber).toBe(2);
+
+    const finished = act(ctx, ended.state, actorOf(MOD_GM), { type: "next_turn" });
+    expect(finished.error).toBeUndefined();
+    expect(finished.state.phase).toBe("final_podium");
+  });
+});

@@ -473,7 +473,7 @@ function ModeratorWritingOverview({ view }: { view: BanterView }) {
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <span style={{ fontSize: 12, fontWeight: 800, color: PALETTE.plum }}>
-                Clash {matchup.matchupIndex + 1} · {banterMatchupKindLabel(matchup.kind)}
+                Clash {matchup.matchupIndex + 1} · {banterMatchupKindLabel(matchup.kind, matchup.authors.length)}
               </span>
               <span style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted }}>
                 {matchup.prompt.category}
@@ -947,7 +947,7 @@ function VotingPhase({
                 border: `1px solid ${PALETTE.border}`,
               }}
             >
-              {banterMatchupKindLabel(voting.kind)}
+              {banterMatchupKindLabel(voting.kind, voting.captions.length)}
             </span>
           </div>
           {voting.multiplier > 1 ? (
@@ -1249,7 +1249,7 @@ function RoundScoresPhase({
           </div>
         ) : (
           <NoteBox tone="neutral" icon={<Sparkles size={15} />}>
-            No points were scored this round — everybody's saving their best banter for next time.
+            No points scored this round — everybody's saving their best banter for next time.
           </NoteBox>
         )}
 
@@ -1264,7 +1264,7 @@ function RoundScoresPhase({
         <SectionTitle hint="Points earned this round, plus total Banter Battle score.">
           Round {summary.roundNumber} Standings
         </SectionTitle>
-        <ScoreTable rows={summary.standings} />
+        <ScoreTable rows={summary.standings} roundTopPoints={summary.roundTopPoints} />
       </PlayerCard>
 
       {summary.matchups.length > 0 ? (

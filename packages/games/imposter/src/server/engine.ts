@@ -4,7 +4,6 @@ import type {
   ContentPackFull,
   Difficulty,
   GmMode,
-  ImposterWord,
   LeaderboardEntry,
   LeaderboardSnapshot,
 } from "@raucous/shared";
@@ -87,7 +86,13 @@ export interface ImposterRoundOutcome {
   outcome: ImposterRoundOutcomeKind;
   isTie: boolean;
   accusedParticipantId: string | null;
+  /** Snapshot so the reveal still shows the accused after they leave the roster. */
+  accusedNickname: string | null;
   imposterIds: string[];
+  /** Snapshot of imposter nicknames at reveal time (survives late leaves). */
+  imposterNicknames: Record<string, string>;
+  /** Full public snapshots of the imposters so reveal cards keep avatars + names. */
+  imposterSnapshots: ImposterActorPublic[];
   voteTallies: ImposterVoteTally[];
   voterBreakdown: ImposterVoterBreakdown[];
   roundPoints: Record<string, number>;
@@ -107,6 +112,8 @@ export interface ImposterState {
   /** Increments every time dealRound runs, including Re-deal Word. */
   dealVersion: number;
   imposterIds: string[];
+  /** Imposters removed mid-vote: keeps votes on them + reveal identity intact. */
+  departedImposters: ImposterActorPublic[];
   previousImposterIds: string[];
   speakerOrder: string[];
   currentSpeakerIndex: number;
@@ -170,6 +177,7 @@ function cloneState(state: ImposterState): ImposterState {
     discard: [...state.discard],
     currentWord: state.currentWord ? { ...state.currentWord } : null,
     imposterIds: [...state.imposterIds],
+    departedImposters: state.departedImposters.map((p) => ({ ...p })),
     previousImposterIds: [...state.previousImposterIds],
     speakerOrder: [...state.speakerOrder],
     readyParticipantIds: [...state.readyParticipantIds],
@@ -177,6 +185,8 @@ function cloneState(state: ImposterState): ImposterState {
     roundOutcome: state.roundOutcome
       ? {
           ...state.roundOutcome,
+          imposterNicknames: { ...state.roundOutcome.imposterNicknames },
+          imposterSnapshots: state.roundOutcome.imposterSnapshots.map((p) => ({ ...p })),
           imposterIds: [...state.roundOutcome.imposterIds],
           voteTallies: state.roundOutcome.voteTallies.map((tally) => ({
             ...tally,
@@ -245,20 +255,6 @@ function allConnectedInRoundVoted(state: ImposterState): boolean {
   const connected = connectedInRoundIds(state);
   if (connected.length === 0) return false;
   return connected.every((id) => state.votes[id] !== undefined);
-}
-
-function builtinFallbackWords(packId?: string): ImposterDeckWord[] {
-  const pack: ContentPackFull<ImposterWord> | undefined =
-    (packId ? IMPOSTER_BUILTIN_PACKS.find((p) => p.id === packId) : undefined) ??
-    IMPOSTER_BUILTIN_PACKS[0];
-  if (!pack) return [];
-  return pack.items.map((item) => ({
-    id: item.id,
-    word: item.word,
-    category: item.category,
-    difficulty: item.difficulty,
-    ...(item.hint ? { hint: item.hint } : {}),
-  }));
 }
 
 function loadDeckWords(
@@ -349,13 +345,18 @@ function drawWordFrom(
 ): { word: ImposterDeckWord; deck: ImposterDeckWord[]; discard: ImposterDeckWord[] } | null {
   let deck = [...state.deck];
   let discard = [...state.discard];
+  let recycledCurrent = false;
 
   if (deck.length === 0) {
+    // A tiny pack (e.g. 1-word custom deck) has no discard yet on round 2:
+    // recycle its own current word instead of leaking built-in words.
+    if (discard.length === 0 && state.currentWord) {
+      discard = [state.currentWord];
+      recycledCurrent = true;
+    }
     if (discard.length > 0) {
       deck = shuffleArray(discard, ctx.random);
       discard = [];
-    } else {
-      deck = shuffleArray(builtinFallbackWords(state.config.packIds[0]), ctx.random);
     }
   }
 
@@ -363,7 +364,7 @@ function drawWordFrom(
   if (!word) return null;
 
   deck = deck.slice(1);
-  if (state.currentWord) {
+  if (state.currentWord && !recycledCurrent) {
     discard = [...discard, state.currentWord];
   }
   return { word, deck, discard };
@@ -402,6 +403,7 @@ function dealRound(next: ImposterState, ctx: GameContext, advanceRound: boolean)
   next.currentSpeakerIndex = 0;
   next.readyParticipantIds = [];
   next.votes = {};
+  next.departedImposters = [];
   next.roundOutcome = null;
   next.paused = false;
   next.lastDeltas = {};
@@ -440,9 +442,14 @@ function enterClueCircle(next: ImposterState, effects: GameEffect[]): void {
   effects.push({ type: "cue_sound", cue: "turn_start" });
 }
 
-function enterVoting(next: ImposterState, effects: GameEffect[]): void {
+function enterVoting(
+  next: ImposterState,
+  effects: GameEffect[],
+  options: { keepPaused?: boolean } = {},
+): void {
+  const keepPaused = options.keepPaused === true;
   next.phase = "voting";
-  next.paused = false;
+  next.paused = keepPaused;
   effects.push({ type: "clear_timer", timerId: IMPOSTER_DISCUSSION_TIMER_ID });
   effects.push({
     type: "schedule_timer",
@@ -450,28 +457,45 @@ function enterVoting(next: ImposterState, effects: GameEffect[]): void {
     durationMs: next.config.voteDurationSec * 1000,
     label: "Voting timer",
   });
+  if (keepPaused) {
+    effects.push({ type: "pause_timer", timerId: IMPOSTER_VOTING_TIMER_ID });
+  }
   effects.push({ type: "cue_sound", cue: "buzz" });
+}
+
+function actorSnapshotFor(
+  state: ImposterState,
+  participantId: string,
+): ImposterActorPublic | undefined {
+  const entry = findRosterEntry(state, participantId);
+  if (entry) return actorPublicFromEntry(entry);
+  return state.departedImposters.find((p) => p.id === participantId);
 }
 
 function buildVoterBreakdown(state: ImposterState): ImposterVoterBreakdown[] {
   const entries = inRoundEntries(state);
   const suspectIds = new Set(entries.map((entry) => entry.id));
-  const imposterSet = new Set(state.imposterIds);
+  const departedIds = new Set(state.departedImposters.map((entry) => entry.id));
+  const imposterSet = new Set([
+    ...state.imposterIds,
+    ...state.departedImposters.map((entry) => entry.id),
+  ]);
 
   return entries.map((voter) => {
     const rawTargetId = state.votes[voter.id];
-    const targetEntry =
-      rawTargetId !== undefined && suspectIds.has(rawTargetId) && rawTargetId !== voter.id
-        ? findRosterEntry(state, rawTargetId)
-        : undefined;
+    const targetValid =
+      rawTargetId !== undefined &&
+      rawTargetId !== voter.id &&
+      (suspectIds.has(rawTargetId) || departedIds.has(rawTargetId));
+    const targetActor = targetValid ? actorSnapshotFor(state, rawTargetId) : undefined;
     return {
       voterId: voter.id,
       voterNickname: voter.nickname,
       voterAvatarColor: voter.avatarColor,
       voterAvatarIcon: voter.avatarIcon,
-      targetId: targetEntry ? targetEntry.id : null,
-      targetNickname: targetEntry ? targetEntry.nickname : null,
-      targetWasImposter: targetEntry ? imposterSet.has(targetEntry.id) : false,
+      targetId: targetActor ? targetActor.id : null,
+      targetNickname: targetActor ? targetActor.nickname : null,
+      targetWasImposter: targetActor ? imposterSet.has(targetActor.id) : false,
     };
   });
 }
@@ -480,16 +504,20 @@ function computeRoundOutcome(state: ImposterState): ImposterRoundOutcome {
   const entries = inRoundEntries(state);
   const suspectIds = entries.map((entry) => entry.id);
   const suspectSet = new Set(suspectIds);
-  const imposterSet = new Set(state.imposterIds);
+  const departed = state.departedImposters;
+  const departedIds = departed.map((entry) => entry.id);
+  const departedSet = new Set(departedIds);
+  const imposterSet = new Set([...state.imposterIds, ...departedIds]);
+  const validTargets = new Set([...suspectIds, ...departedIds]);
 
   const votersByTarget = new Map<string, ImposterRosterEntry[]>();
-  for (const id of suspectIds) {
+  for (const id of validTargets) {
     votersByTarget.set(id, []);
   }
 
   for (const [voterId, targetId] of Object.entries(state.votes)) {
     if (!suspectSet.has(voterId)) continue;
-    if (!suspectSet.has(targetId)) continue;
+    if (!validTargets.has(targetId)) continue;
     if (voterId === targetId) continue;
     const voterEntry = findRosterEntry(state, voterId);
     if (!voterEntry) continue;
@@ -503,15 +531,41 @@ function computeRoundOutcome(state: ImposterState): ImposterRoundOutcome {
     }
   }
 
+  const candidateIds = [...suspectIds, ...departedIds];
   const topIds =
     maxVotes > 0
-      ? suspectIds.filter((id) => (votersByTarget.get(id)?.length ?? 0) === maxVotes)
+      ? candidateIds.filter((id) => (votersByTarget.get(id)?.length ?? 0) === maxVotes)
       : [];
-  const isTie = maxVotes === 0 || topIds.length !== 1;
-  const accusedParticipantId = isTie ? null : (topIds[0] ?? null);
-  const caughtImposter =
-    accusedParticipantId !== null && imposterSet.has(accusedParticipantId);
-  const outcome: ImposterRoundOutcomeKind = caughtImposter ? "crew_wins" : "imposter_wins";
+  let isTie = maxVotes === 0 || topIds.length !== 1;
+  let accusedParticipantId: string | null = isTie ? null : (topIds[0] ?? null);
+  let outcome: ImposterRoundOutcomeKind =
+    accusedParticipantId !== null && imposterSet.has(accusedParticipantId)
+      ? "crew_wins"
+      : "imposter_wins";
+
+  if (state.imposterIds.length === 0 && departedIds.length > 0) {
+    // The imposter left mid-vote: close cleanly as a crew win and treat the
+    // departing imposter as accused, honoring any votes cast on them.
+    const topDeparted = topIds.find((id) => departedSet.has(id));
+    accusedParticipantId = topDeparted ?? departedIds[0] ?? null;
+    isTie = false;
+    outcome = "crew_wins";
+  } else if (
+    isTie &&
+    entries.length === 2 &&
+    state.imposterIds.length === 1 &&
+    departedIds.length === 0
+  ) {
+    // Final two (1 crewmate + 1 imposter) with a 1-1 split: the crewmate
+    // spotted the imposter, so the crew wins instead of an automatic getaway.
+    const imposterEntry = entries.find((entry) => imposterSet.has(entry.id));
+    const crewEntry = entries.find((entry) => !imposterSet.has(entry.id));
+    if (imposterEntry && crewEntry && state.votes[crewEntry.id] === imposterEntry.id) {
+      accusedParticipantId = imposterEntry.id;
+      isTie = false;
+      outcome = "crew_wins";
+    }
+  }
 
   const roundPoints: Record<string, number> = {};
   for (const entry of entries) {
@@ -543,25 +597,45 @@ function computeRoundOutcome(state: ImposterState): ImposterRoundOutcome {
 
   const voterBreakdown = buildVoterBreakdown(state);
 
-  const voteTallies: ImposterVoteTally[] = entries
-    .map((entry, index) => {
-      const voters = votersByTarget.get(entry.id) ?? [];
+  const tallyActors: ImposterActorPublic[] = [
+    ...entries.map(actorPublicFromEntry),
+    ...departed,
+  ];
+  const voteTallies: ImposterVoteTally[] = tallyActors
+    .map((actor, index) => {
+      const voters = votersByTarget.get(actor.id) ?? [];
       return {
         index,
         tally: {
-          participantId: entry.id,
-          nickname: entry.nickname,
-          avatarColor: entry.avatarColor,
-          avatarIcon: entry.avatarIcon,
+          participantId: actor.id,
+          nickname: actor.nickname,
+          avatarColor: actor.avatarColor,
+          avatarIcon: actor.avatarIcon,
           votes: voters.length,
           voters: voters.map(actorPublicFromEntry),
-          isImposter: imposterSet.has(entry.id),
-          isAccused: entry.id === accusedParticipantId,
+          isImposter: imposterSet.has(actor.id),
+          isAccused: actor.id === accusedParticipantId,
         },
       };
     })
     .sort((a, b) => b.tally.votes - a.tally.votes || a.index - b.index)
     .map((row) => row.tally);
+
+  const imposterIds = [...state.imposterIds];
+  for (const id of departedIds) {
+    if (!imposterIds.includes(id)) imposterIds.push(id);
+  }
+  const imposterSnapshots: ImposterActorPublic[] = [];
+  const imposterNicknames: Record<string, string> = {};
+  for (const id of imposterIds) {
+    const actor = actorSnapshotFor(state, id);
+    if (!actor) continue;
+    imposterSnapshots.push(actor);
+    imposterNicknames[id] = actor.nickname;
+  }
+
+  const accusedActor =
+    accusedParticipantId !== null ? actorSnapshotFor(state, accusedParticipantId) : undefined;
 
   return {
     secretWord: state.currentWord?.word ?? "",
@@ -570,7 +644,10 @@ function computeRoundOutcome(state: ImposterState): ImposterRoundOutcome {
     outcome,
     isTie,
     accusedParticipantId,
-    imposterIds: [...state.imposterIds],
+    accusedNickname: accusedActor ? accusedActor.nickname : null,
+    imposterIds,
+    imposterNicknames,
+    imposterSnapshots,
     voteTallies,
     voterBreakdown,
     roundPoints,
@@ -610,6 +687,7 @@ function resolveRound(state: ImposterState, effects: GameEffect[]): void {
   }
 
   state.roundOutcome = outcome;
+  state.departedImposters = [];
   state.phase = "reveal";
   state.paused = false;
 
@@ -768,6 +846,7 @@ export function createInitialState(
     effectiveImposterCount: 1,
     dealVersion: 0,
     imposterIds: [],
+    departedImposters: [],
     previousImposterIds: [],
     speakerOrder: [],
     currentSpeakerIndex: 0,
@@ -1139,6 +1218,19 @@ function reconcileRoundImposters(state: ImposterState): void {
   const entries = inRoundEntries(state);
   const validIds = new Set(entries.map((entry) => entry.id));
   const before = [...state.imposterIds];
+  if (state.phase === "voting") {
+    // NEVER promote a crewmate into an Imposter mid-vote; only prune ids that
+    // are no longer part of the round.
+    const pruned = before.filter((id) => validIds.has(id));
+    state.effectiveImposterCount = pruned.length;
+    const changedDuringVoting =
+      before.length !== pruned.length || before.some((id, index) => pruned[index] !== id);
+    if (changedDuringVoting) {
+      state.imposterIds = pruned;
+      state.dealVersion += 1;
+    }
+    return;
+  }
   let nextImposters = state.imposterIds.filter((id) => validIds.has(id));
   const desired = clampImposterCount(state.config.imposterCount, entries.length);
   state.effectiveImposterCount = desired;
@@ -1174,9 +1266,48 @@ function removeParticipantFromRound(
   effects?: GameEffect[],
 ): void {
   const removedIndex = state.speakerOrder.indexOf(participantId);
+  const removedEntry = findRosterEntry(state, participantId);
+  const wasActiveImposter = state.imposterIds.includes(participantId);
+  const removedDuringVoting = state.phase === "voting";
+
   state.speakerOrder = state.speakerOrder.filter((id) => id !== participantId);
   state.readyParticipantIds = state.readyParticipantIds.filter((id) => id !== participantId);
   delete state.votes[participantId];
+
+  if (removedDuringVoting) {
+    if (wasActiveImposter) {
+      state.imposterIds = state.imposterIds.filter((id) => id !== participantId);
+      if (removedEntry) {
+        state.departedImposters = [
+          ...state.departedImposters,
+          actorPublicFromEntry(removedEntry),
+        ];
+      }
+      state.dealVersion += 1;
+    }
+    // Never promote mid-vote: prune only ids that remain in the round.
+    const validIds = new Set(state.speakerOrder);
+    state.imposterIds = state.imposterIds.filter((id) => validIds.has(id));
+    state.effectiveImposterCount = state.imposterIds.length;
+
+    if (state.imposterIds.length === 0 && state.departedImposters.length > 0) {
+      // No imposter remains: close cleanly, keeping votes cast on the departing
+      // imposter intact and crediting the crew.
+      clampSpeakerIndex(state);
+      resolveRound(state, effects ?? []);
+      return;
+    }
+
+    // Another imposter remains: clear ONLY the votes that targeted the removed
+    // player so those voters can cast a fresh vote instead of staying locked out.
+    for (const [voterId, targetId] of Object.entries(state.votes)) {
+      if (targetId === participantId) {
+        delete state.votes[voterId];
+      }
+    }
+    clampSpeakerIndex(state);
+    return;
+  }
 
   if (removedIndex >= 0) {
     if (removedIndex < state.currentSpeakerIndex) {
@@ -1186,13 +1317,15 @@ function removeParticipantFromRound(
       (state.speakerOrder.length === 0 || state.currentSpeakerIndex >= state.speakerOrder.length) &&
       state.phase === "clue_circle"
     ) {
-      // The final speaker left: move straight to voting instead of putting a previous speaker back up.
+      // The final speaker left: move straight to voting instead of putting a previous speaker back up,
+      // while preserving an explicit GM pause so the vote clock never starts silently.
       reconcileRoundImposters(state);
+      const keepPaused = state.paused;
       if (effects) {
-        enterVoting(state, effects);
+        enterVoting(state, effects, { keepPaused });
       } else {
         state.phase = "voting";
-        state.paused = false;
+        state.paused = keepPaused;
         state.currentSpeakerIndex = 0;
       }
       return;
@@ -1288,9 +1421,11 @@ export function handleParticipantChange(
         return { state };
       }
       const next = cloneState(state);
-      next.roster = next.roster.filter((p) => p.id !== event.participantId);
       const effects: GameEffect[] = [];
+      // Remove from the round while the roster entry still exists so snapshots
+      // (nickname/avatar) survive a mid-vote imposter departure.
       removeParticipantFromRound(next, event.participantId, effects);
+      next.roster = next.roster.filter((p) => p.id !== event.participantId);
 
       maybeAutoAdvanceRoles(next, effects);
       maybeAutoResolveVoting(next, effects);
@@ -1316,9 +1451,11 @@ function buildRevealPublic(state: ImposterState): ImposterReveal | null {
 
   const imposters: ImposterActorPublic[] = [];
   for (const id of outcome.imposterIds) {
+    const snapshot = outcome.imposterSnapshots.find((actor) => actor.id === id);
     const entry = findRosterEntry(state, id);
-    if (entry) {
-      imposters.push(actorPublicFromEntry(entry));
+    const actor = snapshot ?? (entry ? actorPublicFromEntry(entry) : undefined);
+    if (actor) {
+      imposters.push({ ...actor });
     }
   }
 
@@ -1329,7 +1466,7 @@ function buildRevealPublic(state: ImposterState): ImposterReveal | null {
     outcome: outcome.outcome,
     isTie: outcome.isTie,
     accusedParticipantId: outcome.accusedParticipantId,
-    accusedNickname: accused ? accused.nickname : null,
+    accusedNickname: outcome.accusedNickname ?? (accused ? accused.nickname : null),
     imposterIds: [...outcome.imposterIds],
     imposters,
     voteTallies: outcome.voteTallies.map((tally) => ({

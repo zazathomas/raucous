@@ -137,6 +137,8 @@ export interface WavelengthState {
   guesses: Record<string, WavelengthGuessState>;
   /** Teams shared needle draft (0-100). */
   teamDraftPos: number;
+  /** True once an active-team guesser has actually moved the shared needle. */
+  teamDraftTouched: boolean;
   /** Teams locked final needle (0-100). */
   teamGuessPos: number | null;
   /** Steal bets keyed by opposing team id. */
@@ -609,6 +611,7 @@ function startRound(
   state.clue = null;
   state.guesses = {};
   state.teamDraftPos = 50;
+  state.teamDraftTouched = false;
   state.teamGuessPos = null;
   state.bets = {};
   state.roundResult = null;
@@ -982,6 +985,16 @@ interface PodiumOutcome {
   result: GameFinalResult;
 }
 
+/** Teams that still have at least one competing player in the room roster. */
+function teamsWithCompetingMembers(state: WavelengthState): WavelengthTeamState[] {
+  return state.teams.filter((team) =>
+    team.memberIds.some((id) => {
+      const entry = findRosterEntry(state, id);
+      return entry !== undefined && entry.competing;
+    }),
+  );
+}
+
 function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
   const highlights: Array<{ label: string; value: string }> = [];
   const standings: GameStandingResult[] = [];
@@ -990,8 +1003,9 @@ function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
   let summary: string;
 
   if (state.config.mode === "teams") {
+    const eligibleTeams = teamsWithCompetingMembers(state);
     const rankedTeams = rankScoreEntries(
-      state.teams.map((team) => ({ id: team.id, score: team.score, team })),
+      eligibleTeams.map((team) => ({ id: team.id, score: team.score, team })),
     );
     for (const row of rankedTeams) {
       const team = row.team;
@@ -1013,6 +1027,9 @@ function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
     if (winnerNames.length === 0) {
       winnerLabel = "No winner";
       summary = "No squads were on the dial — rematch time!";
+    } else if (topScore <= 0) {
+      winnerLabel = "No winner";
+      summary = "Nobody scored a point this game.";
     } else if (winnerNames.length === 1) {
       winnerLabel = winnerNames[0] ?? "No winner";
       summary = `${winnerNames[0] ?? "Nobody"} tuned in with ${topScore} ${
@@ -1024,7 +1041,7 @@ function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
     }
     highlights.push({
       label: "Squads",
-      value: `${rankedTeams.filter((row) => row.team.memberIds.length > 0).length}`,
+      value: `${rankedTeams.length}`,
     });
   } else {
     const competing = state.roster.filter((p) => p.competing);
@@ -1048,6 +1065,9 @@ function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
     if (winnerNames.length === 0) {
       winnerLabel = "No winner";
       summary = "Nobody stepped up to the dial — rematch time!";
+    } else if (topScore <= 0) {
+      winnerLabel = "No winner";
+      summary = "Nobody scored a point this game.";
     } else if (winnerNames.length === 1) {
       winnerLabel = winnerNames[0] ?? "No winner";
       summary = `${winnerNames[0] ?? "Nobody"} read the room with ${topScore} ${
@@ -1124,6 +1144,7 @@ function resetRoundForNewPsychic(
   state.clue = null;
   state.guesses = {};
   state.teamDraftPos = 50;
+  state.teamDraftTouched = false;
   state.teamGuessPos = null;
   state.bets = {};
   state.roundResult = null;
@@ -1205,6 +1226,7 @@ export function createInitialState(
     clue: null,
     guesses: {},
     teamDraftPos: 50,
+    teamDraftTouched: false,
     teamGuessPos: null,
     bets: {},
     fallbackGuess: false,
@@ -1249,6 +1271,7 @@ function handleSubmitClue(
   next.phase = "guess";
   next.guesses = {};
   next.teamDraftPos = 50;
+  next.teamDraftTouched = false;
   next.teamGuessPos = null;
   next.bets = {};
   next.fallbackGuess = shouldUseFallback(next);
@@ -1344,6 +1367,7 @@ function handleSetGuess(
 
   const next = cloneState(state);
   next.teamDraftPos = position;
+  next.teamDraftTouched = true;
   if (locked) {
     next.teamGuessPos = position;
     next.guesses = {
@@ -1558,16 +1582,66 @@ export function handleTimer(
   return { state };
 }
 
+function structuralFallbackGuessers(state: WavelengthState): WavelengthRosterEntry[] {
+  const active = getActiveTeam(state);
+  return state.roster.filter(
+    (p) =>
+      p.competing &&
+      p.id !== state.currentPsychicId &&
+      !(active ? active.memberIds.includes(p.id) : false),
+  );
+}
+
+function handleUntouchedTeamGuesserLoss(
+  state: WavelengthState,
+  effects: GameEffect[],
+): void {
+  state.teamGuessPos = null;
+  state.teamDraftPos = 50;
+  state.teamDraftTouched = false;
+  state.guesses = {};
+  state.bets = {};
+  const candidates = structuralFallbackGuessers(state);
+  if (candidates.length > 0) {
+    state.fallbackGuess = true;
+    effects.push({
+      type: "toast",
+      message: "Active squad has no guesser left — the room guesses for the Psychic.",
+      level: "info",
+      audience: "all",
+    });
+    return;
+  }
+  state.skippedRound = true;
+  state.clue = null;
+  enterRevealPhase(state, effects);
+  effects.push({
+    type: "toast",
+    message: "Active squad has no guesser left — round skipped.",
+    level: "warning",
+    audience: "all",
+  });
+}
+
 function maybeAdvanceGuessAfterRosterChange(
   state: WavelengthState,
   effects: GameEffect[],
+  options: { permanent?: boolean } = {},
 ): void {
   if (state.phase !== "guess") return;
   if (state.config.mode === "teams" && !state.fallbackGuess) {
     const connected = connectedActiveTeamTeammates(state);
     if (connected.length === 0) {
-      state.teamGuessPos = clampPos(state.teamDraftPos);
-      advanceFromGuessPhase(state, effects);
+      if (state.teamDraftTouched) {
+        state.teamGuessPos = clampPos(state.teamDraftPos);
+        advanceFromGuessPhase(state, effects);
+        return;
+      }
+      if (options.permanent) {
+        handleUntouchedTeamGuesserLoss(state, effects);
+      }
+      // Transient disconnect on an untouched needle: let the timer run and
+      // give the player a chance to reconnect instead of locking a phantom 50.
     }
     return;
   }
@@ -1621,7 +1695,7 @@ export function handleParticipantChange(
         if (next.phase === "clue" && next.currentPsychicId === entry.id) {
           replaceOrSkipPsychic(ctx, next, effects, "Psychic stepped away.");
         } else {
-          maybeAdvanceGuessAfterRosterChange(next, effects);
+          maybeAdvanceGuessAfterRosterChange(next, effects, { permanent: true });
           maybeAdvanceBetAfterRosterChange(next, effects);
         }
         return { state: next, effects: effects.length > 0 ? effects : undefined };
@@ -1654,7 +1728,7 @@ export function handleParticipantChange(
         replaceOrSkipPsychic(ctx, next, effects, "Psychic disconnected.");
         return { state: next, effects };
       }
-      maybeAdvanceGuessAfterRosterChange(next, effects);
+      maybeAdvanceGuessAfterRosterChange(next, effects, { permanent: false });
       maybeAdvanceBetAfterRosterChange(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
@@ -1679,7 +1753,7 @@ export function handleParticipantChange(
         if (next.phase === "clue" && next.currentPsychicId === nextEntry.id) {
           replaceOrSkipPsychic(ctx, next, effects, "Psychic stepped away.");
         } else {
-          maybeAdvanceGuessAfterRosterChange(next, effects);
+          maybeAdvanceGuessAfterRosterChange(next, effects, { permanent: true });
           maybeAdvanceBetAfterRosterChange(next, effects);
         }
         return { state: next, effects: effects.length > 0 ? effects : undefined };
@@ -1703,7 +1777,7 @@ export function handleParticipantChange(
         replaceOrSkipPsychic(ctx, next, effects, "Psychic left the room.");
         return { state: next, effects };
       }
-      maybeAdvanceGuessAfterRosterChange(next, effects);
+      maybeAdvanceGuessAfterRosterChange(next, effects, { permanent: true });
       maybeAdvanceBetAfterRosterChange(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
@@ -1800,6 +1874,9 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
   else if (isCompeting) {
     if (state.config.mode === "solo") {
       viewerRole = "guesser";
+    } else if (state.fallbackGuess) {
+      viewerRole =
+        myTeamId !== null && myTeamId === state.activeTeamId ? "spectator" : "guesser";
     } else if (myTeamId !== null && myTeamId === state.activeTeamId) {
       viewerRole = "guesser";
     } else if (myTeamId !== null && state.activeTeamId !== null) {
@@ -2040,8 +2117,9 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
 
 export function getLeaderboard(state: WavelengthState): LeaderboardSnapshot | null {
   if (state.config.mode === "teams") {
+    const eligibleTeams = teamsWithCompetingMembers(state);
     const rankedTeams = rankScoreEntries(
-      state.teams.map((team) => ({
+      eligibleTeams.map((team) => ({
         id: team.id,
         label: team.name,
         score: team.score,
@@ -2070,7 +2148,7 @@ export function getLeaderboard(state: WavelengthState): LeaderboardSnapshot | nu
 
     const secondaryEntries: LeaderboardEntry[] = [];
     for (const row of rankedTeams) {
-      const team = state.teams.find((t) => t.id === row.id);
+      const team = eligibleTeams.find((t) => t.id === row.id);
       if (!team) continue;
       for (const memberId of team.memberIds) {
         const entry = findRosterEntry(state, memberId);

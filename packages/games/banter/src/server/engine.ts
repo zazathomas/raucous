@@ -544,7 +544,10 @@ function setMatchupMode(state: BanterState): void {
  * connected competing player votes.
  */
 function getEligibleVoters(state: BanterState, matchup: BanterMatchupInternal): BanterRosterEntry[] {
-  const connectedCompeting = state.roster.filter((p) => p.competing && p.connected);
+  const roundParticipants = assignedAuthorIds(state);
+  const connectedCompeting = state.roster.filter(
+    (p) => p.competing && p.connected && roundParticipants.has(p.id),
+  );
   if (matchup.kind === "all_in") return connectedCompeting;
   const authors = new Set(matchup.authorIds);
   return connectedCompeting.filter((p) => !authors.has(p.id));
@@ -596,11 +599,19 @@ function beginRound(
 }
 
 function startWriting(state: BanterState, ctx: GameContext, effects: GameEffect[]): void {
+  const competingIds = state.roster.filter((p) => p.competing).map((p) => p.id);
+  if (competingIds.length === 0) {
+    // Nobody can write a caption — skip the dead writing timer and close the game.
+    state.matchups = [];
+    state.currentMatchupIndex = -1;
+    enterPodium(state, ctx, effects);
+    return;
+  }
+
   state.phase = "writing";
   state.paused = false;
   state.currentMatchupIndex = -1;
 
-  const competingIds = state.roster.filter((p) => p.competing).map((p) => p.id);
   state.matchupMode = banterResolveMatchupKind(
     state.config.matchupMode,
     competingIds.length,
@@ -665,9 +676,29 @@ function findPlayableMatchupIndex(state: BanterState, fromIndex: number): number
     if (!matchup) continue;
     if (matchup.reveal !== null) continue;
     if (matchup.authorIds.length === 0) continue;
+    if (matchup.captionSlots.length === 0) continue;
     return i;
   }
   return -1;
+}
+
+function skipVoidedActiveMatchup(state: BanterState, effects: GameEffect[]): void {
+  const current = state.matchups[state.currentMatchupIndex];
+  if (current) {
+    current.votes = {};
+  }
+  effects.push({
+    type: "toast",
+    message: "That clash was voided — everyone left. Moving on!",
+    level: "info",
+    audience: "all",
+  });
+  const nextIndex = findPlayableMatchupIndex(state, state.currentMatchupIndex + 1);
+  if (nextIndex !== -1) {
+    enterVotingMatchup(state, nextIndex, effects);
+    return;
+  }
+  enterRoundScores(state, effects);
 }
 
 function enterVotingMatchup(
@@ -712,6 +743,12 @@ function finalizeCurrentMatchup(state: BanterState, effects: GameEffect[]): void
   const matchup = state.matchups[state.currentMatchupIndex];
   if (!matchup) {
     enterRoundScores(state, effects);
+    return;
+  }
+  if (matchup.captionSlots.length === 0) {
+    // Every duelist was kicked/left before a single vote: don't publish an empty
+    // reveal board or count the dead clash as played.
+    skipVoidedActiveMatchup(state, effects);
     return;
   }
 
@@ -830,6 +867,11 @@ function enterRoundScores(state: BanterState, effects: GameEffect[]): void {
 
 function advanceAfterRound(state: BanterState, ctx: GameContext, effects: GameEffect[]): void {
   if (state.roundIndex + 1 < state.totalRounds) {
+    const hasCompeting = state.roster.some((p) => p.competing);
+    if (!hasCompeting) {
+      enterPodium(state, ctx, effects);
+      return;
+    }
     // Round 2+ skips the intro and drops straight into writing.
     beginRound(state, state.roundIndex + 1, "writing");
     effects.push({ type: "clear_all_timers" });
@@ -1250,7 +1292,11 @@ function maybeAutoAdvanceForPhase(state: BanterState, effects: GameEffect[]): vo
   if (state.phase === "voting") {
     const matchup = state.matchups[state.currentMatchupIndex];
     if (!matchup) return;
-    if (matchup.authorIds.length === 0 || allEligibleVotersVoted(state, matchup)) {
+    if (matchup.authorIds.length === 0 || matchup.captionSlots.length === 0) {
+      skipVoidedActiveMatchup(state, effects);
+      return;
+    }
+    if (allEligibleVotersVoted(state, matchup)) {
       finalizeCurrentMatchup(state, effects);
     }
   }

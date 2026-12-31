@@ -883,17 +883,15 @@ function enterTeamPodium(
   state: TriviaState,
   extraEffects: GameEffect[] = [],
 ): TransitionResult<TriviaState> {
-  const teamRows = state.teams
-    .filter((team) => team.memberIds.length > 0 || team.score > 0)
-    .map((team) => ({
-      id: team.id,
-      teamName: team.name,
-      score: team.score,
-      streak: team.streak,
-      correctCount: team.correctCount,
-      bestStreak: team.bestStreak,
-      memberIds: [...team.memberIds],
-    }));
+  const teamRows = teamsWithCompetingMembers(state).map((team) => ({
+    id: team.id,
+    teamName: team.name,
+    score: team.score,
+    streak: team.streak,
+    correctCount: team.correctCount,
+    bestStreak: team.bestStreak,
+    memberIds: [...team.memberIds],
+  }));
   const ranked = rankScoreEntries(teamRows, state.previousRanks);
 
   const standings: GameStandingResult[] = [];
@@ -924,6 +922,8 @@ function enterTeamPodium(
     summary = `${championNames} ${
       champions.length > 1 ? "share" : "takes"
     } the squad crown with ${topScore} points!`;
+  } else {
+    summary = `No winner — all squads emptied before the podium. ${state.questions.length} questions played.`;
   }
 
   const sharpest = [...ranked].sort((a, b) => b.correctCount - a.correctCount)[0];
@@ -1506,6 +1506,12 @@ export const triviaServerModule = defineServerGameModule<
       }
 
       case "gm_skip_question": {
+        if (
+          action.expectedQuestionIndex !== undefined &&
+          action.expectedQuestionIndex !== state.questionIndex
+        ) {
+          return { state };
+        }
         if (state.phase !== "question" && state.phase !== "reveal") {
           return { state, error: "There is no active question to skip." };
         }
@@ -2033,23 +2039,21 @@ export const triviaServerModule = defineServerGameModule<
         : `${Math.min(state.questionIndex + 1, Math.max(1, totalQuestions))} of ${totalQuestions} questions`;
 
     if (state.config.mode === "teams") {
-      const teamRows = teamsWithCompetingMembers(state)
-        .filter((team) => team.memberIds.length > 0 || team.score > 0)
-        .map((team) => ({
-          id: team.id,
-          label: team.name,
-          avatarColor: team.colorId,
-          teamId: team.id,
-          teamName: team.name,
-          teamColor: team.hex,
-          memberIds: [...team.memberIds],
-          memberCount: team.memberIds.length,
-          accentColor: team.hex,
-          score: team.score,
-          streak: team.streak,
-          correct: team.correctCount,
-          delta: state.lastRoundDeltas[team.id] ?? 0,
-        }));
+      const teamRows = teamsWithCompetingMembers(state).map((team) => ({
+        id: team.id,
+        label: team.name,
+        avatarColor: team.colorId,
+        teamId: team.id,
+        teamName: team.name,
+        teamColor: team.hex,
+        memberIds: [...team.memberIds],
+        memberCount: team.memberIds.length,
+        accentColor: team.hex,
+        score: team.score,
+        streak: team.streak,
+        correct: team.correctCount,
+        delta: state.lastRoundDeltas[team.id] ?? 0,
+      }));
       const ranked = rankScoreEntries(teamRows, state.previousRanks);
       const entries: LeaderboardEntry[] = ranked.map((row) => {
         const entry: LeaderboardEntry = {

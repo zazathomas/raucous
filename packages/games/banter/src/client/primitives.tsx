@@ -956,11 +956,14 @@ export function RevealBoard({
 
 export function ScoreTable({
   rows,
+  roundTopPoints,
   dark = false,
   compact = false,
   big = false,
 }: {
   rows: BanterScoreRow[];
+  /** When provided and 0, rows render a clean +0 cell instead of repeating "no points this round". */
+  roundTopPoints?: number;
   dark?: boolean;
   compact?: boolean;
   big?: boolean;
@@ -1071,9 +1074,13 @@ export function ScoreTable({
               >
                 {movedUp ? <ArrowUp size={11} color={PALETTE.sage} /> : null}
                 {movedDown ? <ArrowDown size={11} color={PALETTE.terracotta} /> : null}
-                <span className="banter-tabular">
-                  {row.roundPoints > 0 ? `+${row.roundPoints} this round` : "no points this round"}
-                </span>
+                {roundTopPoints === 0 ? (
+                  <span className="banter-tabular">0 pts this round</span>
+                ) : (
+                  <span className="banter-tabular">
+                    {row.roundPoints > 0 ? `+${row.roundPoints} this round` : "no points this round"}
+                  </span>
+                )}
               </div>
             </div>
             <span
@@ -1259,7 +1266,7 @@ export function RoundRecapList({
                   color: dark ? "#F3CDE3" : PALETTE.plum,
                 }}
               >
-                Clash {matchup.matchupIndex + 1} · {banterMatchupKindLabel(matchup.kind)}
+                Clash {matchup.matchupIndex + 1} · {banterMatchupKindLabel(matchup.kind, matchup.entries.length)}
               </span>
               {matchup.cleanSweep ? (
                 <span

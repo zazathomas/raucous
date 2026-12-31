@@ -21,6 +21,7 @@ import {
   DOORDRINK_SOLO_MULTI_SHOT_POINTS,
   DOORDRINK_TABLE_SAFE_POINTS,
   DOORDRINK_TURN_TIMER_ID,
+  doOrDrinkPodiumSelfLabel,
   doOrDrinkShotChampionLabel,
   doOrDrinkTakeLabel,
   doOrDrinkTookLabel,
@@ -1219,6 +1220,8 @@ function PodiumPhase({
   const myEntry = selfId ? board.entries.find((entry) => entry.id === selfId) : undefined;
   const bravest = podium?.bravest ?? null;
   const shotChampion = podium?.shotChampion ?? null;
+  const allZero =
+    view.players.length > 0 && view.players.every((player) => player.score <= 0);
 
   return (
     <>
@@ -1264,7 +1267,7 @@ function PodiumPhase({
               border: `1px solid ${PALETTE.crimsonBorder}`,
             }}
           >
-            You finished #{myEntry.rank} with {myEntry.score} pts
+            {doOrDrinkPodiumSelfLabel(myEntry, allZero)}
           </span>
         ) : null}
       </PlayerCard>

@@ -100,9 +100,21 @@ export type TabooPhase = z.infer<typeof TabooPhaseSchema>;
 export const TabooActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("start_game"), expectedPhase: TabooPhaseSchema.optional() }),
   z.object({ type: z.literal("start_turn"), expectedPhase: TabooPhaseSchema.optional() }),
-  z.object({ type: z.literal("got_it") }),
-  z.object({ type: z.literal("buzz_taboo") }),
-  z.object({ type: z.literal("pass") }),
+  z.object({
+    type: z.literal("got_it"),
+    expectedCardSequence: z.number().int().min(0).optional(),
+    expectedCardId: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal("buzz_taboo"),
+    expectedCardSequence: z.number().int().min(0).optional(),
+    expectedCardId: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal("pass"),
+    expectedCardSequence: z.number().int().min(0).optional(),
+    expectedCardId: z.string().min(1).optional(),
+  }),
   z.object({ type: z.literal("pause_timer") }),
   z.object({ type: z.literal("resume_timer") }),
   z.object({ type: z.literal("end_turn"), expectedPhase: TabooPhaseSchema.optional() }),
@@ -211,6 +223,8 @@ export interface TabooView {
   /** 1-indexed turn currently being played (or recapped). */
   turnNumber: number;
   totalTurns: number;
+  /** True when at least one upcoming scheduled turn still has a competing team. */
+  hasNextPlayableTurn: boolean;
   paused: boolean;
 
   teams: TabooTeamPublic[];
@@ -227,6 +241,12 @@ export interface TabooView {
    * Never leaks to the clue-giver's own teammates or the Big Screen.
    */
   currentCard: TabooCardView | null;
+
+  /**
+   * Monotonically increasing non-secret counter, bumped every time a card is
+   * drawn or resolved so stale in-flight actions can be rejected safely.
+   */
+  cardSequence: number;
 
   turnGotItCount: number;
   turnTabooCount: number;

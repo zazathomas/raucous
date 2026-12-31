@@ -361,8 +361,12 @@ export function banterResolveMatchupKind(
   return competingCount >= BANTER_DUELS_MIN_PLAYERS ? "duel" : "all_in";
 }
 
-export function banterMatchupKindLabel(kind: BanterMatchupKind): string {
-  return kind === "all_in" ? "All-In Clash" : "1v1 Duel";
+export function banterMatchupKindLabel(kind: BanterMatchupKind, captionCount?: number): string {
+  if (kind === "all_in") return "All-In Clash";
+  if (captionCount !== undefined && captionCount >= 3) {
+    return `${captionCount}-Way Clash`;
+  }
+  return "1v1 Duel";
 }
 
 export function banterRoundTypeLabel(roundType: BanterRoundType): string {

@@ -315,6 +315,19 @@ function buildTeams(config: CharadesConfig, competing: readonly GameParticipant[
   return teams.filter((team) => team.memberIds.length > 0);
 }
 
+function assignToSmallestTeam(teams: CharadesTeamState[], participantId: string): void {
+  if (teams.length === 0) return;
+  if (teams.some((team) => team.memberIds.includes(participantId))) return;
+  let smallest = teams[0];
+  if (!smallest) return;
+  for (const team of teams) {
+    if (team.memberIds.length < smallest.memberIds.length) {
+      smallest = team;
+    }
+  }
+  smallest.memberIds.push(participantId);
+}
+
 function buildTurnQueue(
   config: CharadesConfig,
   competing: readonly GameParticipant[],
@@ -418,6 +431,47 @@ function findNextValidTurnIndex(state: CharadesState, fromIndex: number): number
     }
   }
   return null;
+}
+
+function isPlayableReadyActor(state: CharadesState, participantId: string | null): boolean {
+  if (!participantId) return false;
+  const entry = state.roster.find((p) => p.id === participantId);
+  return entry !== undefined && entry.competing;
+}
+
+/**
+ * Guarantees a `ready` turn always has a valid competing actor. Searches the
+ * turn queue from the current turnIndex first (never silently eating the
+ * scheduled slot), then falls back to any remaining competing player, and
+ * finally finishes the game cleanly when nobody can act.
+ */
+function repairReadyActor(state: CharadesState, effects: GameEffect[]): boolean {
+  if (isPlayableReadyActor(state, state.currentActorId)) return true;
+
+  const replacementIndex = findNextValidTurnIndex(state, state.turnIndex);
+  if (replacementIndex !== null) {
+    advanceToNextTurn(state, replacementIndex);
+    return true;
+  }
+
+  const fallback = state.roster.find((p) => p.competing);
+  if (fallback) {
+    if (state.turnIndex >= 0 && state.turnIndex < state.turnQueue.length) {
+      state.turnQueue[state.turnIndex] = fallback.id;
+    } else if (state.turnIndex >= state.turnQueue.length) {
+      state.turnIndex = state.turnQueue.length;
+      state.turnQueue.push(fallback.id);
+    } else {
+      state.turnIndex = 0;
+      state.turnQueue[0] = fallback.id;
+    }
+    state.currentActorId = fallback.id;
+    state.phase = "ready";
+    return true;
+  }
+
+  finishGame(state, effects);
+  return false;
 }
 
 function drawPromptFrom(
@@ -705,25 +759,34 @@ export function handleAction(
   actor: GameActor,
   action: CharadesAction,
 ): TransitionResult<CharadesState> {
+  let effectiveState = state;
+  if (state.phase === "ready" && !isPlayableReadyActor(state, state.currentActorId)) {
+    const repaired = cloneState(state);
+    const repairEffects: GameEffect[] = [];
+    if (!repairReadyActor(repaired, repairEffects)) {
+      return { state: repaired, effects: repairEffects };
+    }
+    effectiveState = repaired;
+  }
   switch (action.type) {
     case "actor_ready":
-      return handleActorReady(ctx, state, actor);
+      return handleActorReady(ctx, effectiveState, actor);
     case "mark_got_it":
-      return handleMarkGotIt(ctx, state, actor, action.guesserId);
+      return handleMarkGotIt(ctx, effectiveState, actor, action.guesserId);
     case "mark_skip":
-      return handleMarkSkip(ctx, state, actor);
+      return handleMarkSkip(ctx, effectiveState, actor);
     case "gm_pause_toggle":
-      return handleGmPauseToggle(state, actor);
+      return handleGmPauseToggle(effectiveState, actor);
     case "gm_toggle_word_result":
-      return handleGmToggleWordResult(state, actor, action.wordIndex);
+      return handleGmToggleWordResult(effectiveState, actor, action.wordIndex);
     case "gm_next":
-      return handleGmNext(state, actor, action.expectedPhase);
+      return handleGmNext(effectiveState, actor, action.expectedPhase);
     case "gm_show_leaderboard":
-      return handleGmShowLeaderboard(state, actor, action.expectedPhase);
+      return handleGmShowLeaderboard(effectiveState, actor, action.expectedPhase);
     case "gm_swap_actor":
-      return handleGmSwapActor(state, actor, action.participantId);
+      return handleGmSwapActor(effectiveState, actor, action.participantId);
     default:
-      return { state, error: "Unknown charades action." };
+      return { state: effectiveState, error: "Unknown charades action." };
   }
 }
 
@@ -972,8 +1035,15 @@ function handleGmNext(
       return { state: next, effects };
     }
 
-    case "ready":
+    case "ready": {
+      if (!isPlayableReadyActor(state, state.currentActorId)) {
+        const next = cloneState(state);
+        const effects: GameEffect[] = [];
+        repairReadyActor(next, effects);
+        return effects.length > 0 ? { state: next, effects } : { state: next };
+      }
       return { state, error: "The turn has not started yet." };
+    }
 
     case "podium":
       return { state, error: "The game is already finished." };
@@ -1094,15 +1164,7 @@ export function handleParticipantChange(
         next.teams.length > 0 &&
         !next.teams.some((t) => t.memberIds.includes(entry.id))
       ) {
-        let smallest = next.teams[0];
-        if (smallest) {
-          for (const team of next.teams) {
-            if (team.memberIds.length < smallest.memberIds.length) {
-              smallest = team;
-            }
-          }
-          smallest.memberIds.push(entry.id);
-        }
+        assignToSmallestTeam(next.teams, entry.id);
       }
       return { state: next };
     }
@@ -1118,15 +1180,23 @@ export function handleParticipantChange(
       entry.isGm = event.isGm;
       entry.gmMode = event.gmMode;
       entry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
-      if (!entry.competing && next.phase === "ready" && next.currentActorId === entry.id) {
-        const replacementIndex = findNextValidTurnIndex(next, next.turnIndex + 1);
-        if (replacementIndex !== null) {
-          advanceToNextTurn(next, replacementIndex);
-        } else {
-          next.currentActorId = null;
-        }
+
+      // Referee -> Playing mid-game: give them a squad so any words they act
+      // out credit that team's score just like a late joiner.
+      if (
+        entry.competing &&
+        next.config.mode === "teams" &&
+        next.phase !== "podium" &&
+        !next.teams.some((team) => team.memberIds.includes(entry.id))
+      ) {
+        assignToSmallestTeam(next.teams, entry.id);
       }
-      return { state: next };
+
+      const effects: GameEffect[] = [];
+      if (next.phase === "ready" && !isPlayableReadyActor(next, next.currentActorId)) {
+        repairReadyActor(next, effects);
+      }
+      return effects.length > 0 ? { state: next, effects } : { state: next };
     }
 
     case "left": {
@@ -1155,13 +1225,12 @@ export function handleParticipantChange(
           };
         }
         if (next.phase === "ready") {
-          const replacementIndex = findNextValidTurnIndex(next, next.turnIndex);
-          if (replacementIndex !== null) {
-            next.turnIndex = replacementIndex;
-            next.currentActorId = next.turnQueue[replacementIndex] ?? null;
-          } else {
-            next.currentActorId = null;
+          const effects: GameEffect[] = [];
+          repairReadyActor(next, effects);
+          if (effects.length > 0) {
+            return { state: next, effects };
           }
+          return { state: next };
         }
       }
       return { state: next };

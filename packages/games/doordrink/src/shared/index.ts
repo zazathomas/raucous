@@ -60,6 +60,37 @@ export const DOORDRINK_BUILTIN_PACK_IDS = [
   DOORDRINK_BUILTIN_PACK_ID_GLOBAL,
 ] as const;
 
+/**
+ * Number of Table-Wide cards in each built-in pack. SetupPanel only receives
+ * pack metadata (`itemCount`) from the server, so this lets the deck summary
+ * subtract table cards when `includeTableCards` is off without bundling the
+ * full card text into the client.
+ */
+export const DOORDRINK_BUILTIN_TABLE_CARD_COUNTS: Readonly<Record<string, number>> = {
+  [DOORDRINK_BUILTIN_PACK_ID_NAIJA_CHILL]: 15,
+  [DOORDRINK_BUILTIN_PACK_ID_NAIJA_CHAOS]: 17,
+  [DOORDRINK_BUILTIN_PACK_ID_NAIJA_SPICY]: 15,
+  [DOORDRINK_BUILTIN_PACK_ID_GLOBAL]: 17,
+};
+
+/**
+ * Cards from a pack that will actually enter the shuffle for a given config.
+ * Custom packs have an unknown table-card split, so we conservatively count
+ * all of their cards (the engine keeps table-only custom packs in the deck
+ * rather than dropping them).
+ */
+export function doOrDrinkPackCardCount(
+  packId: string,
+  itemCount: number,
+  includeTableCards: boolean,
+): number {
+  const total = Math.max(0, Math.round(itemCount));
+  if (includeTableCards) return total;
+  const knownTable = DOORDRINK_BUILTIN_TABLE_CARD_COUNTS[packId];
+  if (knownTable === undefined) return total;
+  return Math.max(0, total - Math.min(knownTable, total));
+}
+
 export const DOORDRINK_ROUND_COUNT_OPTIONS = [6, 8, 10, 12, 15, 20] as const;
 export const DOORDRINK_ROUND_COUNT_MIN = 6;
 export const DOORDRINK_ROUND_COUNT_MAX = 20;
@@ -134,7 +165,10 @@ export const DoOrDrinkActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("respond_table"), choice: DoOrDrinkTableChoiceSchema }),
   z.object({ type: z.literal("react"), reaction: DoOrDrinkReactionSchema }),
   z.object({ type: z.literal("gm_next"), expectedPhase: DoOrDrinkPhaseSchema.optional() }),
-  z.object({ type: z.literal("gm_skip_card") }),
+  z.object({
+    type: z.literal("gm_skip_card"),
+    expectedCardId: z.string().optional(),
+  }),
   z.object({ type: z.literal("gm_pause_toggle") }),
 ]);
 export type DoOrDrinkAction = z.infer<typeof DoOrDrinkActionSchema>;
@@ -361,6 +395,24 @@ export interface DoOrDrinkViewerIdentity {
 
 /** Type-narrowing re-export helper for card items. */
 export type DoOrDrinkCardItem = DoOrDrinkCard;
+
+/** Viewer-specific podium summary chip text (avoids a fake #1 on 0-point games). */
+export function doOrDrinkPodiumSelfLabel(
+  entry: { rank: number; score: number },
+  allZero: boolean,
+): string {
+  if (allZero) return "Pure Vibes — 0 pts on the board";
+  return `You finished #${entry.rank} with ${entry.score} pts`;
+}
+
+/** Whether a Skip Card dispatch should fire for the given latched card id. */
+export function doOrDrinkCanSkipCard(
+  latchedCardId: string | null,
+  currentCardId: string | undefined,
+): boolean {
+  if (latchedCardId === null) return true;
+  return currentCardId !== undefined && latchedCardId !== currentCardId;
+}
 
 /** Validate raw pack items against the shared schema. */
 export function parseDoOrDrinkCard(raw: unknown): DoOrDrinkCard | null {

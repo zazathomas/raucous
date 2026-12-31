@@ -116,6 +116,8 @@ export interface TabooState {
   currentClueGiverId: string | null;
   /** How many turns each team has entered, used to rotate clue-givers. */
   teamTurnCursors: Record<string, number>;
+  /** Monotonic counter bumped whenever a card is drawn or resolved. */
+  cardSequence: number;
   deck: TabooCard[];
   discard: TabooCard[];
   currentCard: TabooCard | null;
@@ -764,11 +766,28 @@ function removeCompetitorFromGame(
   }
 
   const wasClueGiver = state.currentClueGiverId === participantId;
-  if (!wasClueGiver) {
+  const handoffTeamInvalid =
+    state.phase === "handoff" &&
+    (state.currentTeamId === null ||
+      !state.teams.some((team) => team.id === state.currentTeamId));
+  if (!wasClueGiver && !handoffTeamInvalid) {
     if (state.phase === "turn_summary" && state.currentTeamId) {
       const teamStillExists = state.teams.some((team) => team.id === state.currentTeamId);
       if (!teamStillExists) state.currentTeamId = null;
     }
+    return { effects };
+  }
+  if (!wasClueGiver && handoffTeamInvalid) {
+    const replacement = pickReplacementClueGiver(state);
+    if (replacement) {
+      state.currentClueGiverId = replacement;
+      return { effects };
+    }
+    const nextIndex = findNextValidTurnIndex(state, state.turnIndex + 1);
+    if (nextIndex !== null && enterHandoffSlot(state, nextIndex)) {
+      return { effects };
+    }
+    finishGame(state, effects);
     return { effects };
   }
 
@@ -784,19 +803,25 @@ function removeCompetitorFromGame(
     const replacement = pickReplacementClueGiver(state);
     if (replacement) {
       state.currentClueGiverId = replacement;
-    } else {
-      const nextIndex = findNextValidTurnIndex(state, state.turnIndex + 1);
-      if (nextIndex !== null && enterHandoffSlot(state, nextIndex)) {
-        // Advanced to the next playable team's handoff.
-      } else {
-        state.currentClueGiverId = null;
-      }
+      return { effects };
     }
+    const nextIndex = findNextValidTurnIndex(state, state.turnIndex + 1);
+    if (nextIndex !== null && enterHandoffSlot(state, nextIndex)) {
+      return { effects };
+    }
+    // No playable turns remain — finish cleanly instead of stranding handoff.
+    finishGame(state, effects);
     return { effects };
   }
 
   if (state.phase === "turn_summary") {
     state.currentClueGiverId = null;
+    if (
+      state.currentTeamId &&
+      !state.teams.some((team) => team.id === state.currentTeamId)
+    ) {
+      state.currentTeamId = null;
+    }
   }
   return { effects };
 }
@@ -829,6 +854,7 @@ export function createInitialState(
     currentTeamId: null,
     currentClueGiverId: null,
     teamTurnCursors: {},
+    cardSequence: 0,
     deck,
     discard: [],
     currentCard: null,
@@ -867,11 +893,11 @@ export function handleAction(
     case "start_turn":
       return handleStartTurn(ctx, state, actor, action.expectedPhase);
     case "got_it":
-      return handleGotIt(ctx, state, actor);
+      return handleGotIt(ctx, state, actor, action);
     case "buzz_taboo":
-      return handleBuzzTaboo(ctx, state, actor);
+      return handleBuzzTaboo(ctx, state, actor, action);
     case "pass":
-      return handlePass(ctx, state, actor);
+      return handlePass(ctx, state, actor, action);
     case "pause_timer":
       return handlePauseTimer(state, actor);
     case "resume_timer":
@@ -966,6 +992,12 @@ function handleStartTurn(
   if (!state.currentClueGiverId || !clueGiver || !clueGiver.competing) {
     return { state, error: "No clue-giver is assigned for this turn." };
   }
+  if (!clueGiver.connected) {
+    return {
+      state,
+      error: "Wait for the clue-giver to reconnect, swap clue-giver, or skip to the next team.",
+    };
+  }
   if (actor.participantId !== state.currentClueGiverId && !actor.isGm) {
     return { state, error: "Only the clue-giver or a GM can start this turn." };
   }
@@ -978,6 +1010,7 @@ function handleStartTurn(
 
   next.phase = "turn";
   next.currentCard = card;
+  next.cardSequence = state.cardSequence + 1;
   next.turnHistory = [];
   next.paused = false;
   next.lastBuzz = null;
@@ -998,10 +1031,36 @@ function handleStartTurn(
   };
 }
 
+type TabooCardGuardedAction = {
+  expectedCardSequence?: number;
+  expectedCardId?: string;
+};
+
+/** Reject stale in-flight card actions that target a card already resolved. */
+function checkCardGuard(
+  state: TabooState,
+  action: TabooCardGuardedAction,
+): TransitionResult<TabooState> | null {
+  if (
+    action.expectedCardSequence !== undefined &&
+    action.expectedCardSequence !== state.cardSequence
+  ) {
+    return { state, error: "That card was already resolved." };
+  }
+  if (
+    action.expectedCardId !== undefined &&
+    action.expectedCardId !== state.currentCard?.id
+  ) {
+    return { state, error: "That card was already resolved." };
+  }
+  return null;
+}
+
 function handleGotIt(
   ctx: GameContext,
   state: TabooState,
   actor: GameActor,
+  action: Extract<TabooAction, { type: "got_it" }>,
 ): TransitionResult<TabooState> {
   if (state.phase !== "turn" || !state.currentCard) {
     return { state, error: "There is no active card to score." };
@@ -1009,6 +1068,8 @@ function handleGotIt(
   if (state.paused) {
     return { state, error: "The turn is paused — resume before scoring." };
   }
+  const stale = checkCardGuard(state, action);
+  if (stale) return stale;
   if (actor.participantId !== state.currentClueGiverId && !isModeratingActor(actor)) {
     return { state, error: "Only the clue-giver or a moderating GM can mark Got It." };
   }
@@ -1032,6 +1093,7 @@ function handleGotIt(
 
   nextTeam.score += 1;
   next.totalGotIt += 1;
+  next.cardSequence = state.cardSequence + 1;
   next.turnHistory = [
     ...next.turnHistory,
     {
@@ -1065,6 +1127,7 @@ function handlePass(
   ctx: GameContext,
   state: TabooState,
   actor: GameActor,
+  action: Extract<TabooAction, { type: "pass" }>,
 ): TransitionResult<TabooState> {
   if (state.phase !== "turn" || !state.currentCard) {
     return { state, error: "There is no active card to pass." };
@@ -1072,6 +1135,8 @@ function handlePass(
   if (state.paused) {
     return { state, error: "The turn is paused — resume before passing." };
   }
+  const stale = checkCardGuard(state, action);
+  if (stale) return stale;
   if (actor.participantId !== state.currentClueGiverId && !isModeratingActor(actor)) {
     return { state, error: "Only the clue-giver or a moderating GM can pass." };
   }
@@ -1088,6 +1153,7 @@ function handlePass(
   }
 
   next.totalPassed += 1;
+  next.cardSequence = state.cardSequence + 1;
   next.turnHistory = [
     ...next.turnHistory,
     {
@@ -1120,6 +1186,7 @@ function handleBuzzTaboo(
   ctx: GameContext,
   state: TabooState,
   actor: GameActor,
+  action: Extract<TabooAction, { type: "buzz_taboo" }>,
 ): TransitionResult<TabooState> {
   if (state.phase !== "turn" || !state.currentCard) {
     return { state, error: "There is no active card to buzz." };
@@ -1127,6 +1194,8 @@ function handleBuzzTaboo(
   if (state.paused) {
     return { state, error: "The turn is paused — resume before buzzing." };
   }
+  const stale = checkCardGuard(state, action);
+  if (stale) return stale;
 
   const moderating = isModeratingActor(actor);
   const actorEntry = state.roster.find((p) => p.id === actor.participantId);
@@ -1176,6 +1245,7 @@ function handleBuzzTaboo(
   };
 
   next.totalTaboo += 1;
+  next.cardSequence = state.cardSequence + 1;
   next.buzzCounts = {
     ...next.buzzCounts,
     [actor.participantId]: (next.buzzCounts[actor.participantId] ?? 0) + 1,
@@ -1279,7 +1349,7 @@ function handleNextTurn(
   if (state.phase === "final_podium") {
     return { state, error: "The game is already finished." };
   }
-  if (state.phase !== "turn_summary") {
+  if (state.phase !== "turn_summary" && state.phase !== "handoff") {
     return { state, error: "Finish the current turn before continuing." };
   }
 
@@ -1635,12 +1705,16 @@ export function projectState(state: TabooState, viewer: StateViewer): TabooView 
     !state.paused &&
     state.currentCard !== null &&
     (moderating || isBuzzerPolice);
-  const canStartTurn =
-    !stage && state.phase === "handoff" && (anyGm || isCurrentClueGiver);
-
   const clueGiverEntry = state.currentClueGiverId
     ? state.roster.find((p) => p.id === state.currentClueGiverId)
     : undefined;
+  const clueGiverConnected = clueGiverEntry?.connected === true;
+  const canStartTurn =
+    !stage &&
+    state.phase === "handoff" &&
+    clueGiverConnected &&
+    (anyGm || isCurrentClueGiver);
+
   let activeClueGiver: TabooClueGiverPublic | null = null;
   if (clueGiverEntry) {
     const team = state.teams.find((t) => t.memberIds.includes(clueGiverEntry.id));
@@ -1685,8 +1759,28 @@ export function projectState(state: TabooState, viewer: StateViewer): TabooView 
     : undefined;
 
   const queueLength = state.turnQueue.length;
-  const totalTurns = Math.max(1, queueLength);
-  const turnNumber = Math.min(totalTurns, state.turnIndex + 1);
+  // Count only turns whose team still has competing members so eliminated
+  // teams don't leave stale totals or a bogus "Next Team's Turn" CTA.
+  const playableIndices: number[] = [];
+  for (let i = 0; i < state.turnQueue.length; i += 1) {
+    const teamId = state.turnQueue[i];
+    if (teamId && teamHasCompetingMembers(state, teamId)) playableIndices.push(i);
+  }
+  const playableSet = new Set(playableIndices);
+  let pastOrCurrentRetired = 0;
+  for (let i = 0; i < state.turnQueue.length && i <= state.turnIndex; i += 1) {
+    if (!playableSet.has(i)) pastOrCurrentRetired += 1;
+  }
+  const totalTurns = Math.max(1, playableIndices.length + pastOrCurrentRetired);
+  const playableAtOrBefore = playableIndices.filter(
+    (i) => i <= state.turnIndex,
+  ).length;
+  const turnNumber = Math.max(
+    1,
+    Math.min(totalTurns, playableAtOrBefore + pastOrCurrentRetired),
+  );
+  const hasNextPlayableTurn =
+    findNextValidTurnIndex(state, state.turnIndex + 1) !== null;
   const totalRounds = Math.max(1, state.config.roundsPerTeam);
   const perRound =
     queueLength > 0 ? Math.max(1, Math.round(queueLength / totalRounds)) : 1;
@@ -1701,6 +1795,7 @@ export function projectState(state: TabooState, viewer: StateViewer): TabooView 
     totalRounds,
     turnNumber,
     totalTurns,
+    hasNextPlayableTurn,
     paused: state.paused,
     teams,
     players,
@@ -1710,6 +1805,7 @@ export function projectState(state: TabooState, viewer: StateViewer): TabooView 
     activeClueGiver,
     isCurrentClueGiver,
     currentCard,
+    cardSequence: state.cardSequence,
     turnGotItCount: counts.gotIt,
     turnTabooCount: counts.taboo,
     turnPassedCount: counts.passed,

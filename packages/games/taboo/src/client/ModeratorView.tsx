@@ -219,8 +219,11 @@ export function ModeratorView({
 }: GameViewProps<TabooView, TabooAction>) {
   const timer = useTurnTimer(timers, serverNow, view.config.turnSeconds, view.paused);
   const clueGiver = view.activeClueGiver;
+  const clueGiverConnected =
+    clueGiver !== null &&
+    view.players.find((player) => player.id === clueGiver.id)?.connected === true;
   const teamColor = view.currentTeamColor ?? clueGiver?.teamColor ?? PALETTE.cobalt;
-  const isLastTurn = view.turnNumber >= view.totalTurns;
+  const isLastTurn = !view.hasNextPlayableTurn;
 
   const [confirmEnd, setConfirmEnd] = useState(false);
 
@@ -526,7 +529,7 @@ export function ModeratorView({
               No clue-giver assigned yet.
             </div>
           )}
-          {clueGiver ? (
+          {clueGiver && clueGiverConnected ? (
             <button
               type="button"
               className="taboo-btn taboo-btn-primary"
@@ -545,6 +548,23 @@ export function ModeratorView({
               {view.isCurrentClueGiver
                 ? "Start My Turn"
                 : `Start Turn for ${clueGiver.nickname}`}
+            </button>
+          ) : clueGiver ? (
+            <button
+              type="button"
+              className="taboo-btn taboo-btn-ghost"
+              onClick={() => dispatch({ type: "next_turn", expectedPhase: view.phase })}
+              style={{
+                width: "100%",
+                padding: "13px 16px",
+                fontSize: 15,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+              }}
+            >
+              Skip Offline Team <ChevronRight size={18} />
             </button>
           ) : null}
         </div>
@@ -648,7 +668,7 @@ export function ModeratorView({
           <button
             type="button"
             className="taboo-btn taboo-btn-sage"
-            onClick={() => guardedDispatch({ type: "got_it" })}
+            onClick={() => guardedDispatch({ type: "got_it", expectedCardSequence: view.cardSequence })}
             disabled={!view.canAwardGotIt || view.paused || cardActionLocked}
             style={{ minHeight: 60, fontSize: 15 }}
           >
@@ -657,7 +677,7 @@ export function ModeratorView({
           <button
             type="button"
             className="taboo-btn taboo-btn-danger"
-            onClick={() => guardedDispatch({ type: "buzz_taboo" })}
+            onClick={() => guardedDispatch({ type: "buzz_taboo", expectedCardSequence: view.cardSequence })}
             disabled={!view.canBuzzTaboo || view.paused || cardActionLocked}
             style={{ minHeight: 60, fontSize: 15 }}
           >
@@ -666,7 +686,7 @@ export function ModeratorView({
           <button
             type="button"
             className="taboo-btn taboo-btn-ochre"
-            onClick={() => guardedDispatch({ type: "pass" })}
+            onClick={() => guardedDispatch({ type: "pass", expectedCardSequence: view.cardSequence })}
             disabled={!view.canPass || view.paused || cardActionLocked}
             style={{ minHeight: 60, fontSize: 15 }}
           >

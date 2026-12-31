@@ -250,7 +250,12 @@ export function ModeratorView({
         <ThumbButton
           variant="secondary"
           disabled={view.phase !== "question" && view.phase !== "reveal"}
-          onClick={() => dispatch({ type: "gm_skip_question" })}
+          onClick={() =>
+            guardedGmAdvance({
+              type: "gm_skip_question",
+              expectedQuestionIndex: view.questionIndex,
+            })
+          }
           style={{ minHeight: 46 }}
         >
           <SkipForward size={16} /> Skip

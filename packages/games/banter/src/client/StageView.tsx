@@ -492,7 +492,7 @@ function StageVoting({ view, timer }: { view: BanterView; timer: GameTimerState 
                 padding: "4px 10px",
               }}
             >
-              {banterMatchupKindLabel(voting.kind)}
+              {banterMatchupKindLabel(voting.kind, voting.captions.length)}
             </span>
             {voting.multiplier > 1 ? (
               <span
@@ -987,7 +987,21 @@ function StageRoundScores({ view }: { view: BanterView }) {
               </span>
             </div>
           </div>
-        ) : null}
+        ) : (
+          <div
+            style={{
+              padding: "clamp(5px, 0.7vw, 9px) clamp(10px, 1.2vw, 15px)",
+              borderRadius: 18,
+              background: "rgba(255,255,255,0.06)",
+              border: `1.5px solid ${PALETTE.feltBorder}`,
+              fontSize: "clamp(12px, 1.3vw, 18px)",
+              fontWeight: 800,
+              color: PALETTE.feltMuted,
+            }}
+          >
+            No points scored this round
+          </div>
+        )}
       </StageCard>
 
       <div
@@ -1010,7 +1024,7 @@ function StageRoundScores({ view }: { view: BanterView }) {
           <SectionTitle dark hint="Running totals after this round.">
             Banter Standings
           </SectionTitle>
-          <ScoreTable rows={summary.standings} dark big />
+          <ScoreTable rows={summary.standings} roundTopPoints={summary.roundTopPoints} dark big />
         </StageCard>
 
         {summary.matchups.length > 0 ? (

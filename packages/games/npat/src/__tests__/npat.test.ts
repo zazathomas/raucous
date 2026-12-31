@@ -1352,7 +1352,7 @@ describe("Writing, lock-in and auto-scoring", () => {
     }
   });
 
-  it("scores zero when nobody answered and builds a tie podium at zero", () => {
+  it("scores zero when nobody answered and shows no-points podium copy", () => {
     const { ctx, state } = start([ADA, BEN], { roundCount: 3, packId: CLASSIC_PACK });
     let current = advance(ctx, state); // letter_spin round 1
     for (let round = 0; round < 3; round += 1) {
@@ -1366,11 +1366,13 @@ describe("Writing, lock-in and auto-scoring", () => {
     expect(final.error).toBeUndefined();
     expect(final.state.phase).toBe("final_podium");
     const podium = viewOf(final.state, viewerOf(ADA)).podium;
-    expect(podium?.winnerLabel).toContain("tie");
-    expect(podium?.summary).toContain("tied at 0");
+    expect(podium?.winnerLabel).toBe("No points scored");
+    expect(podium?.summary).toBe("Nobody landed a point this game!");
     expect(podium?.entries.every((e) => e.score === 0 && e.rank === 1)).toBe(true);
     const commit = final.effects?.find((e) => e.type === "commit_result");
-    expect(commit && commit.type === "commit_result" ? commit.result.summary : "").toContain("tied");
+    expect(commit && commit.type === "commit_result" ? commit.result.summary : "").toBe(
+      "Nobody landed a point this game!",
+    );
   });
 
   it("accumulates scores across multiple rounds and tracks rank movement", () => {
@@ -1550,7 +1552,7 @@ describe("Group veto & GM strike controls", () => {
     expect(struckRow?.keeps).toBe(0);
   });
 
-  it("freezes challenge voter eligibility so later disconnects cannot overturn votes", () => {
+  it("re-evaluates challenge voter eligibility dynamically so later disconnects cannot overturn votes", () => {
     const { ctx, review, nameCat } = reviewScenario([ADA, BEN, CY, DEE]);
     const flagged = noError(
       act(ctx, review, actorOf(ADA), {
@@ -1582,6 +1584,55 @@ describe("Group veto & GM strike controls", () => {
     expect(row?.vetoStruck).toBe(false);
     expect(row?.struck).toBe(false);
     expect(row?.points).toBe(10);
+  });
+
+  it("counts a late joiner's Cap! strike using the live connected voter threshold", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN], { packId: CLASSIC_PACK });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+    let state = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da` });
+    state = writeAnswers(ctx, state, BEN, { [nameCat]: `${letter}mara` });
+    const review = advance(ctx, state);
+
+    // With only 2 players, the lone challenger cannot strike (eligible voters = 1).
+    const flagged = noError(
+      act(ctx, review, actorOf(ADA), {
+        type: "flag_answer",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+      }),
+    );
+    let row = viewOf(flagged, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (r) => r.participantId === "ben",
+    );
+    expect(row?.strikes).toBe(1);
+    expect(row?.vetoStruck).toBe(false);
+
+    // A late joiner arrives and votes Cap! — the live threshold is now 2, so 2 strikes win.
+    const lateJoiner = participant("eve", {
+      nickname: "Eve",
+      avatarColor: "plum",
+      avatarIcon: "op_blitz",
+    });
+    const joined = handleParticipantChange(ctx, flagged, {
+      type: "joined",
+      participant: lateJoiner,
+    }).state;
+    const voted = noError(
+      act(ctx, joined, actorOf(lateJoiner), {
+        type: "vote_veto",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+        vote: "strike",
+      }),
+    );
+    row = viewOf(voted, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (r) => r.participantId === "ben",
+    );
+    expect(row?.strikes).toBe(2);
+    expect(row?.vetoStruck).toBe(true);
+    expect(row?.struck).toBe(true);
+    expect(row?.points).toBe(0);
   });
 
   it("does not auto-strike a 2-player challenge from a lone challenger", () => {
@@ -1768,7 +1819,25 @@ describe("Group veto & GM strike controls", () => {
     expect(row?.points).toBe(0);
   });
 
-  it("lets GMs strike and restore answers, overriding group votes when needed", () => {
+  it("allows a playing GM to adjudicate strikes only when group veto is disabled", () => {
+    const { ctx, review, placeCat } = reviewScenario([ADA, BEN, CY, PLAY_GM], {
+      allowGroupVeto: false,
+    });
+    expect(viewOf(review, viewerOf(PLAY_GM)).canToggleStrike).toBe(true);
+    const struck = act(ctx, review, actorOf(PLAY_GM), {
+      type: "gm_toggle_strike",
+      targetParticipantId: "ben",
+      categoryId: placeCat,
+    });
+    expect(struck.error).toBeUndefined();
+    const row = viewOf(struck.state, viewerOf(ADA)).reviewBoard?.categories[1]?.answers.find(
+      (r) => r.participantId === "ben",
+    );
+    expect(row?.struck).toBe(true);
+    expect(row?.gmStruck).toBe(true);
+  });
+
+  it("lets moderating GMs strike and restore answers, overriding group votes when needed", () => {
     const { ctx, review, nameCat, placeCat } = reviewScenario([ADA, BEN, CY, PLAY_GM, MOD_GM]);
 
     expect(
@@ -1779,13 +1848,22 @@ describe("Group veto & GM strike controls", () => {
       }).error,
     ).toBeDefined();
 
+    // A competing (playing) GM cannot unilaterally override group veto while it is active.
     const struckByPlay = act(ctx, review, actorOf(PLAY_GM), {
       type: "gm_toggle_strike",
       targetParticipantId: "ben",
       categoryId: nameCat,
     });
-    expect(struckByPlay.error).toBeUndefined();
-    let row = viewOf(struckByPlay.state, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+    expect(struckByPlay.error).toBeDefined();
+    expect(viewOf(review, viewerOf(PLAY_GM)).canToggleStrike).toBe(false);
+
+    const struckByMod = act(ctx, review, actorOf(MOD_GM), {
+      type: "gm_toggle_strike",
+      targetParticipantId: "ben",
+      categoryId: nameCat,
+    });
+    expect(struckByMod.error).toBeUndefined();
+    let row = viewOf(struckByMod.state, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
       (r) => r.participantId === "ben",
     );
     expect(row?.struck).toBe(true);
@@ -1793,7 +1871,7 @@ describe("Group veto & GM strike controls", () => {
     expect(row?.gmOverride).toBe("strike");
     expect(row?.points).toBe(0);
 
-    const restored = act(ctx, struckByPlay.state, actorOf(PLAY_GM), {
+    const restored = act(ctx, struckByMod.state, actorOf(MOD_GM), {
       type: "gm_toggle_strike",
       targetParticipantId: "ben",
       categoryId: nameCat,
@@ -1889,7 +1967,7 @@ describe("Group veto & GM strike controls", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("handleParticipantChange", () => {
-  it("auto-advances writing when the last unlocked connected player disconnects", () => {
+  it("keeps writing open when the last unlocked connected player disconnects, so they can reconnect", () => {
     const { ctx, state: writing } = startWriting([ADA, BEN], { packId: CLASSIC_PACK });
     const nameCat = categoryId(writing, 0);
     const lockedByAda = lockIn(ctx, writing, ADA, { [nameCat]: "Ada" });
@@ -1899,13 +1977,24 @@ describe("handleParticipantChange", () => {
       type: "disconnected",
       participantId: "ben",
     });
-    expect(afterDisconnect.state.phase).toBe("review");
-    expect(afterDisconnect.effects).toContainEqual({
-      type: "schedule_timer",
-      timerId: NPAT_REVIEW_TIMER_ID,
-      durationMs: 45_000,
-      label: "Review timer",
+    expect(afterDisconnect.state.phase).toBe("writing");
+    expect(afterDisconnect.effects ?? []).not.toContainEqual(
+      expect.objectContaining({ timerId: NPAT_REVIEW_TIMER_ID }),
+    );
+
+    // The writing timer is still live if nobody makes it back in time.
+    const timedOut = handleTimer(afterDisconnect.state, NPAT_WRITING_TIMER_ID);
+    expect(timedOut.state.phase).toBe("review");
+
+    // Ben reconnects and can finish typing + lock in to open review.
+    const reconnected = handleParticipantChange(ctx, afterDisconnect.state, {
+      type: "reconnected",
+      participantId: "ben",
     });
+    expect(reconnected.state.phase).toBe("writing");
+    const answered = writeAnswers(ctx, reconnected.state, BEN, { [nameCat]: "Ben" });
+    const locked = lockIn(ctx, answered, BEN);
+    expect(locked.phase).toBe("review");
   });
 
   it("auto-advances writing when a locked player leaves", () => {
@@ -2287,7 +2376,7 @@ describe("Strict secret projection invariants", () => {
     expect(reviewAda.canToggleStrike).toBe(false);
     expect(reviewAda.canWrite).toBe(false);
     expect(reviewMod.canToggleStrike).toBe(true);
-    expect(reviewPlay.canToggleStrike).toBe(true);
+    expect(reviewPlay.canToggleStrike).toBe(false);
     expect(reviewPlay.canFlag).toBe(true);
     expect(reviewStage.canToggleStrike).toBe(false);
     expect(reviewStage.canFlag).toBe(false);
@@ -2428,12 +2517,13 @@ describe("Leaderboard, podium and GameFinalResult", () => {
     expect(act(ctx, finalState, actorOf(MOD_GM), { type: "end_game" }).error).toBeDefined();
   });
 
-  it("handles end_game before any round is scored with a zero tie", () => {
+  it("handles end_game before any round is scored with no-points podium copy", () => {
     const { ctx, state } = start([ADA, BEN], { roundCount: 4 });
     const ended = noError(act(ctx, state, actorOf(MOD_GM), { type: "end_game" }));
     expect(ended.phase).toBe("final_podium");
     const view = viewOf(ended, viewerOf(ADA));
-    expect(view.podium?.summary).toContain("tied at 0");
+    expect(view.podium?.winnerLabel).toBe("No points scored");
+    expect(view.podium?.summary).toBe("Nobody landed a point this game!");
     expect(view.podium?.highlights.find((h) => h.label === "Rounds Scored")?.value).toBe("0");
   });
 

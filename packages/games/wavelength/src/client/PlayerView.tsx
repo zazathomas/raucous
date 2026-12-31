@@ -34,7 +34,13 @@ import type {
   WavelengthView,
   WavelengthViewerRole,
 } from "../shared/index.js";
-import { wavelengthSideLabel } from "../shared/index.js";
+import {
+  wavelengthActionLatchKey,
+  wavelengthActiveTeamChipLabel,
+  wavelengthCanFireLatch,
+  wavelengthRoleLabel,
+  wavelengthSideLabel,
+} from "../shared/index.js";
 import { DialSvg } from "./DialSvg.js";
 import type { DialSvgPin } from "./DialSvg.js";
 import {
@@ -139,9 +145,16 @@ const ROLE_META: Record<
   },
 };
 
-function RoleChip({ role }: { role: WavelengthViewerRole }) {
+function RoleChip({
+  role,
+  fallbackGuess = false,
+}: {
+  role: WavelengthViewerRole;
+  fallbackGuess?: boolean;
+}) {
   const meta = ROLE_META[role];
   const IconComp = meta.icon;
+  const label = wavelengthRoleLabel(role, fallbackGuess);
   return (
     <span
       className="wl-chip"
@@ -153,7 +166,7 @@ function RoleChip({ role }: { role: WavelengthViewerRole }) {
         padding: "4px 10px",
       }}
     >
-      <IconComp size={13} /> {meta.label}
+      <IconComp size={13} /> {label}
     </span>
   );
 }
@@ -179,7 +192,7 @@ function TopProgress({ view }: { view: WavelengthView }) {
           {view.mode === "teams" && view.activeTeamName ? ` · ${view.activeTeamName}` : ""}
         </span>
       </span>
-      <RoleChip role={view.viewerRole} />
+      <RoleChip role={view.viewerRole} fallbackGuess={view.fallbackGuess} />
     </div>
   );
 }
@@ -275,7 +288,7 @@ function TeamStrip({ view }: { view: WavelengthView }) {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  ON DIAL
+                  {wavelengthActiveTeamChipLabel(view.fallbackGuess)}
                 </span>
               ) : null}
             </div>
@@ -405,11 +418,28 @@ function PsychicCluePanel({
   timer: { remainingMs: number; totalMs: number };
 }) {
   const [clue, setClue] = useState("");
+  const [pendingClueKey, setPendingClueKey] = useState<string | null>(null);
+  const clueLatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spectrum = view.spectrum;
+  const clueLatchKey = wavelengthActionLatchKey(
+    view.phase,
+    view.roundNumber,
+    view.activePsychic?.id ?? null,
+  );
 
   useEffect(() => {
     setClue("");
   }, [view.roundNumber]);
+
+  useEffect(() => {
+    setPendingClueKey(null);
+  }, [view.phase, view.roundNumber, view.activePsychic?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (clueLatchTimerRef.current !== null) clearTimeout(clueLatchTimerRef.current);
+    };
+  }, []);
 
   if (!spectrum) {
     return (
@@ -423,6 +453,15 @@ function PsychicCluePanel({
 
   const trimmed = clue.trim();
   const target = view.targetPos;
+  const cluePending = !wavelengthCanFireLatch(pendingClueKey, clueLatchKey);
+  const broadcastClue = () => {
+    if (!view.canSubmitClue || trimmed.length === 0 || cluePending) return;
+    if (!wavelengthCanFireLatch(pendingClueKey, clueLatchKey)) return;
+    setPendingClueKey(clueLatchKey);
+    dispatch({ type: "submit_clue", clue: trimmed });
+    if (clueLatchTimerRef.current !== null) clearTimeout(clueLatchTimerRef.current);
+    clueLatchTimerRef.current = setTimeout(() => setPendingClueKey(null), 1200);
+  };
 
   return (
     <>
@@ -507,8 +546,8 @@ function PsychicCluePanel({
             enterKeyHint="send"
             onChange={(e) => setClue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && trimmed.length > 0 && view.canSubmitClue) {
-                dispatch({ type: "submit_clue", clue: trimmed });
+              if (e.key === "Enter") {
+                broadcastClue();
               }
             }}
             style={{ fontSize: 16, padding: "10px 12px" }}
@@ -529,8 +568,8 @@ function PsychicCluePanel({
           <button
             type="button"
             className="wl-btn wl-btn-primary"
-            disabled={!view.canSubmitClue || trimmed.length === 0}
-            onClick={() => dispatch({ type: "submit_clue", clue: trimmed })}
+            disabled={!view.canSubmitClue || trimmed.length === 0 || cluePending}
+            onClick={broadcastClue}
             style={{ width: "100%", padding: "12px 14px", fontSize: 15 }}
           >
             <Megaphone size={17} /> Broadcast Clue
@@ -640,12 +679,20 @@ function GuessPanel({
   const initial =
     view.myGuessPosition ?? (isTeamShared ? (serverShared ?? 50) : 50);
   const [draftPos, setDraftPos] = useState<number>(initial);
+  const [pendingLockKey, setPendingLockKey] = useState<string | null>(null);
   const pendingRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const lockLatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lockLatchKey = wavelengthActionLatchKey(
+    view.phase,
+    view.roundNumber,
+    view.activePsychic?.id ?? null,
+  );
 
   useEffect(() => {
     // Reset when round changes or phase reopens.
     setDraftPos(initial);
+    setPendingLockKey(null);
     pendingRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.roundNumber, view.phase, view.activePsychic?.id]);
@@ -666,10 +713,12 @@ function GuessPanel({
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (lockLatchTimerRef.current !== null) clearTimeout(lockLatchTimerRef.current);
     };
   }, []);
 
   const canAct = view.canSetGuess && !view.myGuessLocked;
+  const lockPending = !wavelengthCanFireLatch(pendingLockKey, lockLatchKey);
 
   const handleMove = (next: number) => {
     setDraftPos(next);
@@ -682,10 +731,13 @@ function GuessPanel({
   };
 
   const handleLock = () => {
-    if (!canAct) return;
+    if (!canAct || lockPending) return;
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     pendingRef.current = draftPos;
+    setPendingLockKey(lockLatchKey);
     dispatch({ type: "set_guess", position: draftPos, locked: true });
+    if (lockLatchTimerRef.current !== null) clearTimeout(lockLatchTimerRef.current);
+    lockLatchTimerRef.current = setTimeout(() => setPendingLockKey(null), 1200);
   };
 
   const waitingForOthers = !view.canSetGuess;
@@ -760,6 +812,7 @@ function GuessPanel({
               type="button"
               className="wl-btn wl-btn-sage"
               onClick={handleLock}
+              disabled={lockPending}
               style={{ width: "100%", padding: "12px 14px", fontSize: 15 }}
             >
               <Lock size={17} /> {isTeamShared ? "Lock In Team Needle" : "Lock In Needle"}

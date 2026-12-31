@@ -142,6 +142,8 @@ export interface WordShakeState {
   matchLongestWord: { word: string; points: number; ownerName: string; ownerId: string } | null;
   matchBestWord: { word: string; points: number; ownerName: string; ownerId: string } | null;
   roundsScored: number;
+  /** Participants who were moderating GMs at some point during the active round. */
+  roundModeratedByIds: string[];
   committed: boolean;
 }
 
@@ -372,13 +374,28 @@ function findTeamForParticipant(
 }
 
 function teamsWithCompetingMembers(state: WordShakeState): WordShakeTeamState[] {
-  return state.teams.filter(
-    (team) =>
-      team.memberIds.some((id) => state.roster[id] !== undefined) ||
-      team.totalScore > 0 ||
-      team.uniqueWordCount > 0 ||
-      team.cancelledWordCount > 0,
+  return state.teams.filter((team) =>
+    team.memberIds.some((id) => Boolean(state.roster[id])),
   );
+}
+
+function isParticipantCompeting(
+  state: WordShakeState,
+  participantId: string,
+): boolean {
+  const participant = state.roster[participantId];
+  return participant !== undefined && isCompetingParticipant(participant);
+}
+
+function isMatchAwardOwnerActive(
+  state: WordShakeState,
+  ownerId: string,
+  isTeams: boolean,
+): boolean {
+  if (isTeams) {
+    return teamsWithCompetingMembers(state).some((team) => team.id === ownerId);
+  }
+  return isParticipantCompeting(state, ownerId);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -457,7 +474,7 @@ function buildStandings(state: WordShakeState): {
   const players: WordShakePlayerStanding[] = [];
   for (const [participantId, record] of Object.entries(state.players)) {
     const participant = state.roster[participantId];
-    if (!participant) continue;
+    if (!participant || !isCompetingParticipant(participant)) continue;
     const team = isTeams ? findTeamForParticipant(state.teams, participantId) : undefined;
     const subs = state.roundSubmissions[participantId] ?? [];
     const livePoints = subs.reduce((sum, sub) => sum + sub.points, 0);
@@ -508,9 +525,9 @@ function buildStandings(state: WordShakeState): {
 
   const teams: WordShakeTeamStanding[] = [];
   if (isTeams) {
-    for (const team of state.teams) {
+    for (const team of teamsWithCompetingMembers(state)) {
       const memberIds = team.memberIds.filter((id) => state.roster[id] !== undefined);
-      if (memberIds.length === 0 && team.totalScore === 0) continue;
+      if (memberIds.length === 0) continue;
       const memberNames = memberIds.map((id) => state.roster[id]?.nickname ?? "Player");
       const pool: WordShakeSubmission[] = [];
       for (const id of memberIds) {
@@ -681,7 +698,7 @@ function scoreCurrentRound(
     for (const row of rankScoreEntries(rows)) previousRanks[row.id] = row.rank;
   } else {
     const rows = Object.values(state.players)
-      .filter((player) => state.roster[player.participantId] !== undefined)
+      .filter((player) => isParticipantCompeting(state, player.participantId))
       .map((player) => ({ id: player.participantId, score: player.totalScore }));
     for (const row of rankScoreEntries(rows)) previousRanks[row.id] = row.rank;
   }
@@ -905,6 +922,9 @@ function startRound(
     teams,
     reveal: null,
     awards: null,
+    roundModeratedByIds: Object.values(state.roster)
+      .filter((participant) => !isCompetingParticipant(participant))
+      .map((participant) => participant.id),
   };
 
   const effects: GameEffect[] = [
@@ -929,22 +949,28 @@ function advanceFromReveal(
   return finishGame(ctx, state);
 }
 
-function buildAwards(state: WordShakeState): WordShakeMatchAwards {
+function buildAwards(
+  state: WordShakeState,
+): Omit<WordShakeMatchAwards, "winnerLabel" | "summary"> {
   const isTeams = state.config.mode === "teams";
-  const longestWord = state.matchLongestWord
-    ? {
-        word: state.matchLongestWord.word,
-        points: state.matchLongestWord.points,
-        ownerName: state.matchLongestWord.ownerName,
-      }
-    : null;
-  const bestWord = state.matchBestWord
-    ? {
-        word: state.matchBestWord.word,
-        points: state.matchBestWord.points,
-        ownerName: state.matchBestWord.ownerName,
-      }
-    : null;
+  const longestWord =
+    state.matchLongestWord &&
+    isMatchAwardOwnerActive(state, state.matchLongestWord.ownerId, isTeams)
+      ? {
+          word: state.matchLongestWord.word,
+          points: state.matchLongestWord.points,
+          ownerName: state.matchLongestWord.ownerName,
+        }
+      : null;
+  const bestWord =
+    state.matchBestWord &&
+    isMatchAwardOwnerActive(state, state.matchBestWord.ownerId, isTeams)
+      ? {
+          word: state.matchBestWord.word,
+          points: state.matchBestWord.points,
+          ownerName: state.matchBestWord.ownerName,
+        }
+      : null;
 
   let mostUniqueWords: { count: number; ownerName: string } | null = null;
   let mostCancelledWords: { count: number; ownerName: string } | null = null;
@@ -967,7 +993,7 @@ function buildAwards(state: WordShakeState): WordShakeMatchAwards {
   } else {
     for (const [participantId, record] of Object.entries(state.players)) {
       const participant = state.roster[participantId];
-      if (!participant) continue;
+      if (!participant || !isCompetingParticipant(participant)) continue;
       if (
         record.uniqueWordCount > 0 &&
         (!mostUniqueWords || record.uniqueWordCount > mostUniqueWords.count)
@@ -993,8 +1019,7 @@ function buildFinalStandings(state: WordShakeState): GameStandingResult[] {
   const isTeams = state.config.mode === "teams";
 
   if (isTeams) {
-    const teamRows = state.teams
-      .filter((team) => team.memberIds.some((id) => state.roster[id] !== undefined))
+    const teamRows = teamsWithCompetingMembers(state)
       .map((team) => ({
         id: team.id,
         name: team.name,
@@ -1028,7 +1053,7 @@ function buildFinalStandings(state: WordShakeState): GameStandingResult[] {
   }
 
   const playerRows = Object.values(state.players)
-    .filter((player) => state.roster[player.participantId] !== undefined)
+    .filter((player) => isParticipantCompeting(state, player.participantId))
     .map((player) => ({
       id: player.participantId,
       name: state.roster[player.participantId]?.nickname ?? "Player",
@@ -1064,7 +1089,7 @@ function finishGame(
   extraEffects: GameEffect[] = [],
 ): TransitionResult<WordShakeState> {
   void ctx;
-  const awards = buildAwards(state);
+  const awardsCore = buildAwards(state);
   const standings = buildFinalStandings(state);
   const isTeams = state.config.mode === "teams";
 
@@ -1077,7 +1102,7 @@ function finishGame(
           name: team.name,
         }))
       : Object.values(state.players)
-          .filter((player) => state.roster[player.participantId] !== undefined)
+          .filter((player) => isParticipantCompeting(state, player.participantId))
           .map((player) => ({
             id: player.participantId,
             score: player.totalScore,
@@ -1095,9 +1120,30 @@ function finishGame(
   const champions = topRows.filter((row) => (rankById.get(row.id) ?? 1) === 1);
   const championNames = joinNames(champions.map((row) => row.name));
   const topScore = champions[0]?.score ?? 0;
+  const hasScoredRounds = state.roundsScored > 0;
+  const hasWinner = hasScoredRounds && topScore > 0;
+
+  let winnerLabel: string;
+  let summary: string;
+  if (!hasScoredRounds) {
+    winnerLabel = "No winner";
+    summary = "No rounds were completed.";
+  } else if (!hasWinner) {
+    winnerLabel = "No winner";
+    summary = "No words were scored this game.";
+  } else {
+    winnerLabel = champions.length > 1 ? `${championNames} tie` : championNames;
+    summary = `${championNames} ${champions.length > 1 ? "share" : "takes"} the crown with ${topScore} points!`;
+  }
+
+  const awards: WordShakeMatchAwards = {
+    ...awardsCore,
+    winnerLabel,
+    summary,
+  };
 
   const highlights: Array<{ label: string; value: string }> = [];
-  if (champions.length > 0) {
+  if (hasWinner && champions.length > 0) {
     highlights.push({
       label:
         champions.length > 1
@@ -1130,17 +1176,12 @@ function finishGame(
   }
   highlights.push({ label: "Rounds played", value: String(state.roundsScored) });
 
-  const summary =
-    champions.length > 0
-      ? `${championNames} ${champions.length > 1 ? "share" : "takes"} the crown with ${topScore} points!`
-      : "Word Shake complete!";
-
   const effects: GameEffect[] = [
     ...extraEffects,
     { type: "clear_all_timers" },
     { type: "cue_sound", cue: "fanfare", audience: "all" },
   ];
-  if (!state.committed) {
+  if (!state.committed && hasScoredRounds) {
     const result: GameFinalResult = {
       gameId: WORDSHAKE_GAME_ID,
       standings,
@@ -1205,6 +1246,7 @@ function buildModeratorSpoiler(state: WordShakeState): WordShakeModeratorSpoiler
   const feed: WordShakeModeratorFeedEntry[] = [];
   for (const [participantId, list] of Object.entries(state.roundSubmissions)) {
     const participant = state.roster[participantId];
+    if (participant && !isCompetingParticipant(participant)) continue;
     for (const sub of list) {
       const team = sub.teamId
         ? state.teams.find((entry) => entry.id === sub.teamId)
@@ -1312,6 +1354,7 @@ export const wordshakeServerModule = defineServerGameModule<
       matchLongestWord: null,
       matchBestWord: null,
       roundsScored: 0,
+      roundModeratedByIds: [],
       committed: false,
     };
 
@@ -1333,6 +1376,12 @@ export const wordshakeServerModule = defineServerGameModule<
       }
       if (!participant.connected) {
         return { state, error: "Reconnect before submitting words." };
+      }
+      if (state.roundModeratedByIds.includes(actor.participantId)) {
+        return {
+          state,
+          error: "You moderated this round — you'll rejoin on the next round.",
+        };
       }
 
       const word = normalizeWordShakeWord(action.word);
@@ -1551,6 +1600,7 @@ export const wordshakeServerModule = defineServerGameModule<
           matchLongestWord: null,
           matchBestWord: null,
           roundsScored: 0,
+          roundModeratedByIds: [],
           committed: false,
         };
         return { state: nextState, effects: [{ type: "clear_all_timers" }] };
@@ -1594,6 +1644,8 @@ export const wordshakeServerModule = defineServerGameModule<
     let players = state.players;
     let teams = state.teams;
     let roundSubmissions = state.roundSubmissions;
+    let roundModeratedByIds = state.roundModeratedByIds;
+    const effects: GameEffect[] = [];
 
     switch (event.type) {
       case "joined":
@@ -1649,11 +1701,15 @@ export const wordshakeServerModule = defineServerGameModule<
         if (isTeams) {
           teams = removeParticipantFromTeams(teams, event.participantId);
         }
+        roundModeratedByIds = roundModeratedByIds.filter(
+          (id) => id !== event.participantId,
+        );
         break;
       }
       case "gm_changed": {
         const existing = roster[event.participantId];
         if (existing) {
+          const wasCompeting = isCompetingParticipant(existing);
           const updated: GameParticipant = {
             ...existing,
             isGm: event.isGm,
@@ -1670,19 +1726,26 @@ export const wordshakeServerModule = defineServerGameModule<
             if (isTeams) {
               teams = addParticipantToTeams(teams, event.participantId, state.config);
             }
-          } else if (isTeams) {
-            // Playing -> Moderating keeps squad seat and earned points intact.
-          } else if (players[event.participantId]) {
-            const record = players[event.participantId]!;
-            if (!hasEarnedStats(record)) {
-              const { [event.participantId]: _removedPlayer, ...restPlayers } = players;
-              void _removedPlayer;
-              players = restPlayers;
-              if (roundSubmissions[event.participantId]) {
-                const { [event.participantId]: _removedSubs, ...restSubs } =
-                  roundSubmissions;
-                void _removedSubs;
-                roundSubmissions = restSubs;
+          } else {
+            // Never delete players[event.participantId] — preserve prior-round
+            // score/stats cleanly if they later switch back to Playing.
+            if (state.phase === "playing") {
+              if (!roundModeratedByIds.includes(event.participantId)) {
+                roundModeratedByIds = [...roundModeratedByIds, event.participantId];
+              }
+              if (wasCompeting) {
+                if (roundSubmissions[event.participantId]) {
+                  const { [event.participantId]: _removedSubs, ...restSubs } =
+                    roundSubmissions;
+                  void _removedSubs;
+                  roundSubmissions = restSubs;
+                }
+                effects.push({
+                  type: "toast",
+                  message: "Switched to Moderating — sitting out this round.",
+                  level: "info",
+                  audience: "all",
+                });
               }
             }
           }
@@ -1693,14 +1756,77 @@ export const wordshakeServerModule = defineServerGameModule<
         break;
     }
 
-    const nextState: WordShakeState = {
+    let nextState: WordShakeState = {
       ...state,
       roster,
       players,
       teams,
       roundSubmissions,
+      roundModeratedByIds,
     };
-    return { state: nextState };
+
+    if (event.type === "left") {
+      // Drop match superlatives owned by a departed player/team so awards
+      // never credit someone who is no longer in the room.
+      if (
+        nextState.matchLongestWord &&
+        !isMatchAwardOwnerActive(
+          nextState,
+          nextState.matchLongestWord.ownerId,
+          isTeams,
+        )
+      ) {
+        nextState = { ...nextState, matchLongestWord: null };
+      }
+      if (
+        nextState.matchBestWord &&
+        !isMatchAwardOwnerActive(nextState, nextState.matchBestWord.ownerId, isTeams)
+      ) {
+        nextState = { ...nextState, matchBestWord: null };
+      }
+
+      if (nextState.phase === "round_reveal" && nextState.reveal) {
+        const activeOwnerKeys = new Set<string>();
+        for (const participant of Object.values(nextState.roster)) {
+          if (!isCompetingParticipant(participant)) continue;
+          activeOwnerKeys.add(participant.id);
+          activeOwnerKeys.add(`player:${participant.id}`);
+        }
+        if (isTeams) {
+          for (const team of teamsWithCompetingMembers(nextState)) {
+            activeOwnerKeys.add(team.id);
+          }
+        }
+        const prunedMeta: Record<string, WordShakeWordMeta> = {};
+        for (const [word, info] of Object.entries(nextState.lastRoundWordMeta)) {
+          const ownerKeys: string[] = [];
+          const ownerNames: string[] = [];
+          for (let i = 0; i < info.ownerKeys.length; i += 1) {
+            const key = info.ownerKeys[i];
+            if (!key || !activeOwnerKeys.has(key)) continue;
+            ownerKeys.push(key);
+            ownerNames.push(info.ownerNames[i] ?? "Player");
+          }
+          if (ownerKeys.length === 0) continue;
+          prunedMeta[word] = {
+            cancelled: info.cancelled,
+            ownerKeys,
+            ownerNames,
+          };
+        }
+        const { [event.participantId]: _removedDelta, ...restDeltas } =
+          nextState.lastRoundDeltas;
+        void _removedDelta;
+        const revealBase: WordShakeState = {
+          ...nextState,
+          lastRoundWordMeta: prunedMeta,
+          lastRoundDeltas: restDeltas,
+        };
+        nextState = { ...revealBase, reveal: buildReveal(revealBase) };
+      }
+    }
+
+    return effects.length > 0 ? { state: nextState, effects } : { state: nextState };
   },
 
   projectState(state, viewer: StateViewer): WordShakeView {
@@ -1732,7 +1858,8 @@ export const wordshakeServerModule = defineServerGameModule<
       !state.paused &&
       isCompeting &&
       me !== undefined &&
-      me.connected;
+      me.connected &&
+      !(viewerParticipantId && state.roundModeratedByIds.includes(viewerParticipantId));
 
     const view: WordShakeView = {
       phase: state.phase,
@@ -1773,12 +1900,7 @@ export const wordshakeServerModule = defineServerGameModule<
     const livePlaying = state.phase === "playing" && keepAll;
 
     if (state.config.mode === "teams") {
-      const baseRows = state.teams
-        .filter(
-          (team) =>
-            team.memberIds.some((id) => state.roster[id] !== undefined) ||
-            team.totalScore > 0,
-        )
+      const baseRows = teamsWithCompetingMembers(state)
         .map((team) => {
           const memberIds = team.memberIds.filter((id) => state.roster[id] !== undefined);
           const pool: WordShakeSubmission[] = [];
@@ -1837,7 +1959,7 @@ export const wordshakeServerModule = defineServerGameModule<
     const baseRows = Object.values(state.players)
       .map((player) => {
         const participant = state.roster[player.participantId];
-        if (!participant) return null;
+        if (!participant || !isCompetingParticipant(participant)) return null;
         const subs = state.roundSubmissions[player.participantId] ?? [];
         const live = subs.reduce((sum, sub) => sum + sub.points, 0);
         return {

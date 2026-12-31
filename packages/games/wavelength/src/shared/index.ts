@@ -377,3 +377,47 @@ export function wavelengthDifficultyLabel(difficulty: Difficulty): string {
 export function wavelengthSideLabel(side: WavelengthBetSide): string {
   return side === "left" ? "Left" : "Right";
 }
+
+/** Display label for the viewer's role chip (fallback guessers are the room). */
+export function wavelengthRoleLabel(
+  role: WavelengthViewerRole,
+  fallbackGuess: boolean,
+): string {
+  if (role === "guesser" && fallbackGuess) return "Room Guesser";
+  switch (role) {
+    case "psychic":
+      return "Psychic";
+    case "guesser":
+      return "Guesser";
+    case "opponent":
+      return "Rival";
+    case "moderator":
+      return "Host";
+    case "stage":
+      return "Stage";
+    case "spectator":
+      return "Spectator";
+  }
+}
+
+/** Team-strip badge for whichever side is currently dialing. */
+export function wavelengthActiveTeamChipLabel(fallbackGuess: boolean): string {
+  return fallbackGuess ? "ROOM ON DIAL" : "ON DIAL";
+}
+
+/** Stable latch key for one-shot clue/needle dispatches within a phase. */
+export function wavelengthActionLatchKey(
+  phase: WavelengthPhase,
+  roundNumber: number,
+  psychicId: string | null,
+): string {
+  return `${phase}:${roundNumber}:${psychicId ?? "none"}`;
+}
+
+/** True when a latched one-shot action key allows another dispatch. */
+export function wavelengthCanFireLatch(
+  latchedKey: string | null,
+  currentKey: string,
+): boolean {
+  return latchedKey !== currentKey;
+}

@@ -93,6 +93,8 @@ export interface NaWhoPromptInternal {
   prompt: string;
   category: string;
   spice: NaWhoSpice;
+  /** Internal-only id of the prompt pool this prompt came from (never projected). */
+  poolId?: string;
 }
 
 export interface NaWhoPromptPoolState {
@@ -389,7 +391,10 @@ function loadPromptPools(
   const pools: NaWhoPromptPoolState[] = loaded.map((pool) => ({
     packId: pool.packId,
     title: pool.title,
-    deck: shuffleArray(pool.prompts, ctx.random),
+    deck: shuffleArray(
+      pool.prompts.map((prompt) => ({ ...prompt, poolId: pool.packId })),
+      ctx.random,
+    ),
     discard: [],
   }));
 
@@ -400,10 +405,14 @@ function buildFallbackPool(state: NaWhoState, ctx: GameContext): NaWhoPromptPool
   const prompts = builtinFallbackPrompts(state.config.packIds[0]);
   if (prompts.length === 0) return null;
   const pack = NAWHO_BUILTIN_PACKS[0];
+  const packId = pack?.id ?? "builtin-nawho-chill";
   return {
-    packId: pack?.id ?? "builtin-nawho-chill",
+    packId,
     title: pack?.title ?? "Chill & Relatable",
-    deck: shuffleArray(prompts, ctx.random),
+    deck: shuffleArray(
+      prompts.map((prompt) => ({ ...prompt, poolId: packId })),
+      ctx.random,
+    ),
     discard: [],
   };
 }
@@ -418,6 +427,13 @@ function drawPromptFrom(state: NaWhoState, ctx: GameContext): NaWhoPromptInterna
 
   const poolCount = state.promptPools.length;
   if (poolCount === 0) return null;
+
+  const current = state.currentPrompt;
+  const currentPoolIndex = current?.poolId
+    ? state.promptPools.findIndex((pool) => pool.packId === current.poolId)
+    : poolCount === 1
+      ? 0
+      : -1;
 
   const refill = (pool: NaWhoPromptPoolState): void => {
     if (pool.deck.length === 0 && pool.discard.length > 0) {
@@ -439,10 +455,25 @@ function drawPromptFrom(state: NaWhoState, ctx: GameContext): NaWhoPromptInterna
   }
 
   if (chosenIndex === -1) {
-    // Every deck is dry: refill all pools from their discard piles.
-    for (const pool of state.promptPools) {
-      if (pool.discard.length > 0) {
-        pool.deck = shuffleArray([...pool.deck, ...pool.discard], ctx.random);
+    // Every deck is dry: recycle each pool's own discard pile, and if a pool has no
+    // other prompts left, recycle that pool's current prompt too (e.g. a 1-prompt pack).
+    for (let idx = 0; idx < poolCount; idx += 1) {
+      const pool = state.promptPools[idx];
+      if (!pool) continue;
+      const recycled = [...pool.deck, ...pool.discard];
+      if (current && idx === currentPoolIndex) {
+        recycled.push(current);
+      }
+      if (recycled.length > 0) {
+        const seen = new Set<string>();
+        pool.deck = shuffleArray(
+          recycled.filter((item) => {
+            if (seen.has(item.id)) return false;
+            seen.add(item.id);
+            return true;
+          }),
+          ctx.random,
+        );
         pool.discard = [];
       }
     }
@@ -457,12 +488,9 @@ function drawPromptFrom(state: NaWhoState, ctx: GameContext): NaWhoPromptInterna
   }
 
   if (chosenIndex === -1) {
-    // Last resort: always guarantee a playable built-in deck.
-    const fallbackPrompts = builtinFallbackPrompts(state.config.packIds[0]);
-    const targetPool = state.promptPools[0];
-    if (!targetPool || fallbackPrompts.length === 0) return null;
-    targetPool.deck = shuffleArray(fallbackPrompts, ctx.random);
-    chosenIndex = 0;
+    // No playable prompts exist in any configured pool; never leak a built-in pack
+    // into a custom-pack game.
+    return null;
   }
 
   const pool = state.promptPools[chosenIndex];
@@ -470,8 +498,12 @@ function drawPromptFrom(state: NaWhoState, ctx: GameContext): NaWhoPromptInterna
   const prompt = pool.deck.shift();
   if (!prompt) return null;
 
-  if (state.currentPrompt) {
-    pool.discard.push({ ...state.currentPrompt });
+  if (current && current.id !== prompt.id) {
+    const originIndex = currentPoolIndex >= 0 ? currentPoolIndex : chosenIndex;
+    const origin = state.promptPools[originIndex] ?? pool;
+    if (!origin.discard.some((item) => item.id === current.id)) {
+      origin.discard.push({ ...current });
+    }
   }
   state.currentPrompt = { ...prompt };
   state.packCursor = (chosenIndex + 1) % poolCount;
@@ -538,7 +570,7 @@ function buildRoundResult(state: NaWhoState): NaWhoRoundResultInternal | null {
   // Landslide = a SOLE winner captured at least 50% of all votes cast.
   // Exact ties (e.g. 2-2 or a 1-1 two-vote split) are never a landslide.
   const landslide =
-    winnerIds.length === 1 && totalVotes > 0 && maxVotes * 2 >= totalVotes;
+    winnerIds.length === 1 && totalVotes >= 2 && maxVotes * 2 >= totalVotes;
   const pointsPerMatchingVoter =
     NAWHO_MATCH_POINTS + (landslide ? NAWHO_LANDSLIDE_BONUS_POINTS : 0);
   const matchingVoterIds = validVotes
@@ -672,6 +704,7 @@ function closeVoting(state: NaWhoState, effects: GameEffect[]): boolean {
 
 function maybeAutoCloseVoting(state: NaWhoState, effects: GameEffect[]): void {
   if (state.phase !== "voting") return;
+  if (state.paused) return;
   if (!allConnectedVoted(state)) return;
   closeVoting(state, effects);
 }
@@ -1012,15 +1045,18 @@ function handleGmPauseToggle(
   if (state.phase === "voting") {
     const next = cloneState(state);
     next.paused = !next.paused;
-    return {
-      state: next,
-      effects: [
-        {
-          type: next.paused ? "pause_timer" : "resume_timer",
-          timerId: NAWHO_VOTING_TIMER_ID,
-        },
-      ],
-    };
+    if (next.paused) {
+      return {
+        state: next,
+        effects: [{ type: "pause_timer", timerId: NAWHO_VOTING_TIMER_ID }],
+      };
+    }
+    const effects: GameEffect[] = [];
+    maybeAutoCloseVoting(next, effects);
+    if (next.phase === "voting") {
+      effects.unshift({ type: "resume_timer", timerId: NAWHO_VOTING_TIMER_ID });
+    }
+    return { state: next, effects };
   }
   if (state.phase === "reveal" && state.defendActive && state.config.defendSeconds > 0) {
     const next = cloneState(state);
@@ -1126,7 +1162,13 @@ export function handleParticipantChange(
       entry.connected = event.type === "reconnected";
       const effects: GameEffect[] = [];
       if (event.type === "disconnected") {
-        maybeAutoCloseVoting(next, effects);
+        // Don't close voting just because an un-voted player hit a reload/network blip;
+        // let the timer run so they can reconnect and vote. Only auto-close if they had
+        // already voted (or were not competing) and everyone else is done.
+        const hadVoted = next.votes[event.participantId] !== undefined;
+        if (hadVoted || !entry.competing) {
+          maybeAutoCloseVoting(next, effects);
+        }
         cleanupDefendForDepartedWinners(next, effects);
       }
       return { state: next, effects: effects.length > 0 ? effects : undefined };

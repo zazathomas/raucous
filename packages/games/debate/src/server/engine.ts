@@ -139,6 +139,8 @@ export interface DebateState {
   topicPools: DebateTopicPoolState[];
   packCursor: number;
   currentTopic: DebateTopicInternal | null;
+  /** Pack id of the pool that supplied the current topic (for clean recycling). */
+  currentTopicPoolId: string | null;
   roundIndex: number;
   totalRounds: number;
   /** Entity id -> stance (participant id in solo, team id in teams mode). */
@@ -229,6 +231,7 @@ function cloneState(state: DebateState): DebateState {
       discard: pool.discard.map((t) => ({ ...t })),
     })),
     currentTopic: state.currentTopic ? { ...state.currentTopic } : null,
+    currentTopicPoolId: state.currentTopicPoolId,
     stances: { ...state.stances },
     teamSpokespeople: { ...state.teamSpokespeople },
     speakerQueue: [...state.speakerQueue],
@@ -440,6 +443,16 @@ function drawTopicFrom(state: DebateState, ctx: GameContext): DebateTopicInterna
   const poolCount = state.topicPools.length;
   if (poolCount === 0) return null;
 
+  // Recycle the current topic back into the pool that supplied it before
+  // checking for refills, so tiny custom packs never fall back to built-ins.
+  if (state.currentTopic) {
+    const originPool =
+      (state.currentTopicPoolId
+        ? state.topicPools.find((pool) => pool.packId === state.currentTopicPoolId)
+        : undefined) ?? state.topicPools[0];
+    originPool?.discard.push({ ...state.currentTopic });
+  }
+
   const refill = (pool: DebateTopicPoolState): void => {
     if (pool.deck.length === 0 && pool.discard.length > 0) {
       pool.deck = shuffleArray(pool.discard, ctx.random);
@@ -477,24 +490,16 @@ function drawTopicFrom(state: DebateState, ctx: GameContext): DebateTopicInterna
     }
   }
 
-  if (chosenIndex === -1) {
-    // Last resort: always guarantee a playable built-in deck.
-    const fallbackTopics = builtinFallbackTopics(state.config.packIds[0]);
-    const targetPool = state.topicPools[0];
-    if (!targetPool || fallbackTopics.length === 0) return null;
-    targetPool.deck = shuffleArray(fallbackTopics, ctx.random);
-    chosenIndex = 0;
-  }
+  // No built-in fallback here: custom packs must only ever draw their own motions.
+  if (chosenIndex === -1) return null;
 
   const pool = state.topicPools[chosenIndex];
   if (!pool) return null;
   const topic = pool.deck.shift();
   if (!topic) return null;
 
-  if (state.currentTopic) {
-    pool.discard.push({ ...state.currentTopic });
-  }
   state.currentTopic = { ...topic };
+  state.currentTopicPoolId = pool.packId;
   state.packCursor = (chosenIndex + 1) % poolCount;
   return state.currentTopic;
 }
@@ -872,7 +877,7 @@ function closeJudging(state: DebateState, effects: GameEffect[]): void {
   const totalVotes = validCount + invalidCount;
   const eligibleVoterCount = getEligibleVoters(state).length;
   const validPercent = totalVotes > 0 ? Math.round((validCount / totalVotes) * 100) : 0;
-  const passed = totalVotes > 0 && validCount * 2 >= totalVotes;
+  const passed = totalVotes > 0 && validCount * 2 > totalVotes;
   const unanimous = totalVotes >= 2 && validCount === totalVotes;
 
   let pointsAwarded = 0;
@@ -990,20 +995,21 @@ function computePodiumOutcome(state: DebateState): PodiumOutcome {
     const winners = rankedTeams.filter((row) => row.rank === 1);
     const winnerNames = winners.map((row) => row.team.name);
     const topScore = winners[0]?.score ?? 0;
-    winnerLabel =
-      winnerNames.length === 0
-        ? "No winner"
-        : winnerNames.length <= 1
-          ? (winnerNames[0] ?? "No winner")
-          : `${winnerNames.join(" & ")} tie`;
-    summary =
-      winnerNames.length === 0
-        ? "No one competed in this game."
-        : winnerNames.length <= 1
-          ? `${winnerNames[0] ?? "Nobody"} won with ${topScore} ${
-              topScore === 1 ? "point" : "points"
-            }!`
-          : `${winnerNames.join(" & ")} tied at ${topScore}!`;
+    if (winnerNames.length === 0) {
+      winnerLabel = "No winner";
+      summary = "No one competed in this game.";
+    } else if (topScore <= 0) {
+      winnerLabel = "No winner";
+      summary = "No points were scored this debate.";
+    } else if (winnerNames.length === 1) {
+      winnerLabel = winnerNames[0] ?? "No winner";
+      summary = `${winnerLabel} won with ${topScore} ${topScore === 1 ? "point" : "points"}!`;
+    } else {
+      winnerLabel = `${winnerNames.join(" & ")} tie`;
+      summary = `${winnerNames.join(" & ")} tied at ${topScore} ${
+        topScore === 1 ? "point" : "points"
+      }!`;
+    }
   } else {
     const rankedCandidates = state.roster.filter(
       (p) =>
@@ -1029,20 +1035,21 @@ function computePodiumOutcome(state: DebateState): PodiumOutcome {
     const winners = rankedPlayers.filter((row) => row.rank === 1);
     const winnerNames = winners.map((row) => row.name);
     const topScore = winners[0]?.score ?? 0;
-    winnerLabel =
-      winnerNames.length === 0
-        ? "No winner"
-        : winnerNames.length <= 1
-          ? (winnerNames[0] ?? "No winner")
-          : `${winnerNames.join(" & ")} tie`;
-    summary =
-      winnerNames.length === 0
-        ? "No one competed in this game."
-        : winnerNames.length <= 1
-          ? `${winnerNames[0] ?? "Nobody"} took the crown with ${topScore} ${
-              topScore === 1 ? "point" : "points"
-            }!`
-          : `${winnerNames.join(" & ")} tied at ${topScore}!`;
+    if (winnerNames.length === 0) {
+      winnerLabel = "No winner";
+      summary = "No one competed in this game.";
+    } else if (topScore <= 0) {
+      winnerLabel = "No winner";
+      summary = "No points were scored this debate.";
+    } else if (winnerNames.length === 1) {
+      winnerLabel = winnerNames[0] ?? "No winner";
+      summary = `${winnerLabel} took the crown with ${topScore} ${
+        topScore === 1 ? "point" : "points"
+      }!`;
+    } else {
+      winnerLabel = `${winnerNames.join(" & ")} tie`;
+      summary = `${winnerNames.join(" & ")} tied at ${topScore}!`;
+    }
   }
 
   // Most Persuasive: highest total score among competing entities.
@@ -1152,6 +1159,7 @@ export function createInitialState(
     topicPools: pools,
     packCursor: 0,
     currentTopic: null,
+    currentTopicPoolId: null,
     roundIndex: 0,
     totalRounds: config.roundCount,
     stances: {},

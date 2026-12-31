@@ -30,9 +30,14 @@ import {
   DOORDRINK_TABLE_SAFE_POINTS,
   DOORDRINK_TURN_SECONDS_OPTIONS,
   DOORDRINK_TURN_TIMER_ID,
+  DOORDRINK_BUILTIN_TABLE_CARD_COUNTS,
+  DOORDRINK_BUILTIN_PACK_IDS as SHARED_BUILTIN_PACK_IDS,
   DoOrDrinkActionSchema,
   DoOrDrinkConfigSchema,
+  doOrDrinkCanSkipCard,
   doOrDrinkCardPrompt,
+  doOrDrinkPackCardCount,
+  doOrDrinkPodiumSelfLabel,
   doOrDrinkShotChampionLabel,
   doOrDrinkSpiceForPackId,
   doOrDrinkSpiceLabel,
@@ -1927,5 +1932,102 @@ describe("Do or Drink full game flow, leaderboard & podium", () => {
       "Ada & Ben (6 shots)",
     );
     expect(podium?.bravest).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Regression tests                                                           */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink regression fixes", () => {
+  it("stale expectedCardId on gm_skip_card is an idempotent no-op", () => {
+    const pack = customPack("custom-skip-stale", [
+      { type: "solo", prompt: "First card" },
+      { type: "solo", prompt: "Second card" },
+      { type: "solo", prompt: "Third card" },
+    ]);
+    const { ctx, state: intro } = start(
+      CORE,
+      { packIds: ["custom-skip-stale"], turnSeconds: 0 },
+      { packs: [pack] },
+    );
+    const firstId = intro.currentCard?.id ?? "";
+    expect(firstId).toMatch(/^custom-skip-stale-[123]$/);
+
+    const skipped = handleAction(ctx, intro, actorOf(MOD_GM), {
+      type: "gm_skip_card",
+      expectedCardId: firstId,
+    });
+    expect(skipped.error).toBeUndefined();
+    const secondId = skipped.state.currentCard?.id ?? "";
+    expect(secondId).not.toBe(firstId);
+
+    // Double-tap replay: stale expectedCardId must not burn the next card.
+    const replay = handleAction(ctx, skipped.state, actorOf(MOD_GM), {
+      type: "gm_skip_card",
+      expectedCardId: firstId,
+    });
+    expect(replay.error).toBeUndefined();
+    expect(replay.state).toBe(skipped.state);
+    expect(replay.state.currentCard?.id).toBe(secondId);
+
+    // Client latch helper mirrors the guard.
+    expect(doOrDrinkCanSkipCard(null, firstId)).toBe(true);
+    expect(doOrDrinkCanSkipCard(firstId, firstId)).toBe(false);
+    expect(doOrDrinkCanSkipCard(firstId, secondId)).toBe(true);
+  });
+
+  it("keeps a table-only custom pack when includeTableCards is off and toasts", () => {
+    const pack = customPack("custom-table-only", [
+      { type: "table", prompt: "Table only one", shots: 1 },
+      { type: "table", prompt: "Table only two", shots: 2 },
+    ]);
+    const ctx = makeCtx(CORE, { packs: [...DOORDRINK_BUILTIN_PACKS, pack] });
+    const config = parseConfig({
+      packIds: ["custom-table-only"],
+      includeTableCards: false,
+      turnSeconds: 0,
+    });
+    const result = createInitialState(ctx, config);
+
+    expect(result.state.cardPools).toHaveLength(1);
+    expect(result.state.cardPools[0]?.packId).toBe("custom-table-only");
+    expect(result.state.packTitles).toEqual(["Pack custom-table-only"]);
+    expect(result.state.currentCard?.type).toBe("table");
+    expect(["Table only one", "Table only two"]).toContain(result.state.currentCard?.prompt);
+
+    const toasts = effectsOfType(result.effects, "toast");
+    expect(toasts.some((t) =>
+      t.message.includes("Selected pack only has table cards"),
+    )).toBe(true);
+  });
+
+  it("podium self summary avoids fake #1 on an all-zero game", () => {
+    expect(doOrDrinkPodiumSelfLabel({ rank: 1, score: 0 }, true)).toBe(
+      "Pure Vibes — 0 pts on the board",
+    );
+    expect(doOrDrinkPodiumSelfLabel({ rank: 1, score: 0 }, false)).toBe(
+      "You finished #1 with 0 pts",
+    );
+    expect(doOrDrinkPodiumSelfLabel({ rank: 2, score: 100 }, false)).toBe(
+      "You finished #2 with 100 pts",
+    );
+  });
+
+  it("deck-size helper subtracts built-in table cards and matches pack data", () => {
+    for (const pack of DOORDRINK_BUILTIN_PACKS) {
+      const actualTable = pack.items.filter((card) => card.type === "table").length;
+      expect(DOORDRINK_BUILTIN_TABLE_CARD_COUNTS[pack.id]).toBe(actualTable);
+      expect(doOrDrinkPackCardCount(pack.id, pack.itemCount, true)).toBe(pack.itemCount);
+      expect(doOrDrinkPackCardCount(pack.id, pack.itemCount, false)).toBe(
+        pack.itemCount - actualTable,
+      );
+    }
+    // Unknown custom packs count all cards (engine keeps them if table-only).
+    expect(doOrDrinkPackCardCount("custom-unknown", 6, false)).toBe(6);
+    // Every built-in flag is represented.
+    for (const id of SHARED_BUILTIN_PACK_IDS) {
+      expect(DOORDRINK_BUILTIN_TABLE_CARD_COUNTS[id]).toBeGreaterThan(0);
+    }
   });
 });

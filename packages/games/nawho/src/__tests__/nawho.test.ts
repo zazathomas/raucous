@@ -1687,7 +1687,7 @@ describe("Na Who? participant change handling", () => {
     expect(reveal?.tallies[0]?.voterIds).toEqual(["ada", "cy", "fifi"]);
   });
 
-  it("auto-reveals when a disconnected holdout drops and excludes them from eligibility", () => {
+  it("does not auto-reveal when an un-voted holdout disconnects mid-voting (reload/blip safe)", () => {
     const { ctx, state: intro } = start([ADA, BEN, CY, DEE, MOD_GM]);
     let state = noError(act(ctx, intro, actorOf(MOD_GM), { type: "gm_next" }));
     state = vote(ctx, state, ADA, BEN.id);
@@ -1701,15 +1701,12 @@ describe("Na Who? participant change handling", () => {
       participantId: DEE.id,
     });
     state = disconnectResult.state;
-    expect(state.phase).toBe("reveal");
-    expect(effectsOfType(disconnectResult.effects, "schedule_timer").some(
-      (e) => e.timerId === NAWHO_DEFEND_TIMER_ID,
-    )).toBe(true);
-    expect(viewOf(state, viewerOf(ADA)).reveal?.totalVotes).toBe(3);
+    expect(state.phase).toBe("voting");
     expect(viewOf(state, viewerOf(DEE)).players.find((p) => p.id === "dee")?.connected).toBe(
       false,
     );
 
+    // Reconnecting restores their vote right and the round can finish cleanly.
     const reconnected = handleParticipantChange(ctx, state, {
       type: "reconnected",
       participantId: DEE.id,
@@ -1717,6 +1714,114 @@ describe("Na Who? participant change handling", () => {
     expect(
       viewOf(reconnected, viewerOf(DEE)).players.find((p) => p.id === "dee")?.connected,
     ).toBe(true);
+    state = vote(ctx, reconnected, DEE, BEN.id);
+    expect(state.phase).toBe("reveal");
+    expect(viewOf(state, viewerOf(ADA)).reveal?.totalVotes).toBe(4);
+  });
+
+  it("auto-reveals when a player who already voted disconnects and the rest are done", () => {
+    const { ctx, state: intro } = start([ADA, BEN, CY, DEE, MOD_GM]);
+    let state = noError(act(ctx, intro, actorOf(MOD_GM), { type: "gm_next" }));
+    state = vote(ctx, state, ADA, BEN.id);
+    state = vote(ctx, state, BEN, CY.id);
+    // CY hasn't voted and drops — voting stays open (reload-safe).
+    state = handleParticipantChange(ctx, state, {
+      type: "disconnected",
+      participantId: CY.id,
+    }).state;
+    expect(state.phase).toBe("voting");
+    // DEE also hasn't voted and drops — still open.
+    state = handleParticipantChange(ctx, state, {
+      type: "disconnected",
+      participantId: DEE.id,
+    }).state;
+    expect(state.phase).toBe("voting");
+
+    // Now ADA (who already voted) drops; the only connected player left (BEN) has voted.
+    const adaDrop = handleParticipantChange(ctx, state, {
+      type: "disconnected",
+      participantId: ADA.id,
+    });
+    expect(adaDrop.state.phase).toBe("reveal");
+  });
+
+  it("never auto-closes voting while paused, and closes on resume if everyone already voted", () => {
+    const { ctx, state: intro } = start([ADA, BEN, CY, MOD_GM]);
+    let state = noError(act(ctx, intro, actorOf(MOD_GM), { type: "gm_next" }));
+    state = noError(act(ctx, state, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(state.paused).toBe(true);
+
+    const kicked = handleParticipantChange(ctx, state, { type: "left", participantId: CY.id });
+    state = kicked.state;
+    expect(state.phase).toBe("voting");
+    expect(state.paused).toBe(true);
+
+    const resumedResult = act(ctx, state, actorOf(MOD_GM), { type: "gm_pause_toggle" });
+    const resumed = noError(resumedResult);
+    expect(resumed.paused).toBe(false);
+    // Nobody has voted yet, so it stays in voting and resumes the timer.
+    expect(resumed.phase).toBe("voting");
+    expect(
+      effectsOfType(resumedResult.effects, "resume_timer").some(
+        (e) => e.timerId === NAWHO_VOTING_TIMER_ID,
+      ),
+    ).toBe(true);
+  });
+
+  it("closes voting cleanly on resume when all remaining players voted while paused", () => {
+    const { ctx, state: intro } = start([ADA, BEN, CY, DEE, MOD_GM]);
+    let state = noError(act(ctx, intro, actorOf(MOD_GM), { type: "gm_next" }));
+    state = vote(ctx, state, ADA, CY.id);
+    state = vote(ctx, state, BEN, CY.id);
+    state = vote(ctx, state, CY, BEN.id);
+    state = noError(act(ctx, state, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(state.paused).toBe(true);
+
+    // Kicking the un-voted player while paused must not close the round early.
+    const kicked = handleParticipantChange(ctx, state, { type: "left", participantId: DEE.id });
+    expect(kicked.state.phase).toBe("voting");
+    expect(kicked.state.paused).toBe(true);
+
+    const resumedResult = act(ctx, kicked.state, actorOf(MOD_GM), { type: "gm_pause_toggle" });
+    const resumed = noError(resumedResult);
+    expect(resumed.phase).toBe("reveal");
+    expect(effectsOfType(resumedResult.effects, "clear_timer").some(
+      (e) => e.timerId === NAWHO_VOTING_TIMER_ID,
+    )).toBe(true);
+  });
+
+  it("does not award the landslide bonus for a lone vote on partial turnout (1 of 3)", () => {
+    const { ctx, state: intro } = start([ADA, BEN, CY, MOD_GM], { roundCount: 5 });
+    let state = noError(act(ctx, intro, actorOf(MOD_GM), { type: "gm_next" }));
+    state = vote(ctx, state, ADA, BEN.id);
+    expect(state.phase).toBe("voting");
+    const timedOut = handleTimer(state, NAWHO_VOTING_TIMER_ID).state;
+    expect(timedOut.phase).toBe("reveal");
+    const reveal = viewOf(timedOut, viewerOf(ADA)).reveal;
+    expect(reveal?.totalVotes).toBe(1);
+    expect(reveal?.maxVotes).toBe(1);
+    expect(reveal?.landslide).toBe(false);
+    expect(reveal?.pointsPerMatchingVoter).toBe(100);
+    expect(timedOut.participantScores).toEqual({ ada: 100 });
+  });
+
+  it("recycles a 1-prompt custom pack without leaking built-in Chill prompts", () => {
+    const single = customPack("one-pack", [
+      { prompt: "Show up late to their own surprise party", spice: "chill" },
+    ]);
+    const { ctx, state } = start(CORE, { packIds: ["one-pack"], roundCount: 5 }, {
+      packs: [single],
+    });
+    let current = noError(act(ctx, state, actorOf(MOD_GM), { type: "gm_next" }));
+    for (let round = 0; round < 5; round += 1) {
+      expect(current.currentPrompt?.id).toBe("one-pack-1");
+      current = playMajorityCrown(ctx, current, BEN);
+      expect(current.phase).toBe("reveal");
+      current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    }
+    expect(current.phase).toBe("final_podium");
+    expect(current.history).toHaveLength(5);
+    expect(current.history.every((entry) => entry.prompt.id === "one-pack-1")).toBe(true);
   });
 
   it("does not auto-reveal on disconnect while a connected player still hasn't voted", () => {

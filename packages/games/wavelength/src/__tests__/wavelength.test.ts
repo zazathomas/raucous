@@ -23,7 +23,11 @@ import {
   WAVELENGTH_MANIFEST,
   WavelengthActionSchema,
   WavelengthConfigSchema,
+  wavelengthActionLatchKey,
+  wavelengthActiveTeamChipLabel,
+  wavelengthCanFireLatch,
   wavelengthPointsForTier,
+  wavelengthRoleLabel,
   wavelengthTierForDistance,
   wavelengthTierLabel,
 } from "../shared/index.js";
@@ -1372,5 +1376,214 @@ describe("GM controls: skip_psychic & force_reveal", () => {
     expect(benGuess?.points).toBe(3);
     expect(cueCues(forced.effects)[0]).toBe("shutter_reveal");
     expect(forced.effects.some((e) => e.type === "clear_timer")).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Regression fixes                                                           */
+/* -------------------------------------------------------------------------- */
+
+describe("On The Dial regression fixes", () => {
+  it("does not lock a phantom 50 when the only active-team guesser transiently disconnects", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY, DEE, MOD_GM], TEAM_CONFIG);
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Hold on" });
+    expect(clue.state.phase).toBe("guess");
+    expect(clue.state.teamDraftTouched).toBe(false);
+
+    const dropped = handleParticipantChange(ctx, clue.state, {
+      type: "disconnected",
+      participantId: "ben",
+    });
+    expect(dropped.state.phase).toBe("guess");
+    expect(dropped.state.teamGuessPos).toBeNull();
+    expect(dropped.state.teamDraftPos).toBe(50);
+    expect(dropped.state.fallbackGuess).toBe(false);
+    expect(dropped.state.participantScores).toEqual({});
+
+    // Reconnecting resumes the untouched shared needle.
+    const back = handleParticipantChange(ctx, dropped.state, {
+      type: "reconnected",
+      participantId: "ben",
+    });
+    const needle = guessPos(initial.targetPos!, 8);
+    const moved = act(ctx, back.state, actorOf(BEN), { type: "set_guess", position: needle });
+    expect(moved.state.teamDraftTouched).toBe(true);
+    expect(moved.state.teamDraftPos).toBe(needle);
+
+    // A touched draft is still locked at its real position on disconnect.
+    const droppedTouched = handleParticipantChange(ctx, moved.state, {
+      type: "disconnected",
+      participantId: "ben",
+    });
+    expect(droppedTouched.state.phase).toBe("bet");
+    expect(droppedTouched.state.teamGuessPos).toBe(needle);
+  });
+
+  it("switches to room fallback when the active squad's last guesser leaves untouched", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY, DEE, MOD_GM], TEAM_CONFIG);
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Alone" });
+
+    const left = handleParticipantChange(ctx, clue.state, {
+      type: "left",
+      participantId: "ben",
+    });
+    expect(left.state.phase).toBe("guess");
+    expect(left.state.fallbackGuess).toBe(true);
+    expect(left.state.teamGuessPos).toBeNull();
+    expect(left.state.teamDraftTouched).toBe(false);
+    expect(left.state.teams.find((t) => t.id === TEAM_PRESETS[0].id)?.memberIds).toEqual(["ada"]);
+    expect(left.state.participantScores).toEqual({});
+    expect((left.effects ?? []).some((e) => e.type === "toast")).toBe(true);
+
+    // Rival players become room guessers (not "Rival").
+    const cyView = view(left.state, viewerOf(CY));
+    expect(cyView.viewerRole).toBe("guesser");
+    expect(cyView.canSetGuess).toBe(true);
+    expect(wavelengthRoleLabel(cyView.viewerRole, true)).toBe("Room Guesser");
+    expect(wavelengthActiveTeamChipLabel(true)).toBe("ROOM ON DIAL");
+
+    const target = left.state.targetPos!;
+    const cyGuess = act(ctx, left.state, actorOf(CY), {
+      type: "set_guess",
+      position: guessPos(target, 30),
+      locked: true,
+    });
+    const deeGuess = act(ctx, cyGuess.state, actorOf(DEE), {
+      type: "set_guess",
+      position: guessPos(target, 32),
+      locked: true,
+    });
+    expect(deeGuess.state.phase).toBe("reveal");
+    expect(deeGuess.state.roundResult?.fallbackGuess).toBe(true);
+    expect(deeGuess.state.roundResult?.tier).toBe("miss");
+    expect(deeGuess.state.participantScores).toEqual({});
+    expect(deeGuess.state.teams.every((t) => t.score === 0)).toBe(true);
+  });
+
+  it("switches to room fallback when the last guesser becomes a GM mid-guess", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY, DEE, MOD_GM], TEAM_CONFIG);
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Promoted" });
+    const changed = handleParticipantChange(ctx, clue.state, {
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(changed.state.phase).toBe("guess");
+    expect(changed.state.fallbackGuess).toBe(true);
+    expect(changed.state.teamGuessPos).toBeNull();
+    expect(changed.state.teamDraftTouched).toBe(false);
+  });
+
+  it("cleanly skips the round when the active squad loses its last guesser with no rivals", () => {
+    const config = {
+      mode: "teams" as const,
+      totalRounds: 2,
+      teamCount: 2,
+      useRoomTeams: false,
+      enableStealBet: true,
+      teamAssignments: {
+        ada: TEAM_PRESETS[0].id,
+        ben: TEAM_PRESETS[0].id,
+      },
+    };
+    const { ctx, initial } = setup([ADA, BEN, MOD_GM], config);
+    expect(initial.fallbackGuess).toBe(false);
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Solo squad" });
+    const left = handleParticipantChange(ctx, clue.state, {
+      type: "left",
+      participantId: "ben",
+    });
+    expect(left.state.phase).toBe("reveal");
+    expect(left.state.skippedRound).toBe(true);
+    expect(left.state.teamGuessPos).toBeNull();
+    expect(left.state.roundResult?.skipped).toBe(true);
+    expect(left.state.roundResult?.tier).toBe("miss");
+    expect(left.state.participantScores).toEqual({});
+    expect((left.effects ?? []).some((e) => e.type === "toast")).toBe(true);
+  });
+
+  it("never crowns or lists an emptied 0-member squad", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY, DEE, MOD_GM], TEAM_CONFIG);
+    const target1 = initial.targetPos!;
+    const clue1 = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "First" });
+    const guess1 = act(ctx, clue1.state, actorOf(BEN), {
+      type: "set_guess",
+      position: target1,
+      locked: true,
+    });
+    const reveal1 = act(ctx, guess1.state, actorOf(MOD_GM), { type: "force_reveal" });
+    expect(reveal1.state.teams.find((t) => t.id === TEAM_PRESETS[0].id)?.score).toBe(4);
+
+    const r2 = act(ctx, reveal1.state, actorOf(MOD_GM), { type: "next_round" });
+    const target2 = r2.state.targetPos!;
+    const clue2 = act(ctx, r2.state, actorOf(CY), { type: "submit_clue", clue: "Second" });
+    const guess2 = act(ctx, clue2.state, actorOf(DEE), {
+      type: "set_guess",
+      position: target2,
+      locked: true,
+    });
+    const reveal2 = act(ctx, guess2.state, actorOf(MOD_GM), { type: "force_reveal" });
+    expect(reveal2.state.teams.find((t) => t.id === TEAM_PRESETS[1].id)?.score).toBe(4);
+
+    // Both rival players leave: the squad is a ghost with 4 points still attached.
+    const leftCy = handleParticipantChange(ctx, reveal2.state, {
+      type: "left",
+      participantId: "cy",
+    });
+    const leftDee = handleParticipantChange(ctx, leftCy.state, {
+      type: "left",
+      participantId: "dee",
+    });
+    expect(leftDee.state.teams.find((t) => t.id === TEAM_PRESETS[1].id)?.memberIds).toEqual([]);
+
+    const finished = act(ctx, leftDee.state, actorOf(MOD_GM), { type: "next_round" });
+    expect(finished.state.phase).toBe("podium");
+    expect(finished.state.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+    expect(finished.state.podium?.summary).not.toContain("tie");
+
+    const board = getLeaderboard(finished.state)!;
+    expect(board.entries).toHaveLength(1);
+    expect(board.entries[0]?.label).toBe(TEAM_PRESETS[0].name);
+    expect(board.secondaryEntries?.map((e) => e.id)).toEqual(["ada", "ben"]);
+
+    const commit = (finished.effects ?? []).find((e) => e.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      expect(commit.result.standings.map((s) => s.teamId)).toEqual([
+        TEAM_PRESETS[0].id,
+        TEAM_PRESETS[0].id,
+      ]);
+    }
+  });
+
+  it("uses No winner / Nobody scored copy when every round is scoreless", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY, MOD_GM], { mode: "solo", totalRounds: 2 });
+    const r1 = handleTimer(ctx, initial, WAVELENGTH_TIMER_ID);
+    const r2 = act(ctx, r1.state, actorOf(MOD_GM), { type: "next_round" });
+    const r2done = handleTimer(ctx, r2.state, WAVELENGTH_TIMER_ID);
+    const finished = act(ctx, r2done.state, actorOf(MOD_GM), { type: "next_round" });
+    expect(finished.state.phase).toBe("podium");
+    expect(finished.state.podium?.winnerLabel).toBe("No winner");
+    expect(finished.state.podium?.summary).toBe("Nobody scored a point this game.");
+
+    const teamGame = setup([ADA, BEN, CY, DEE, MOD_GM], TEAM_CONFIG);
+    const t1 = handleTimer(ctx, teamGame.initial, WAVELENGTH_TIMER_ID);
+    const t2 = act(ctx, t1.state, actorOf(MOD_GM), { type: "next_round" });
+    const t2done = handleTimer(ctx, t2.state, WAVELENGTH_TIMER_ID);
+    const teamFinished = act(ctx, t2done.state, actorOf(MOD_GM), { type: "next_round" });
+    expect(teamFinished.state.phase).toBe("podium");
+    expect(teamFinished.state.podium?.winnerLabel).toBe("No winner");
+    expect(teamFinished.state.podium?.summary).toBe("Nobody scored a point this game.");
+  });
+
+  it("latches one-shot clue/needle dispatches until phase, round or psychic changes", () => {
+    const clueKey = wavelengthActionLatchKey("clue", 1, "ada");
+    expect(wavelengthCanFireLatch(null, clueKey)).toBe(true);
+    expect(wavelengthCanFireLatch(clueKey, clueKey)).toBe(false);
+    const nextRoundKey = wavelengthActionLatchKey("clue", 2, "ada");
+    expect(wavelengthCanFireLatch(clueKey, nextRoundKey)).toBe(true);
+    const guessKey = wavelengthActionLatchKey("guess", 2, "ben");
+    expect(wavelengthCanFireLatch(clueKey, guessKey)).toBe(true);
   });
 });

@@ -347,20 +347,41 @@ function builtinFallbackCards(packId?: string, includeTableCards = true): DoOrDr
 function loadCardPools(
   ctx: GameContext,
   config: DoOrDrinkConfig,
-): { pools: DoOrDrinkCardPoolState[]; packTitles: string[] } {
+): { pools: DoOrDrinkCardPoolState[]; packTitles: string[]; keptTableOnlyPack: boolean } {
   const seenIds = new Set<string>();
   const loaded: LoadedPool[] = [];
   const titles: string[] = [];
+  let keptTableOnlyPack = false;
 
-  const addPack = (pack: ContentPackFull | null | undefined): boolean => {
+  const addPack = (
+    pack: ContentPackFull | null | undefined,
+    options: { keepTableOnly?: boolean } = {},
+  ): boolean => {
     if (!pack) return false;
     if (pack.gameId !== DOORDRINK_GAME_ID) return false;
-    const cards: DoOrDrinkCard[] = [];
+    const parsedCards: DoOrDrinkCard[] = [];
     for (const raw of pack.items) {
       const parsed = DoOrDrinkCardSchema.safeParse(raw);
       if (!parsed.success) continue;
-      const item = parsed.data;
-      if (!config.includeTableCards && item.type === "table") continue;
+      parsedCards.push(parsed.data);
+    }
+    let candidates = config.includeTableCards
+      ? parsedCards
+      : parsedCards.filter((item) => item.type !== "table");
+    // A selected pack that only has Table-Wide cards shouldn't silently vanish
+    // (which used to fall back to an unselected built-in pack). Keep its cards
+    // and tell the host via a toast.
+    if (
+      !config.includeTableCards &&
+      candidates.length === 0 &&
+      parsedCards.length > 0 &&
+      options.keepTableOnly
+    ) {
+      candidates = parsedCards;
+      keptTableOnlyPack = true;
+    }
+    const cards: DoOrDrinkCard[] = [];
+    for (const item of candidates) {
       if (seenIds.has(item.id)) continue;
       seenIds.add(item.id);
       cards.push(toInternalCard(item));
@@ -374,7 +395,7 @@ function loadCardPools(
   };
 
   for (const packId of config.packIds) {
-    addPack(ctx.packs.getPack(packId));
+    addPack(ctx.packs.getPack(packId), { keepTableOnly: true });
   }
 
   if (loaded.length === 0) {
@@ -386,7 +407,7 @@ function loadCardPools(
   if (loaded.length === 0) {
     for (const packId of config.packIds) {
       const builtin = DOORDRINK_BUILTIN_PACKS.find((p) => p.id === packId);
-      if (builtin && addPack(builtin)) break;
+      if (builtin && addPack(builtin, { keepTableOnly: true })) break;
     }
   }
 
@@ -401,7 +422,7 @@ function loadCardPools(
     discard: [],
   }));
 
-  return { pools, packTitles: titles };
+  return { pools, packTitles: titles, keptTableOnlyPack };
 }
 
 function buildFallbackPool(state: DoOrDrinkState, ctx: GameContext): DoOrDrinkCardPoolState | null {
@@ -933,7 +954,7 @@ export function createInitialState(
   configInput: DoOrDrinkConfig,
 ): TransitionResult<DoOrDrinkState> {
   const config = normalizeConfig(configInput);
-  const { pools, packTitles } = loadCardPools(ctx, config);
+  const { pools, packTitles, keptTableOnlyPack } = loadCardPools(ctx, config);
   const roster = ctx.participants.map(rosterEntryFromParticipant);
   const competingIds = roster.filter((entry) => entry.competing).map((entry) => entry.id);
 
@@ -967,7 +988,17 @@ export function createInitialState(
   };
 
   drawCardFrom(state, ctx);
-  return { state };
+  const effects: GameEffect[] = keptTableOnlyPack
+    ? [
+        {
+          type: "toast",
+          message: "Selected pack only has table cards — keeping them in the shuffle.",
+          level: "info",
+          audience: "all",
+        },
+      ]
+    : [];
+  return effects.length > 0 ? { state, effects } : { state };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -990,7 +1021,7 @@ export function handleAction(
     case "gm_next":
       return handleGmNext(ctx, state, actor, action.expectedPhase);
     case "gm_skip_card":
-      return handleGmSkipCard(ctx, state, actor);
+      return handleGmSkipCard(ctx, state, actor, action.expectedCardId);
     case "gm_pause_toggle":
       return handleGmPauseToggle(state, actor);
     default:
@@ -1159,7 +1190,11 @@ function handleGmSkipCard(
   ctx: GameContext,
   state: DoOrDrinkState,
   actor: GameActor,
+  expectedCardId?: string,
 ): TransitionResult<DoOrDrinkState> {
+  if (expectedCardId !== undefined && expectedCardId !== state.currentCard?.id) {
+    return { state };
+  }
   if (!actor.isGm) {
     return { state, error: "Only a GM can skip the card." };
   }

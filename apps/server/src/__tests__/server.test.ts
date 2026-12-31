@@ -3749,13 +3749,31 @@ describe("Mid-game room:end_game commitScores option", () => {
       );
       expect(afterDiscard.room.gameHistoryCount).toBe(1);
 
-      // Start Trivia again in teams mode and end early with commitScores: true -> gameHistoryCount increments to 2
+      // Start Trivia again in teams mode, score Q1 (matching the comment above), then end early with commitScores: true -> must commit!
       gmSocket.send({
         type: "room:start_game",
         gameId: "trivia",
-        config: { mode: "teams", questionCount: 5, useRoomTeams: true },
+        config: { mode: "teams", questionCount: 5, useRoomTeams: true, autoAdvanceOnAllAnswered: false },
       });
       await gmSocket.waitFor((m) => m.type === "room:snapshot" && m.activeGame?.view?.phase === "intro");
+      gmSocket.send({ type: "game:action", action: { type: "gm_next", expectedPhase: "intro" } });
+      await gmSocket.waitFor((m) => m.type === "game:update" && m.view?.phase === "question");
+      gmSocket.send({ type: "game:action", action: { type: "gm_next", expectedPhase: "question" } });
+      const revealUpdate = await gmSocket.waitFor(
+        (m) => m.type === "game:update" && m.view?.phase === "reveal",
+      );
+      const firstTeamId: string = revealUpdate.view.teams[0].id;
+      gmSocket.send({
+        type: "game:action",
+        action: { type: "gm_override_answer", teamId: firstTeamId, isCorrect: true },
+      });
+      await gmSocket.waitFor(
+        (m) =>
+          m.type === "game:update" &&
+          Array.isArray(m.leaderboard?.entries) &&
+          m.leaderboard.entries.some((e: { score: number }) => e.score > 0),
+      );
+
       const triviaCommitMark = gmSocket.mark();
       gmSocket.send({ type: "room:end_game", returnToLobby: true, commitScores: true });
       const afterTriviaCommit = await gmSocket.waitFor(
@@ -3768,6 +3786,27 @@ describe("Mid-game room:end_game commitScores option", () => {
       );
       expect(zazaAfterTrivia.gamesPlayed).toBe(2);
       expect(zazaAfterTrivia.sessionPoints).toBeGreaterThan(10);
+
+      // 3) Ending a scoreless game from intro with commitScores: true must NOT award free session points or wins
+      const ptsBeforeScoreless = zazaAfterTrivia.sessionPoints;
+      const winsBeforeScoreless = zazaAfterTrivia.wins;
+      gmSocket.send({
+        type: "room:start_game",
+        gameId: "trivia",
+        config: { mode: "teams", questionCount: 5, useRoomTeams: true },
+      });
+      await gmSocket.waitFor((m) => m.type === "room:snapshot" && m.activeGame?.view?.phase === "intro");
+      const scorelessMark = gmSocket.mark();
+      gmSocket.send({ type: "room:end_game", returnToLobby: true, commitScores: true });
+      const afterScoreless = await gmSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.status === "lobby",
+        { fromIndex: scorelessMark },
+      );
+      const zazaAfterScoreless = afterScoreless.sessionLeaderboard.find(
+        (e: { participantId: string }) => e.participantId === room.participantId,
+      );
+      expect(zazaAfterScoreless.sessionPoints).toBe(ptsBeforeScoreless);
+      expect(zazaAfterScoreless.wins).toBe(winsBeforeScoreless);
     } finally {
       for (const s of [gmSocket, p2Socket]) {
         if (s) closeSockets(s);

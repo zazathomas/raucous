@@ -15,8 +15,11 @@ import {
   RIDDLES_DEFAULT_CONFIG,
   RIDDLES_MANIFEST,
   computeRiddlePoints,
+  isRiddlePoolLimited,
   matchRiddleAnswer,
   normalizeRiddleText,
+  resolveDealtRiddleCount,
+  resolveOverrideConfirmTap,
   synthesizeRiddleHint,
   type RiddlesConfig,
   type RiddlesPlayerView,
@@ -288,6 +291,48 @@ describe("matchRiddleAnswer & synthesizeRiddleHint", () => {
     expect(matchRiddleAnswer("candle", "candles").matched).toBe(true);
     expect(matchRiddleAnswer("footprints", "footsteps", ["footprint"]).matched).toBe(true);
     expect(matchRiddleAnswer("mosquitoes", "mosquito", ["mozzie"]).matched).toBe(true);
+  });
+
+  it("accepts -se/-ze plurals and genuine -es endings without stripping them wrongly", () => {
+    const pairs: Array<[string, string]> = [
+      ["roses", "rose"],
+      ["noses", "nose"],
+      ["houses", "house"],
+      ["prizes", "prize"],
+      ["glasses", "glass"],
+      ["boxes", "box"],
+      ["watches", "watch"],
+      ["brushes", "brush"],
+      ["bushes", "bush"],
+      ["buzzes", "buzz"],
+      ["shoes", "shoe"],
+    ];
+    for (const [guess, answer] of pairs) {
+      const result = matchRiddleAnswer(guess, answer);
+      expect(result.matched, `${guess} -> ${answer}`).toBe(true);
+      expect(result.matchKind, `${guess} -> ${answer}`).toBe("plural");
+    }
+  });
+
+  it("computes effective dealt riddle count and override confirm tap transitions", () => {
+    expect(resolveDealtRiddleCount(5, 1)).toBe(1);
+    expect(resolveDealtRiddleCount(5, 8)).toBe(5);
+    expect(resolveDealtRiddleCount(5, 0)).toBe(5);
+    expect(isRiddlePoolLimited(5, 1)).toBe(true);
+    expect(isRiddlePoolLimited(5, 5)).toBe(false);
+    expect(isRiddlePoolLimited(5, 0)).toBe(false);
+    expect(resolveOverrideConfirmTap(null, "att-1")).toEqual({
+      armedAttemptId: "att-1",
+      confirmed: false,
+    });
+    expect(resolveOverrideConfirmTap("att-1", "att-1")).toEqual({
+      armedAttemptId: null,
+      confirmed: true,
+    });
+    expect(resolveOverrideConfirmTap("att-1", "att-2")).toEqual({
+      armedAttemptId: "att-2",
+      confirmed: false,
+    });
   });
 
   it("canonicalizes digits and number words", () => {
@@ -1652,5 +1697,247 @@ describe("getLeaderboard", () => {
     expect(board1?.entries[1]?.id).toBe("p1");
     expect(board1?.entries[1]?.score).toBe(0);
     expect(riddlesServerModule.manifest).toBe(RIDDLES_MANIFEST);
+  });
+});
+
+
+/* -------------------------------------------------------------------------- */
+/* Live-verified regression fixes                                            */
+/* -------------------------------------------------------------------------- */
+
+describe("Riddles regression fixes", () => {
+  it("revalidates a disconnected active holder when resuming from pause in turn_based", () => {
+    const started = startGame({
+      participants: [modGm, playerOne, playerTwo, playerThree],
+      config: { mode: "turn_based", riddleCount: 3, turnSeconds: 30, stealSeconds: 15 },
+      now: 1_000,
+    });
+    let state = started.state;
+    const ctx = started.ctx;
+    expect(state.activeParticipantId).toBe("p1");
+
+    const paused = act(state, ctx, gmActor, { type: "gm_pause_toggle" });
+    state = paused.state;
+    expect(state.paused).toBe(true);
+
+    const disconnected = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "disconnected",
+      participantId: "p1",
+    });
+    state = disconnected.state;
+    expect(state.paused).toBe(true);
+    expect(state.activeParticipantId).toBe("p1");
+
+    ctx.now = 6_000;
+    const resumed = act(state, ctx, gmActor, { type: "gm_pause_toggle" });
+    expect(resumed.error).toBeUndefined();
+    state = resumed.state;
+    expect(state.paused).toBe(false);
+    expect(state.phase).toBe("answering");
+    expect(state.activeParticipantId).toBe("p2");
+    expect(state.isSteal).toBe(true);
+    expect(state.attempts.some((a) => a.participantId === "p1" && a.kind === "timeout")).toBe(
+      true,
+    );
+    expect(
+      (resumed.effects ?? []).some(
+        (effect) => effect.type === "schedule_timer" && effect.durationMs === 15_000,
+      ),
+    ).toBe(true);
+    expect(playerView(state, "p2").canAnswerNow).toBe(true);
+  });
+
+  it("revalidates a kicked holder and a team with no connected members when resuming", () => {
+    const turn = startGame({
+      participants: [modGm, playerOne, playerTwo],
+      config: { mode: "turn_based", riddleCount: 3, turnSeconds: 30, stealSeconds: 15 },
+      now: 1_000,
+    });
+    let state = turn.state;
+    const ctx = turn.ctx;
+    const paused = act(state, ctx, gmActor, { type: "gm_pause_toggle" });
+    state = paused.state;
+    const left = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "left",
+      participantId: "p1",
+    });
+    state = left.state;
+    expect(state.paused).toBe(true);
+    expect(state.roster.p1).toBeUndefined();
+    const resumedTurn = act(state, ctx, gmActor, { type: "gm_pause_toggle" });
+    expect(resumedTurn.error).toBeUndefined();
+    state = resumedTurn.state;
+    expect(state.phase).toBe("answering");
+    expect(state.activeParticipantId).toBe("p2");
+    expect(state.isSteal).toBe(true);
+
+    const teamsStarted = startGame({
+      participants: [modGm, playerOne, playerTwo, playerThree, playerFour],
+      config: {
+        mode: "teams",
+        riddleCount: 3,
+        teamCount: 2,
+        teamNames: ["Naija Stars", "Lagos Lions"],
+      },
+      now: 1_000,
+    });
+    let teamState = teamsStarted.state;
+    const teamCtx = teamsStarted.ctx;
+    const teamPaused = act(teamState, teamCtx, gmActor, { type: "gm_pause_toggle" });
+    teamState = teamPaused.state;
+    for (const id of ["p1", "p3"]) {
+      teamState = riddlesServerModule.handleParticipantChange(teamCtx, teamState, {
+        type: "left",
+        participantId: id,
+      }).state;
+    }
+    expect(teamState.paused).toBe(true);
+    const teamResumed = act(teamState, teamCtx, gmActor, { type: "gm_pause_toggle" });
+    expect(teamResumed.error).toBeUndefined();
+    teamState = teamResumed.state;
+    expect(teamState.phase).toBe("answering");
+    expect(teamState.activeTeamIndex).toBe(1);
+    expect(teamState.isSteal).toBe(true);
+  });
+
+  it("blocks a GM who switched to Moderating during a Free-for-All riddle from answering that riddle", () => {
+    const started = startGame({
+      participants: [modGm, playingGm, playerOne],
+      config: { mode: "free_for_all", riddleCount: 2, turnSeconds: 30, hintsEnabled: true },
+      now: 1_000,
+    });
+    let state = started.state;
+    const ctx = started.ctx;
+    expect(state.riddleModeratedByIds).toContain("gm");
+
+    const toModerating = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    state = toModerating.state;
+    expect(state.riddleModeratedByIds).toContain("pgm");
+    expect(
+      playerView(state, "pgm", true, "moderating").moderatorSecret?.answer,
+    ).toBe(currentRiddle(state).answer);
+
+    const backToPlaying = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "playing",
+    });
+    state = backToPlaying.state;
+    expect(playerView(state, "pgm", true, "playing").canAnswerNow).toBe(false);
+    const exploit = act(state, ctx, playingGmActor, {
+      type: "submit_answer",
+      guess: currentRiddle(state).answer,
+    });
+    expect(exploit.error).toBe(
+      "You moderated this riddle — you'll rejoin on the next riddle.",
+    );
+
+    // A GM who started the riddle moderating is also blocked if they switch to Playing.
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "gm",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(playerView(state, "gm", true, "playing").canAnswerNow).toBe(false);
+    expect(
+      act(state, ctx, gmActor, {
+        type: "submit_answer",
+        guess: currentRiddle(state).answer,
+      }).error,
+    ).toBe("You moderated this riddle — you'll rejoin on the next riddle.");
+
+    // The list clears on the next riddle so they can rejoin.
+    state = act(state, ctx, gmActor, {
+      type: "gm_next",
+      expectedPhase: "answering",
+      expectedRiddleIndex: 0,
+    }).state;
+    state = act(state, ctx, gmActor, {
+      type: "gm_next",
+      expectedPhase: "reveal",
+      expectedRiddleIndex: 0,
+    }).state;
+    expect(state.phase).toBe("answering");
+    expect(state.riddleModeratedByIds).not.toContain("pgm");
+    expect(playerView(state, "pgm", true, "playing").canAnswerNow).toBe(true);
+    expect(
+      act(state, ctx, playingGmActor, {
+        type: "submit_answer",
+        guess: currentRiddle(state).answer,
+      }).error,
+    ).toBeUndefined();
+  });
+
+  it("pauses instead of ending a solo riddle when the sole player switches to Moderating", () => {
+    const started = startGame({
+      participants: [playingGm],
+      config: { mode: "solo", riddleCount: 3, turnSeconds: 30 },
+      now: 1_000,
+    });
+    let state = started.state;
+    const ctx = started.ctx;
+    expect(state.activeParticipantId).toBe("pgm");
+
+    const switched = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    state = switched.state;
+    expect(state.phase).toBe("answering");
+    expect(state.paused).toBe(true);
+    expect(state.remainingMsWhenPaused).toBe(30_000);
+    expect(switched.effects ?? []).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "pause_timer", timerId: RIDDLES_TIMER_ID }),
+        expect.objectContaining({
+          type: "toast",
+          message: "Paused — switch back to Playing or advance when ready.",
+        }),
+      ]),
+    );
+    expect(playerView(state, "pgm", true, "moderating").phase).toBe("answering");
+
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(state.phase).toBe("answering");
+    expect(state.paused).toBe(true);
+    const resumed = act(state, ctx, playingGmActor, { type: "gm_pause_toggle" });
+    expect(resumed.error).toBeUndefined();
+    state = resumed.state;
+    expect(state.phase).toBe("answering");
+    expect(state.paused).toBe(false);
+  });
+
+  it("warns with a toast and falls back to built-in riddles when requested packIds are unknown", () => {
+    const ctx = makeContext({ participants: [modGm, playerOne], packs: [] });
+    const created = riddlesServerModule.createInitialState(
+      ctx,
+      baseConfig({ packIds: ["does-not-exist"] }),
+    );
+    expect(created.error).toBeUndefined();
+    expect(created.state.riddles.length).toBeGreaterThan(0);
+    expect(created.state.packTitles.length).toBeGreaterThan(0);
+    expect(created.effects ?? []).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "toast",
+          message: "Selected pack unavailable — using built-in riddles instead.",
+          level: "warning",
+        }),
+      ]),
+    );
   });
 });

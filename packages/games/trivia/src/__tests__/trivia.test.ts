@@ -318,6 +318,7 @@ describe("TriviaActionSchema", () => {
       { type: "gm_show_leaderboard", expectedPhase: "reveal" },
       { type: "gm_pause_toggle" },
       { type: "gm_skip_question" },
+      { type: "gm_skip_question", expectedQuestionIndex: 0 },
       { type: "gm_override_answer", participantId: "p1", isCorrect: true },
     ];
     for (const action of actions) {
@@ -333,6 +334,12 @@ describe("TriviaActionSchema", () => {
     expect(TriviaActionSchema.safeParse({ type: "gm_override_answer", participantId: "p1" }).success).toBe(
       false,
     );
+    expect(
+      TriviaActionSchema.safeParse({ type: "gm_skip_question", expectedQuestionIndex: -1 }).success,
+    ).toBe(false);
+    expect(
+      TriviaActionSchema.safeParse({ type: "gm_skip_question", expectedQuestionIndex: 1.5 }).success,
+    ).toBe(false);
   });
 });
 
@@ -1369,6 +1376,35 @@ describe("pause & skip", () => {
     const { state } = startGame(ctx);
     const revealed = act(ctx, state, gmActor, { type: "gm_next" }).state;
     expect(act(ctx, revealed, gmActor, { type: "gm_pause_toggle" }).error).toBeDefined();
+  });
+
+  it("ignores a stale gm_skip_question carrying an outdated expectedQuestionIndex", () => {
+    const ctx = makeContext({ participants: [modGm, playerOne] });
+    const state = startGame(ctx, configWith({ questionCount: 4 })).state;
+    expect(state.questionIndex).toBe(0);
+
+    const first = act(ctx, state, gmActor, {
+      type: "gm_skip_question",
+      expectedQuestionIndex: 0,
+    });
+    expect(first.error).toBeUndefined();
+    expect(first.state.questionIndex).toBe(1);
+
+    // Stale double-tap from the previous question is ignored cleanly.
+    const stale = act(ctx, first.state, gmActor, {
+      type: "gm_skip_question",
+      expectedQuestionIndex: 0,
+    });
+    expect(stale.error).toBeUndefined();
+    expect(stale.state).toBe(first.state);
+    expect(stale.state.questionIndex).toBe(1);
+    expect(stale.effects).toBeUndefined();
+
+    const next = act(ctx, first.state, gmActor, {
+      type: "gm_skip_question",
+      expectedQuestionIndex: 1,
+    });
+    expect(next.state.questionIndex).toBe(2);
   });
 
   it("skips a question without awarding points and moves on", () => {
@@ -2847,5 +2883,91 @@ describe("Trivia Groups / Teams Mode (shared squad lock-in)", () => {
       boolValue: true,
     });
     expect(p1Lock.state.phase).toBe("reveal");
+  });
+
+  it("excludes emptied squads from podium rankings, highlights, standings and leaderboard", () => {
+    const { ctx, state } = fourPlayerTeams({
+      questionCount: 1,
+      scoringMode: "flat",
+      autoAdvanceOnAllAnswered: false,
+    });
+    const locked = act({ ...ctx, now: 1_500 }, state, p1Actor, {
+      type: "submit_answer",
+      optionIndex: 1,
+    });
+    const reveal = act({ ...ctx, now: 2_000 }, locked.state, gmActor, { type: "gm_next" });
+    expect(reveal.state.phase).toBe("reveal");
+    expect(reveal.state.teams.find((t) => t.id === terraId)?.score).toBe(1000);
+
+    // Every member of the leading squad leaves before the podium.
+    let afterLeave = triviaServerModule.handleParticipantChange(ctx, reveal.state, {
+      type: "left",
+      participantId: "p1",
+    }).state;
+    afterLeave = triviaServerModule.handleParticipantChange(ctx, afterLeave, {
+      type: "left",
+      participantId: "p2",
+    }).state;
+    expect(afterLeave.teams.find((t) => t.id === terraId)?.memberIds).toEqual([]);
+    expect(afterLeave.teams.find((t) => t.id === terraId)?.score).toBe(1000);
+
+    const podium = act({ ...ctx, now: 3_000 }, afterLeave, gmActor, { type: "gm_next" });
+    expect(podium.state.phase).toBe("podium");
+
+    const commit = (podium.effects ?? []).find((effect) => effect.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.summary).toContain("Sage Owls");
+    expect(commit.result.summary).not.toContain("Terracotta Foxes");
+    expect(commit.result.standings.map((standing) => standing.participantId).sort()).toEqual([
+      "p3",
+      "p4",
+    ]);
+    expect(commit.result.standings.every((standing) => standing.rank === 1)).toBe(true);
+    for (const highlight of commit.result.highlights ?? []) {
+      expect(highlight.value).not.toContain("Terracotta Foxes");
+    }
+    const podiumHighlights = podium.state.podium?.highlights ?? [];
+    for (const highlight of podiumHighlights) {
+      expect(highlight.value).not.toContain("Terracotta Foxes");
+    }
+    const board = triviaServerModule.getLeaderboard(podium.state);
+    expect(board?.entries.map((entry) => entry.id)).toEqual([sageId]);
+  });
+
+  it("shows a clean No winner summary when all squads are emptied before the podium", () => {
+    const { ctx, state } = fourPlayerTeams({
+      questionCount: 1,
+      scoringMode: "flat",
+      autoAdvanceOnAllAnswered: false,
+    });
+    const locked = act({ ...ctx, now: 1_500 }, state, p1Actor, {
+      type: "submit_answer",
+      optionIndex: 1,
+    });
+    const reveal = act({ ...ctx, now: 2_000 }, locked.state, gmActor, { type: "gm_next" });
+    let afterLeave = reveal.state;
+    for (const participantId of ["p1", "p2", "p3", "p4"]) {
+      afterLeave = triviaServerModule.handleParticipantChange(ctx, afterLeave, {
+        type: "left",
+        participantId,
+      }).state;
+    }
+    expect(triviaServerModule.getLeaderboard(afterLeave)?.entries).toEqual([]);
+
+    const podium = act({ ...ctx, now: 3_000 }, afterLeave, gmActor, { type: "gm_next" });
+    expect(podium.state.phase).toBe("podium");
+    const summary = podium.state.podium?.summary ?? "";
+    expect(summary).toContain("No winner");
+    expect(summary).not.toContain("Terracotta Foxes");
+    expect(summary).not.toContain("Sage Owls");
+    const labels = (podium.state.podium?.highlights ?? []).map((h) => h.label);
+    expect(labels).not.toContain("Winning team");
+    expect(labels).not.toContain("Joint team champions");
+    expect(labels).not.toContain("Sharpest squad");
+
+    const commit = (podium.effects ?? []).find((effect) => effect.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings).toEqual([]);
+    expect(commit.result.summary).toContain("No winner");
   });
 });

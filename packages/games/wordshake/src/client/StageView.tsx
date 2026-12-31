@@ -2092,7 +2092,11 @@ export function WordShakeStageView({
                   whiteSpace: "nowrap",
                 }}
               >
-                {first ? `${labelFor(first)} Takes It!` : "Match Complete"}
+                {awards?.winnerLabel === "No winner"
+                  ? "No winner"
+                  : first
+                    ? `${labelFor(first)} Takes It!`
+                    : "Match Complete"}
               </div>
             </div>
           </div>

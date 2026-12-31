@@ -1367,7 +1367,12 @@ export function PlayerView({
               </ThumbButton>
               <ThumbButton
                 variant="secondary"
-                onClick={() => dispatch({ type: "gm_skip_question" })}
+                onClick={() =>
+                  guardedGmAdvance({
+                    type: "gm_skip_question",
+                    expectedQuestionIndex: view.questionIndex,
+                  })
+                }
                 style={{ padding: "8px 6px", fontSize: 12.5, minHeight: 46 }}
               >
                 <SkipForward size={15} /> Skip

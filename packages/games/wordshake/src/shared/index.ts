@@ -428,6 +428,8 @@ export interface WordShakeRoundRevealView {
 }
 
 export interface WordShakeMatchAwards {
+  winnerLabel: string;
+  summary: string;
   longestWord: { word: string; points: number; ownerName: string } | null;
   bestWord: { word: string; points: number; ownerName: string } | null;
   mostUniqueWords: { count: number; ownerName: string } | null;

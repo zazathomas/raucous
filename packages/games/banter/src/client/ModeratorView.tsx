@@ -270,7 +270,7 @@ function ModeratorWritingBoard({ view }: { view: BanterView }) {
               }}
             >
               <span style={{ fontSize: 12, fontWeight: 800, color: PALETTE.plum }}>
-                Clash {matchup.matchupIndex + 1} · {banterMatchupKindLabel(matchup.kind)}
+                Clash {matchup.matchupIndex + 1} · {banterMatchupKindLabel(matchup.kind, matchup.authors.length)}
               </span>
               <span style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted }}>
                 {matchup.prompt.category}
@@ -484,7 +484,7 @@ function ModeratorVoting({
               }}
             >
               <Swords size={13} /> Clash {voting.matchupIndex + 1} of {voting.matchupCount} ·{" "}
-              {banterMatchupKindLabel(voting.kind)}
+              {banterMatchupKindLabel(voting.kind, voting.captions.length)}
             </span>
             {voting.multiplier > 1 ? (
               <span
@@ -856,13 +856,28 @@ function ModeratorRoundScores({
             <ArrowRight size={14} /> {nextLabel}
           </button>
         </div>
+        {summary.roundTopPoints === 0 ? (
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 700,
+              color: PALETTE.muted,
+              padding: "9px 11px",
+              borderRadius: 12,
+              background: PALETTE.cardAlt,
+              border: `1px solid ${PALETTE.border}`,
+            }}
+          >
+            No points scored this round.
+          </div>
+        ) : null}
       </ModCard>
 
       <ModCard>
         <SectionTitle hint="Points earned this round plus running totals.">
           Round {summary.roundNumber} Standings
         </SectionTitle>
-        <ScoreTable rows={summary.standings} />
+        <ScoreTable rows={summary.standings} roundTopPoints={summary.roundTopPoints} />
       </ModCard>
 
       {summary.matchups.length > 0 ? (

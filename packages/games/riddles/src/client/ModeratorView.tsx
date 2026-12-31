@@ -30,6 +30,7 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
+import { resolveOverrideConfirmTap } from "../shared/index.js";
 import type {
   RiddlesAction,
   RiddlesAttemptView,
@@ -113,6 +114,41 @@ function useArmedFlag(resetKey: string, durationMs = 3500) {
   };
 
   return { armed, arm, disarm };
+}
+
+function useArmedKey(resetKey: string, durationMs = 4000) {
+  const [armedKey, setArmedKey] = useState<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  const clear = () => {
+    if (timerRef.current != null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    clear();
+    setArmedKey(null);
+  }, [resetKey]);
+
+  useEffect(() => () => clear(), []);
+
+  const armKey = (key: string) => {
+    clear();
+    setArmedKey(key);
+    timerRef.current = window.setTimeout(() => {
+      setArmedKey(null);
+      timerRef.current = null;
+    }, durationMs);
+  };
+
+  const disarm = () => {
+    clear();
+    setArmedKey(null);
+  };
+
+  return { armedKey, armKey, disarm };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -780,6 +816,9 @@ function GuessesCard({
 }) {
   const attempts = view.attempts;
   const isReveal = view.phase === "reveal";
+  const overrideConfirm = useArmedKey(
+    `mod-override:${view.riddleIndex}:${view.phase}:${attempts.length}`,
+  );
   return (
     <div
       className="rdl-card"
@@ -876,11 +915,28 @@ function GuessesCard({
                 {canOverride && attempt.guess && attempt.guess.trim().length > 0 ? (
                   <button
                     type="button"
-                    className="rdl-btn rdl-btn-gold"
-                    onClick={() =>
-                      dispatch({ type: "gm_override_accept", attemptId: attempt.id })
+                    className={`rdl-btn ${
+                      overrideConfirm.armedKey === attempt.id
+                        ? "rdl-btn-armed"
+                        : "rdl-btn-gold"
+                    }`}
+                    onClick={() => {
+                      const next = resolveOverrideConfirmTap(
+                        overrideConfirm.armedKey,
+                        attempt.id,
+                      );
+                      if (next.confirmed) {
+                        overrideConfirm.disarm();
+                        dispatch({ type: "gm_override_accept", attemptId: attempt.id });
+                      } else if (next.armedAttemptId) {
+                        overrideConfirm.armKey(next.armedAttemptId);
+                      }
+                    }}
+                    aria-label={
+                      overrideConfirm.armedKey === attempt.id
+                        ? `Confirm accepting ${attempt.participantName}'s answer`
+                        : `Accept ${attempt.participantName}'s answer anyway`
                     }
-                    aria-label={`Accept ${attempt.participantName}'s answer anyway`}
                     style={{
                       minHeight: 44,
                       padding: "6px 10px",
@@ -888,7 +944,10 @@ function GuessesCard({
                       flexShrink: 0,
                     }}
                   >
-                    <Check size={13} /> Accept Anyway
+                    <Check size={13} />{" "}
+                    {overrideConfirm.armedKey === attempt.id
+                      ? "Confirm? Accept Answer"
+                      : "Accept Anyway"}
                   </button>
                 ) : null}
               </div>

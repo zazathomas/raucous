@@ -820,6 +820,9 @@ function HandoffPhase({
   dispatch: (action: TabooAction) => void;
 }) {
   const clueGiver = view.activeClueGiver;
+  const clueGiverConnected =
+    clueGiver !== null &&
+    view.players.find((player) => player.id === clueGiver.id)?.connected === true;
   const teamColor = view.currentTeamColor ?? clueGiver?.teamColor ?? PALETTE.terracotta;
 
   let instruction: string;
@@ -945,8 +948,29 @@ function HandoffPhase({
               fontWeight: 700,
             }}
           >
-            Waiting for {clueGiver.nickname} to start the turn…
+            {clueGiverConnected
+              ? `Waiting for ${clueGiver.nickname} to start the turn…`
+              : `${clueGiver.nickname} is offline — wait for a reconnect or skip to the next team.`}
           </div>
+        ) : null}
+
+        {view.canActAsGm && clueGiver && !clueGiverConnected ? (
+          <button
+            type="button"
+            className="taboo-btn taboo-btn-ghost"
+            onClick={() => dispatch({ type: "next_turn", expectedPhase: view.phase })}
+            style={{
+              width: "100%",
+              padding: "14px 16px",
+              fontSize: 15,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+            }}
+          >
+            Skip to Next Team <ChevronRight size={18} />
+          </button>
         ) : null}
       </PlayerCard>
 
@@ -1008,7 +1032,7 @@ function ClueGiverTurn({
         <button
           type="button"
           className="taboo-btn taboo-btn-ghost"
-          onClick={() => dispatch({ type: "pass" })}
+          onClick={() => dispatch({ type: "pass", expectedCardSequence: view.cardSequence })}
           disabled={!view.canPass || view.paused || cardActionLocked}
           style={{
             minHeight: 82,
@@ -1036,7 +1060,7 @@ function ClueGiverTurn({
         <button
           type="button"
           className="taboo-btn taboo-btn-sage"
-          onClick={() => dispatch({ type: "got_it" })}
+          onClick={() => dispatch({ type: "got_it", expectedCardSequence: view.cardSequence })}
           disabled={!view.canAwardGotIt || view.paused || cardActionLocked}
           style={{
             minHeight: 82,
@@ -1113,7 +1137,7 @@ function BuzzerPoliceTurn({
       <button
         type="button"
         className="taboo-btn taboo-btn-danger"
-        onClick={() => dispatch({ type: "buzz_taboo" })}
+        onClick={() => dispatch({ type: "buzz_taboo", expectedCardSequence: view.cardSequence })}
         disabled={!view.canBuzzTaboo || view.paused || cardActionLocked}
         style={{
           width: "100%",
@@ -1303,7 +1327,7 @@ function ModeratorTurnCard({
         <button
           type="button"
           className="taboo-btn taboo-btn-sage"
-          onClick={() => dispatch({ type: "got_it" })}
+          onClick={() => dispatch({ type: "got_it", expectedCardSequence: view.cardSequence })}
           disabled={!view.canAwardGotIt || view.paused || cardActionLocked}
           style={{ minHeight: 62, fontSize: 15 }}
         >
@@ -1312,7 +1336,7 @@ function ModeratorTurnCard({
         <button
           type="button"
           className="taboo-btn taboo-btn-danger"
-          onClick={() => dispatch({ type: "buzz_taboo" })}
+          onClick={() => dispatch({ type: "buzz_taboo", expectedCardSequence: view.cardSequence })}
           disabled={!view.canBuzzTaboo || view.paused || cardActionLocked}
           style={{ minHeight: 62, fontSize: 15 }}
         >
@@ -1321,7 +1345,7 @@ function ModeratorTurnCard({
         <button
           type="button"
           className="taboo-btn taboo-btn-ochre"
-          onClick={() => dispatch({ type: "pass" })}
+          onClick={() => dispatch({ type: "pass", expectedCardSequence: view.cardSequence })}
           disabled={!view.canPass || view.paused || cardActionLocked}
           style={{ minHeight: 62, fontSize: 15 }}
         >
@@ -1455,7 +1479,7 @@ function TurnSummaryPhase({
   const team = view.currentTeamId
     ? view.teams.find((t) => t.id === view.currentTeamId)
     : undefined;
-  const isLastTurn = view.turnNumber >= view.totalTurns;
+  const isLastTurn = !view.hasNextPlayableTurn;
   const nextLabel = isLastTurn ? "See Final Podium" : "Next Team's Turn";
 
   return (

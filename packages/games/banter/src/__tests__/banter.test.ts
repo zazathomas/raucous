@@ -425,6 +425,8 @@ describe("Banter Battle manifest & schemas", () => {
 
     expect(banterMatchupKindLabel("all_in")).toBe("All-In Clash");
     expect(banterMatchupKindLabel("duel")).toBe("1v1 Duel");
+    expect(banterMatchupKindLabel("duel", 2)).toBe("1v1 Duel");
+    expect(banterMatchupKindLabel("duel", 3)).toBe("3-Way Clash");
     expect(banterRoundTypeLabel("final")).toContain("2×");
     expect(banterMatchupModeLabel("auto")).toContain("Auto");
 
@@ -1813,7 +1815,7 @@ describe("participant changes & edge cases", () => {
     expect(new Set(authors)).toEqual(new Set(["ada", "ben", "cy", "dee", "evi"]));
   });
 
-  it("handles a mid-round joiner: no prompt this round, but they can vote", () => {
+  it("handles a mid-round joiner: no prompt or vote this round, and they don't block auto-advance", () => {
     const { ctx, state } = start([ADA, BEN, CY], { packIds: [SINGLE_PACK], roundCount: 2 });
     let current = openWriting(ctx, state);
     current = noError(act(ctx, current, actorOf(ADA), { type: "submit_caption", text: "ada caption" }));
@@ -1822,21 +1824,32 @@ describe("participant changes & edge cases", () => {
     expect(current.phase).toBe("voting");
 
     const joined = handleParticipantChange(ctx, current, { type: "joined", participant: DEE });
-    const deeView = viewOf(joined.state, viewerOf(DEE));
+    current = joined.state;
+    const deeView = viewOf(current, viewerOf(DEE));
     expect(deeView.isCompeting).toBe(true);
     expect(deeView.myPrompts).toEqual([]);
-    expect(deeView.voting?.canVote).toBe(true);
+    expect(deeView.voting?.canVote).toBe(false);
     expect(deeView.voting?.isAuthor).toBe(false);
-    expect(deeView.voting?.eligibleVoterCount).toBe(4);
+    expect(deeView.voting?.eligibleVoterCount).toBe(3);
 
     const target = deeView.voting!.captions.find((c) => !c.isBlank)!;
-    const voted = noError(
-      act(ctx, joined.state, actorOf(DEE), { type: "vote_caption", captionId: target.captionId }),
-    );
-    expect(voted.matchups[0]?.votes.dee).toBe(target.captionId);
+    expect(
+      act(ctx, current, actorOf(DEE), { type: "vote_caption", captionId: target.captionId }).error,
+    ).toBeTruthy();
+
+    // The three writers voting closes the round without waiting on Dee.
+    for (const voter of [ADA, BEN, CY]) {
+      if (current.phase !== "voting") break;
+      const voting = viewOf(current, viewerOf(voter)).voting!;
+      const pick = voting.captions.find((c) => !c.isBlank && !c.isOwn)!;
+      current = noError(
+        act(ctx, current, actorOf(voter), { type: "vote_caption", captionId: pick.captionId }),
+      );
+    }
+    expect(current.phase).toBe("matchup_reveal");
   });
 
-  it("a joiner during writing has no prompt this round and can vote next phase", () => {
+  it("a joiner during writing is not eligible this round but can play next round", () => {
     const { ctx, state } = start([ADA, BEN, CY], { packIds: [SINGLE_PACK] });
     let current = openWriting(ctx, state);
     const joined = handleParticipantChange(ctx, current, { type: "joined", participant: DEE });
@@ -1851,7 +1864,22 @@ describe("participant changes & edge cases", () => {
     current = noError(act(ctx, current, actorOf(BEN), { type: "submit_caption", text: "ben caption" }));
     current = noError(act(ctx, current, actorOf(CY), { type: "submit_caption", text: "cy caption" }));
     expect(current.phase).toBe("voting");
-    expect(viewOf(current, viewerOf(DEE)).voting?.canVote).toBe(true);
+    expect(viewOf(current, viewerOf(DEE)).voting?.canVote).toBe(false);
+
+    for (const voter of [ADA, BEN, CY]) {
+      if (current.phase !== "voting") break;
+      const voting = viewOf(current, viewerOf(voter)).voting!;
+      const pick = voting.captions.find((c) => !c.isBlank && !c.isOwn)!;
+      current = noError(
+        act(ctx, current, actorOf(voter), { type: "vote_caption", captionId: pick.captionId }),
+      );
+    }
+    expect(current.phase).toBe("matchup_reveal");
+    current = nextRound(ctx, current); // round_scores
+    expect(current.phase).toBe("round_scores");
+    current = nextRound(ctx, current); // round 2 writing
+    expect(current.phase).toBe("writing");
+    expect(viewOf(current, viewerOf(DEE)).myPrompts).toHaveLength(1);
   });
 
   it("auto-closes writing when the last pending writer disconnects", () => {
@@ -2410,38 +2438,106 @@ describe("full game flow, podium & final result", () => {
   });
 
   it("handles a game with no competing players without crashing", () => {
-    // PLAY_GM is competing, so the first scenario has one competitor; the solo
-    // scenario has only a moderating GM (zero competitors).
+    // Solo moderating GM (zero competitors) skips the dead writing timer straight to podium.
     const solo = start([MOD_GM], { packIds: [SINGLE_PACK], roundCount: 2 });
-    let current = solo.state;
-    expect(viewOf(current, viewerOf(MOD_GM)).isCompeting).toBe(false);
-    current = openWriting(solo.ctx, current);
-    expect(current.phase).toBe("writing");
-    expect(current.matchups).toHaveLength(0);
-    // Closing writing with no matchups moves straight to round_scores.
-    current = noError(act(solo.ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
-    expect(current.phase).toBe("round_scores");
-    const summary = viewOf(current, viewerOf(MOD_GM)).roundSummary!;
-    expect(summary.matchups).toEqual([]);
-    expect(summary.standings).toEqual([]);
-    current = nextRound(solo.ctx, current);
-    expect(current.phase).toBe("writing");
-    expect(current.roundType).toBe("final");
-    // Finale with nobody competing → podium with no winner.
-    current = openWriting(solo.ctx, current);
-    current = noError(act(solo.ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
-    expect(current.phase).toBe("round_scores");
-    const finished = act(solo.ctx, current, actorOf(MOD_GM), { type: "gm_next" });
-    expect(finished.error).toBeUndefined();
-    expect(finished.state.phase).toBe("final_podium");
-    const view = viewOf(finished.state, viewerOf(MOD_GM));
+    const started = act(solo.ctx, solo.state, actorOf(MOD_GM), { type: "gm_next" });
+    const finished = noError(started);
+    expect(finished.phase).toBe("final_podium");
+    expect(finished.matchups).toHaveLength(0);
+    expect(
+      (started.effects ?? []).some(
+        (effect) =>
+          effect.type === "schedule_timer" && effect.timerId === BANTER_WRITING_TIMER_ID,
+      ),
+    ).toBe(false);
+    expect((started.effects ?? []).some((effect) => effect.type === "commit_result")).toBe(true);
+    const view = viewOf(finished, viewerOf(MOD_GM));
     expect(view.podium?.winnerLabel).toBe("No winner");
     expect(view.podium?.standings).toEqual([]);
+
+    // Zero competitors between rounds also jumps straight to podium, not a dead writing phase.
+    const trio = start([ADA, BEN, CY], { packIds: [SINGLE_PACK], roundCount: 2 });
+    let current = openWriting(trio.ctx, trio.state);
+    current = submitAllAssigned(trio.ctx, current, [ADA, BEN, CY]);
+    expect(current.phase).toBe("voting");
+    current = nextRound(trio.ctx, current); // -> matchup_reveal
+    current = nextRound(trio.ctx, current); // -> round_scores
+    expect(current.phase).toBe("round_scores");
+    for (const player of [ADA, BEN, CY]) {
+      current = handleParticipantChange(trio.ctx, current, {
+        type: "left",
+        participantId: player.id,
+      }).state;
+    }
+    const advance = act(trio.ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    expect(advance.error).toBeUndefined();
+    expect(advance.state.phase).toBe("final_podium");
+    expect(
+      (advance.effects ?? []).some(
+        (effect) =>
+          effect.type === "schedule_timer" && effect.timerId === BANTER_WRITING_TIMER_ID,
+      ),
+    ).toBe(false);
+
     // Single competitor via playing GM still plays cleanly.
     const one = start([MOD_GM, PLAY_GM], { packIds: [SINGLE_PACK], roundCount: 2 });
     const writing = openWriting(one.ctx, one.state);
     expect(writing.matchups).toHaveLength(1);
     expect(writing.matchups[0]?.authorIds).toEqual(["gm-play"]);
+  });
+
+  it("skips a duel voided by kicking both duelists mid-voting (no empty reveal)", () => {
+    const SIX = [ADA, BEN, CY, DEE, EVI, OBI];
+    const { ctx, state } = start(SIX, { packIds: [SINGLE_PACK], roundCount: 2 });
+    let current = openWriting(ctx, state);
+    current = submitAllAssigned(ctx, current, SIX, (p) => `${p.nickname} duel`);
+    expect(current.phase).toBe("voting");
+    expect(current.currentMatchupIndex).toBe(0);
+
+    const voided = current.matchups[0]!;
+    expect(voided.authorIds).toHaveLength(2);
+    expect(current.matchupsPlayed).toBe(0);
+
+    const [firstAuthorId, secondAuthorId] = voided.authorIds;
+    current = handleParticipantChange(ctx, current, {
+      type: "left",
+      participantId: firstAuthorId!,
+    }).state;
+    expect(current.currentMatchupIndex).toBe(0);
+    const secondKick = handleParticipantChange(ctx, current, {
+      type: "left",
+      participantId: secondAuthorId!,
+    });
+    expect(secondKick.error).toBeUndefined();
+    current = secondKick.state;
+
+    // Voided clash is skipped, not revealed with an empty board.
+    expect(current.matchups[0]?.reveal).toBeNull();
+    expect(current.phase).toBe("voting");
+    expect(current.currentMatchupIndex).toBe(1);
+    expect(current.matchupsPlayed).toBe(0);
+    expect(
+      (secondKick.effects ?? []).some((effect) => effect.type === "toast"),
+    ).toBe(true);
+    expect(viewOf(current, viewerOf(CY)).voting?.eligibleVoterCount).toBe(2);
+  });
+
+  it("summarizes a zero-vote round with roundTopPoints 0 and empty roundTopIds", () => {
+    const players = [ADA, BEN, CY];
+    const { ctx, state } = start(players, {
+      packIds: [SINGLE_PACK],
+      roundCount: 2,
+      matchupMode: "all_in",
+    });
+    let current = openWriting(ctx, state);
+    current = submitAllAssigned(ctx, current, players);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" })); // close voting, 0 votes
+    current = nextRound(ctx, current); // -> round_scores
+    expect(current.phase).toBe("round_scores");
+    const summary = viewOf(current, viewerOf(ADA)).roundSummary!;
+    expect(summary.roundTopPoints).toBe(0);
+    expect(summary.roundTopIds).toEqual([]);
+    expect(summary.standings.every((row) => row.roundPoints === 0)).toBe(true);
   });
 
   it("exposes server module helpers through the module interface", () => {
