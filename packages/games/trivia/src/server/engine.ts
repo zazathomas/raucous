@@ -144,6 +144,8 @@ export interface TriviaState {
   teams: TriviaTeamState[];
   /** True when the last question was finalized by the timer expiring. */
   endedByTimeout: boolean;
+  /** GMs who moderated the active question and must not answer it. */
+  questionModeratedByIds: string[];
   players: Record<string, TriviaPlayerRecord>;
   previousRanks: Record<string, number>;
   lastRoundDeltas: Record<string, number>;
@@ -544,9 +546,15 @@ function activeConnectedTeams(state: TriviaState): TriviaTeamState[] {
 
 function teamsWithCompetingMembers(state: TriviaState): TriviaTeamState[] {
   return state.teams.filter((team) =>
-    team.memberIds.length > 0 &&
-    team.memberIds.some((id) => state.roster[id] !== undefined),
+    team.memberIds.some((id) => {
+      const participant = state.roster[id];
+      return participant !== undefined && isCompetingParticipant(participant);
+    }),
   );
+}
+
+function isModeratingParticipant(participant: GameParticipant): boolean {
+  return participant.isGm && participant.gmMode === "moderating";
 }
 
 /* -------------------------------------------------------------------------- */
@@ -662,6 +670,9 @@ function startQuestion(
     roundResults: null,
     teamRoundResults: null,
     endedByTimeout: false,
+    questionModeratedByIds: Object.values(state.roster)
+      .filter(isModeratingParticipant)
+      .map((participant) => participant.id),
     lastRoundDeltas: {},
     players,
     podium: null,
@@ -689,10 +700,10 @@ function finalizeTeamQuestion(
     state.questionStartedAt ?? ctx.now - state.config.timePerQuestionSec * 1000;
   const questionEndsAt = state.questionEndsAt ?? ctx.now;
 
+  const competingTeams = teamsWithCompetingMembers(state);
+  const competingTeamIds = new Set(competingTeams.map((team) => team.id));
   const preRanked = rankScoreEntries(
-    state.teams
-      .filter((team) => team.memberIds.length > 0)
-      .map((team) => ({ id: team.id, score: team.score })),
+    competingTeams.map((team) => ({ id: team.id, score: team.score })),
   );
   const previousRanks: Record<string, number> = {};
   for (const entry of preRanked) {
@@ -702,10 +713,10 @@ function finalizeTeamQuestion(
   const results: TriviaTeamInternalResult[] = [];
   const lastRoundDeltas: Record<string, number> = {};
   const nextTeams: TriviaTeamState[] = state.teams.map((team) => {
-    const submission = state.submissions[team.id];
-    if (team.memberIds.length === 0 && submission === undefined) {
+    if (!competingTeamIds.has(team.id)) {
       return team;
     }
+    const submission = state.submissions[team.id];
     const answered = submission !== undefined;
     const isCorrect = submission ? evaluateSubmission(question, submission) : false;
     const streakBefore = team.streak;
@@ -896,7 +907,10 @@ function enterTeamPodium(
 
   const standings: GameStandingResult[] = [];
   for (const row of ranked) {
-    const memberIds = row.memberIds.filter((id) => state.roster[id] !== undefined);
+    const memberIds = row.memberIds.filter((id) => {
+      const participant = state.roster[id];
+      return participant !== undefined && isCompetingParticipant(participant);
+    });
     for (const participantId of memberIds) {
       standings.push({
         participantId,
@@ -1330,6 +1344,7 @@ export const triviaServerModule = defineServerGameModule<
       teamRoundResults: null,
       teams,
       endedByTimeout: false,
+      questionModeratedByIds: [],
       players,
       previousRanks: {},
       lastRoundDeltas: {},
@@ -1352,6 +1367,12 @@ export const triviaServerModule = defineServerGameModule<
       const competitor = state.roster[actor.participantId];
       if (!competitor || !isCompetingParticipant(competitor)) {
         return { state, error: "Only competing players can answer." };
+      }
+      if (state.questionModeratedByIds.includes(actor.participantId)) {
+        return {
+          state,
+          error: "You moderated this question — you'll rejoin on the next question.",
+        };
       }
       const isTeams = state.config.mode === "teams";
       const myTeam = isTeams ? findTeamForParticipant(state.teams, actor.participantId) : undefined;
@@ -1717,10 +1738,18 @@ export const triviaServerModule = defineServerGameModule<
     let submissions = state.submissions;
     let lastRoundDeltas = state.lastRoundDeltas;
     let teams = state.teams;
+    let questionModeratedByIds = state.questionModeratedByIds;
 
     switch (event.type) {
       case "joined": {
         roster = { ...roster, [event.participant.id]: { ...event.participant } };
+        if (
+          state.phase === "question" &&
+          isModeratingParticipant(event.participant) &&
+          !questionModeratedByIds.includes(event.participant.id)
+        ) {
+          questionModeratedByIds = [...questionModeratedByIds, event.participant.id];
+        }
         if (isTeams) {
           if (isCompetingParticipant(event.participant)) {
             teams = addParticipantToTeams(teams, event.participant.id);
@@ -1748,6 +1777,9 @@ export const triviaServerModule = defineServerGameModule<
         const { [event.participantId]: _removedParticipant, ...restRoster } = roster;
         void _removedParticipant;
         roster = restRoster;
+        questionModeratedByIds = questionModeratedByIds.filter(
+          (id) => id !== event.participantId,
+        );
         if (isTeams) {
           teams = removeParticipantFromTeams(teams, event.participantId);
           break;
@@ -1778,6 +1810,13 @@ export const triviaServerModule = defineServerGameModule<
             gmMode: event.gmMode,
           };
           roster = { ...roster, [event.participantId]: updated };
+          if (
+            state.phase === "question" &&
+            isModeratingParticipant(updated) &&
+            !questionModeratedByIds.includes(event.participantId)
+          ) {
+            questionModeratedByIds = [...questionModeratedByIds, event.participantId];
+          }
           if (isTeams) {
             // Playing -> Moderating keeps the squad seat and earned points intact.
             if (isCompetingParticipant(updated)) {
@@ -1799,7 +1838,9 @@ export const triviaServerModule = defineServerGameModule<
               void _removedPlayer;
               players = restPlayers;
             }
-            if (submissions[event.participantId]) {
+            // Preserve locked-in submissions once a question is revealed so
+            // reveal distributions and override speed bonuses stay intact.
+            if (state.phase === "question" && submissions[event.participantId]) {
               const { [event.participantId]: _removedSubmission, ...restSubmissions } = submissions;
               void _removedSubmission;
               submissions = restSubmissions;
@@ -1810,6 +1851,13 @@ export const triviaServerModule = defineServerGameModule<
       }
       case "profile_updated": {
         roster = { ...roster, [event.participant.id]: { ...event.participant } };
+        if (
+          state.phase === "question" &&
+          isModeratingParticipant(event.participant) &&
+          !questionModeratedByIds.includes(event.participant.id)
+        ) {
+          questionModeratedByIds = [...questionModeratedByIds, event.participant.id];
+        }
         if (isTeams) {
           if (isCompetingParticipant(event.participant)) {
             teams = addParticipantToTeams(teams, event.participant.id);
@@ -1830,6 +1878,7 @@ export const triviaServerModule = defineServerGameModule<
       submissions,
       lastRoundDeltas,
       teams,
+      questionModeratedByIds,
     };
 
     const auto = maybeAutoAdvance(ctx, nextState);
@@ -2001,6 +2050,19 @@ export const triviaServerModule = defineServerGameModule<
     const moderatorSubmissions =
       moderating && state.phase === "question" ? buildModeratorSubmissions(state) : undefined;
 
+    const moderatedThisQuestion =
+      viewerParticipantId !== null && state.questionModeratedByIds.includes(viewerParticipantId);
+    const alreadyLocked = isTeams
+      ? myTeamId !== null && state.submissions[myTeamId] !== undefined
+      : viewerParticipantId !== null && state.submissions[viewerParticipantId] !== undefined;
+    const canAnswer =
+      state.phase === "question" &&
+      !state.paused &&
+      viewerParticipantId !== null &&
+      isCompeting &&
+      !moderatedThisQuestion &&
+      !alreadyLocked;
+
     const view: TriviaView = {
       phase: state.phase,
       config: state.config,
@@ -2024,6 +2086,7 @@ export const triviaServerModule = defineServerGameModule<
       canActAsGm,
       isModerating: moderating,
       isCompeting,
+      canAnswer,
     };
     if (moderatorSubmissions !== undefined) {
       view.moderatorSubmissions = moderatorSubmissions;

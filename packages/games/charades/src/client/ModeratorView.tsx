@@ -275,7 +275,9 @@ export function ModeratorView({
   };
 
   const competing: ParticipantPublic[] = participants.filter(
-    (p) => !(p.isGm && p.gmMode === "moderating"),
+    (p) =>
+      !(p.isGm && p.gmMode === "moderating") &&
+      view.swapCandidateIds.includes(p.id),
   );
   const actor = view.currentActor;
   const noSkipsLeft = view.skipsRemaining <= 0;

@@ -2014,6 +2014,54 @@ describe("Do or Drink regression fixes", () => {
     );
   });
 
+  it("stamps 0 points and finishes cleanly when the last competing player leaves mid-solo-card", () => {
+    // Two competing players (Ada + Ben) with a solo card that has multi-shot value (150 pts).
+    const { ctx, state: active } = startActive(
+      [ADA, BEN, MOD_GM],
+      { packIds: ["custom-solo"], roundCount: 6, turnSeconds: 0 },
+      { packs: [soloPack("custom-solo", 2)] },
+    );
+    expect(active.phase).toBe("card_active");
+    expect(active.currentCard?.type).toBe("solo");
+    expect(active.spotlightPlayerId).not.toBeNull();
+
+    // Both competing players leave mid-card -> no competing players remain.
+    let current = noError(
+      handleParticipantChange(ctx, active, { type: "left", participantId: ADA.id }),
+    );
+    current = noError(
+      handleParticipantChange(ctx, current, { type: "left", participantId: BEN.id }),
+    );
+    expect(active.currentCard?.type).toBe("solo");
+    expect(current.spotlightPlayerId).toBeNull();
+
+    // GM override resolves the dare for nobody.
+    const resolved = handleAction(ctx, current, actorOf(MOD_GM), {
+      type: "resolve_solo",
+      choice: "did_it",
+    });
+    expect(resolved.error).toBeUndefined();
+    const afterResolve = resolved.state;
+    expect(afterResolve.phase).toBe("card_result");
+    expect(afterResolve.roundResult?.pointsAwarded).toBe(0);
+    expect(afterResolve.roundResult?.daresCompleted).toBe(false);
+    expect(afterResolve.roundResult?.shotsTaken).toBe(0);
+    expect(Object.values(afterResolve.participantScores)).toEqual([]);
+    expect(afterResolve.daresCompleted).toEqual({});
+    expect(viewOf(afterResolve, STAGE_VIEWER).result?.pointsAwarded).toBe(0);
+
+    // gm_next finishes cleanly instead of failing with a misleading deck error.
+    const advanced = handleAction(ctx, afterResolve, actorOf(MOD_GM), { type: "gm_next" });
+    expect(advanced.error).toBeUndefined();
+    const finished = advanced.state;
+    expect(finished.phase).toBe("final_podium");
+    expect(finished.podium?.summary).toBe("No competing players remain.");
+    expect(finished.podium?.winnerLabel).toBe("Nobody");
+    const commit = effectsOfType(advanced.effects, "commit_result");
+    expect(commit).toHaveLength(1);
+    expect(commit[0]?.result.summary).toBe("No competing players remain.");
+  });
+
   it("deck-size helper subtracts built-in table cards and matches pack data", () => {
     for (const pack of DOORDRINK_BUILTIN_PACKS) {
       const actualTable = pack.items.filter((card) => card.type === "table").length;

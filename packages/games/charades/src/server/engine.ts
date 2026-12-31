@@ -110,6 +110,8 @@ export interface CharadesState {
   participantScores: Record<string, number>;
   /** Scores captured the moment the current turn began acting. */
   turnStartScores: Record<string, number>;
+  /** Per-turn final guessed counts by actor (used for Best Turn highlights). */
+  turnResults: Array<{ actorId: string; guessed: number }>;
   previousRanks: Record<string, number>;
   lastDeltas: Record<string, number>;
   totalGuessed: number;
@@ -167,6 +169,7 @@ function cloneState(state: CharadesState): CharadesState {
     turnHistory: state.turnHistory.map((h) => ({ ...h })),
     participantScores: { ...state.participantScores },
     turnStartScores: { ...state.turnStartScores },
+    turnResults: state.turnResults.map((result) => ({ ...result })),
     previousRanks: { ...state.previousRanks },
     lastDeltas: { ...state.lastDeltas },
     podium: state.podium
@@ -326,6 +329,77 @@ function assignToSmallestTeam(teams: CharadesTeamState[], participantId: string)
     }
   }
   smallest.memberIds.push(participantId);
+}
+
+function removeParticipantFromTeams(teams: CharadesTeamState[], participantId: string): void {
+  for (const team of teams) {
+    if (team.memberIds.includes(participantId)) {
+      team.memberIds = team.memberIds.filter((id) => id !== participantId);
+    }
+  }
+}
+
+function findTeamForParticipant(
+  state: CharadesState,
+  participantId: string,
+): CharadesTeamState | undefined {
+  return state.teams.find((team) => team.memberIds.includes(participantId));
+}
+
+function teamsWithCompetingMembers(state: CharadesState): CharadesTeamState[] {
+  return state.teams.filter((team) =>
+    team.memberIds.some((id) => state.roster.some((p) => p.id === id && p.competing)),
+  );
+}
+
+/** Drop future turn slots whose actor has left or stopped competing. */
+function pruneNonCompetingFutureTurns(state: CharadesState): void {
+  const competingById = new Map(
+    state.roster.filter((p) => p.competing).map((p) => [p.id, true] as const),
+  );
+  state.turnQueue = state.turnQueue.filter(
+    (id, index) => index <= state.turnIndex || competingById.has(id),
+  );
+}
+
+interface SwapActorPlan {
+  targetIndex: number;
+  futureIndex: number | null;
+  reject: boolean;
+}
+
+/**
+ * Plan a GM actor swap without mutating state. In Teams mode, swapping to a
+ * player with no turn left in the queue must preserve each squad's turn count
+ * (by moving the outgoing actor into a future slot on the target's squad) or
+ * be rejected when no such slot exists.
+ */
+function planGmSwapActor(state: CharadesState, participantId: string): SwapActorPlan {
+  const inQueueRange = state.turnIndex >= 0 && state.turnIndex < state.turnQueue.length;
+  if (!inQueueRange) {
+    return { targetIndex: -1, futureIndex: null, reject: false };
+  }
+  const targetIndex = state.turnQueue.indexOf(participantId, state.turnIndex);
+  if (targetIndex !== -1) {
+    return { targetIndex, futureIndex: null, reject: false };
+  }
+  if (state.config.mode !== "teams") {
+    return { targetIndex: -1, futureIndex: null, reject: false };
+  }
+  const outgoingId = state.turnQueue[state.turnIndex] ?? state.currentActorId;
+  const targetTeam = findTeamForParticipant(state, participantId);
+  const outgoingTeam = outgoingId ? findTeamForParticipant(state, outgoingId) : undefined;
+  if (!targetTeam || !outgoingTeam || targetTeam.id === outgoingTeam.id) {
+    return { targetIndex: -1, futureIndex: null, reject: false };
+  }
+  for (let i = state.turnIndex + 1; i < state.turnQueue.length; i += 1) {
+    const id = state.turnQueue[i];
+    if (!id) continue;
+    if (findTeamForParticipant(state, id)?.id === targetTeam.id) {
+      return { targetIndex: -1, futureIndex: i, reject: false };
+    }
+  }
+  return { targetIndex: -1, futureIndex: null, reject: true };
 }
 
 function buildTurnQueue(
@@ -531,6 +605,19 @@ function applyWordCredit(
   syncDeltas(state);
 }
 
+function recomputeBestTurn(state: CharadesState): void {
+  let bestCount = 0;
+  let bestActorId: string | null = null;
+  for (const result of state.turnResults) {
+    if (result.guessed > bestCount) {
+      bestCount = result.guessed;
+      bestActorId = result.actorId;
+    }
+  }
+  state.bestTurnCount = bestCount;
+  state.bestTurnActorId = bestActorId;
+}
+
 function enterTurnSummary(state: CharadesState): void {
   state.phase = "turn_summary";
   state.paused = false;
@@ -542,9 +629,10 @@ function enterTurnSummary(state: CharadesState): void {
   syncDeltas(state);
 
   const guessedThisTurn = summarizeTurnHistory(state.turnHistory).guessed;
-  if (guessedThisTurn > state.bestTurnCount) {
-    state.bestTurnCount = guessedThisTurn;
-    state.bestTurnActorId = state.currentActorId;
+  const actorId = state.currentActorId;
+  if (actorId) {
+    state.turnResults = [...state.turnResults, { actorId, guessed: guessedThisTurn }];
+    recomputeBestTurn(state);
   }
 }
 
@@ -580,14 +668,15 @@ function computePodiumOutcome(state: CharadesState): PodiumOutcome {
   let winnerLabel: string;
   let summary: string;
 
-  if (state.config.mode === "teams" && state.teams.length > 0) {
+  const competingTeams = state.config.mode === "teams" ? teamsWithCompetingMembers(state) : [];
+  if (state.config.mode === "teams") {
     const rankedTeams = rankScoreEntries(
-      state.teams.map((team) => ({ id: team.id, score: team.score, team })),
+      competingTeams.map((team) => ({ id: team.id, score: team.score, team })),
     );
 
     for (const row of rankedTeams) {
       const memberIds = row.team.memberIds.filter((id) =>
-        state.roster.some((p) => p.id === id),
+        state.roster.some((p) => p.id === id && p.competing),
       );
       for (const memberId of memberIds) {
         standings.push({
@@ -631,7 +720,7 @@ function computePodiumOutcome(state: CharadesState): PodiumOutcome {
           : `${state.bestTurnCount} ${state.bestTurnCount === 1 ? "word" : "words"}`,
       });
     }
-    highlights.push({ label: "Teams", value: `${state.teams.length} squads` });
+    highlights.push({ label: "Teams", value: `${competingTeams.length} squads` });
   } else {
     for (const row of actorRanked) {
       standings.push({
@@ -737,6 +826,7 @@ export function createInitialState(
     turnHistory: [],
     participantScores: {},
     turnStartScores: {},
+    turnResults: [],
     previousRanks: {},
     lastDeltas: {},
     totalGuessed: 0,
@@ -981,6 +1071,15 @@ function handleGmToggleWordResult(
   applyWordCredit(next, actorId, record, wasGuessed ? -1 : 1);
   next.totalGuessed = Math.max(0, next.totalGuessed + (wasGuessed ? -1 : 1));
 
+  const guessedThisTurn = summarizeTurnHistory(next.turnHistory).guessed;
+  const lastResultIndex = next.turnResults.length - 1;
+  if (lastResultIndex >= 0 && next.turnResults[lastResultIndex]?.actorId === actorId) {
+    next.turnResults[lastResultIndex] = { actorId, guessed: guessedThisTurn };
+  } else {
+    next.turnResults = [...next.turnResults, { actorId, guessed: guessedThisTurn }];
+  }
+  recomputeBestTurn(next);
+
   return { state: next };
 }
 
@@ -1098,15 +1197,24 @@ function handleGmSwapActor(
     return { state, error: "That participant is not competing." };
   }
 
+  const plan = planGmSwapActor(state, entry.id);
+  if (plan.reject) {
+    return { state, error: "That player has no turns remaining for their squad." };
+  }
+
   const next = cloneState(state);
   next.currentActorId = entry.id;
   if (next.turnIndex >= 0 && next.turnIndex < next.turnQueue.length) {
-    const targetIndex = next.turnQueue.indexOf(entry.id, next.turnIndex);
-    if (targetIndex !== -1 && targetIndex !== next.turnIndex) {
-      const outgoingId = next.turnQueue[next.turnIndex];
+    const outgoingId = next.turnQueue[next.turnIndex];
+    if (plan.targetIndex !== -1) {
+      if (plan.targetIndex !== next.turnIndex) {
+        next.turnQueue[next.turnIndex] = entry.id;
+        next.turnQueue[plan.targetIndex] = outgoingId ?? entry.id;
+      }
+    } else if (plan.futureIndex !== null) {
       next.turnQueue[next.turnIndex] = entry.id;
-      next.turnQueue[targetIndex] = outgoingId ?? entry.id;
-    } else if (targetIndex === -1) {
+      next.turnQueue[plan.futureIndex] = outgoingId ?? entry.id;
+    } else {
       next.turnQueue[next.turnIndex] = entry.id;
     }
   }
@@ -1181,16 +1289,23 @@ export function handleParticipantChange(
       entry.gmMode = event.gmMode;
       entry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
 
-      // Referee -> Playing mid-game: give them a squad so any words they act
-      // out credit that team's score just like a late joiner.
-      if (
-        entry.competing &&
-        next.config.mode === "teams" &&
-        next.phase !== "podium" &&
-        !next.teams.some((team) => team.memberIds.includes(entry.id))
-      ) {
-        assignToSmallestTeam(next.teams, entry.id);
+      if (next.config.mode === "teams") {
+        if (entry.competing) {
+          // Referee -> Playing mid-game: give them a squad so any words they act
+          // out credit that team's score just like a late joiner.
+          if (
+            next.phase !== "podium" &&
+            !next.teams.some((team) => team.memberIds.includes(entry.id))
+          ) {
+            assignToSmallestTeam(next.teams, entry.id);
+          }
+        } else {
+          // Moderating referees must not stay on a squad roster or collect wins.
+          removeParticipantFromTeams(next.teams, entry.id);
+        }
       }
+
+      pruneNonCompetingFutureTurns(next);
 
       const effects: GameEffect[] = [];
       if (next.phase === "ready" && !isPlayableReadyActor(next, next.currentActorId)) {
@@ -1209,9 +1324,7 @@ export function handleParticipantChange(
       if (next.config.mode === "teams") {
         next.teams = next.teams.filter((team) => team.memberIds.length > 0);
       }
-      next.turnQueue = next.turnQueue.filter(
-        (id, index) => index <= next.turnIndex || id !== event.participantId,
-      );
+      pruneNonCompetingFutureTurns(next);
 
       if (wasCurrentActor) {
         if (next.phase === "acting") {
@@ -1336,6 +1449,13 @@ export function projectState(state: CharadesState, viewer: StateViewer): Charade
           }))
       : [];
 
+  const swapCandidateIds =
+    state.phase === "ready"
+      ? state.roster
+          .filter((p) => p.competing && !planGmSwapActor(state, p.id).reject)
+          .map((p) => p.id)
+      : [];
+
   return {
     phase: state.phase,
     config: {
@@ -1348,7 +1468,8 @@ export function projectState(state: CharadesState, viewer: StateViewer): Charade
     },
     packTitles: [...state.packTitles],
     turnNumber: state.turnIndex + 1,
-    totalTurns: state.turnQueue.length,
+    totalTurns: Math.max(state.turnIndex + 1, state.turnQueue.length),
+    swapCandidateIds,
     paused: state.paused,
     teams,
     currentActor,
@@ -1381,7 +1502,7 @@ export function projectState(state: CharadesState, viewer: StateViewer): Charade
 export function getLeaderboard(state: CharadesState): LeaderboardSnapshot {
   if (state.config.mode === "teams") {
     const rankedTeams = rankScoreEntries(
-      state.teams.map((team) => ({
+      teamsWithCompetingMembers(state).map((team) => ({
         id: team.id,
         label: team.name,
         score: team.score,

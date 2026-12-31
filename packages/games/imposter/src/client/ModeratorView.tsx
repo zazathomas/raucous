@@ -304,7 +304,7 @@ export function ModeratorView({
 
   useEffect(() => {
     setSecretsOpen(false);
-  }, [view.roundNumber]);
+  }, [view.roundNumber, view.dealVersion]);
 
   const discussionTimer = useGameTimer(
     timers,

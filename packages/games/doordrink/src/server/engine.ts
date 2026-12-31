@@ -653,9 +653,11 @@ function closeSolo(
     soloByGmOverride: resolution.byGmOverride,
     soloResolvedByParticipantId: resolution.byParticipantId || null,
     timedOut: resolution.timedOut,
-    pointsAwarded: points,
-    shotsTaken: shots,
-    daresCompleted: didIt,
+    // Nobody is on the hot seat when zero competing players remain — never
+    // stamp phantom points attributed to a missing spotlight.
+    pointsAwarded: spotlightId ? points : 0,
+    shotsTaken: spotlightId ? shots : 0,
+    daresCompleted: spotlightId !== null && didIt,
     tableEntries: [],
     safeCount: 0,
     shotCount: 0,
@@ -795,7 +797,10 @@ function dropPlayerFromCurrentRound(
 /* Podium                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function computePodiumOutcome(state: DoOrDrinkState): {
+function computePodiumOutcome(
+  state: DoOrDrinkState,
+  summaryOverride?: string,
+): {
   podium: DoOrDrinkPodiumView;
   result: GameFinalResult;
 } {
@@ -904,6 +909,10 @@ function computePodiumOutcome(state: DoOrDrinkState): {
     },
   ];
 
+  if (summaryOverride !== undefined) {
+    summary = summaryOverride;
+  }
+
   const podium: DoOrDrinkPodiumView = {
     winnerLabel,
     summary,
@@ -924,8 +933,12 @@ function computePodiumOutcome(state: DoOrDrinkState): {
   return { podium, result };
 }
 
-function finishGame(state: DoOrDrinkState, effects: GameEffect[]): void {
-  const { podium, result } = computePodiumOutcome(state);
+function finishGame(
+  state: DoOrDrinkState,
+  effects: GameEffect[],
+  summaryOverride?: string,
+): void {
+  const { podium, result } = computePodiumOutcome(state, summaryOverride);
   state.phase = "final_podium";
   state.podium = podium;
   state.roundResult = null;
@@ -1166,6 +1179,12 @@ function handleGmNext(
       return { state: next, effects };
     }
     case "card_result": {
+      if (getCompetingRoster(state).length === 0) {
+        const next = cloneState(state);
+        const effects: GameEffect[] = [];
+        finishGame(next, effects, "No competing players remain.");
+        return { state: next, effects };
+      }
       const next = cloneState(state);
       if (next.roundIndex + 1 < next.totalRounds) {
         const effects: GameEffect[] = [{ type: "clear_all_timers" }];

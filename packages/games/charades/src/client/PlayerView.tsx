@@ -247,7 +247,11 @@ function ReadyPhase({
   dispatch: (action: CharadesAction) => void;
 }) {
   const actor = view.currentActor;
-  const competing = participants.filter((p) => !(p.isGm && p.gmMode === "moderating"));
+  const competing = participants.filter(
+    (p) =>
+      !(p.isGm && p.gmMode === "moderating") &&
+      view.swapCandidateIds.includes(p.id),
+  );
   const teamColor = actor?.teamColor ?? PALETTE.sage;
   // Playing GMs must confirm before starting a turn, since the prompt will
   // appear on the actor's phone (which may be sitting face-up on the table).

@@ -1577,6 +1577,261 @@ describe("On The Dial regression fixes", () => {
     expect(teamFinished.state.podium?.summary).toBe("Nobody scored a point this game.");
   });
 
+  it("sits out a moderating GM who switches to Playing mid-round, then rejoin next round", () => {
+    const { ctx, initial } = setup([ADA, BEN, MOD_GM], { mode: "solo", totalRounds: 2 });
+    const target1 = initial.targetPos!;
+    expect(initial.currentPsychicId).toBe("ada");
+    expect(initial.roundModeratedByIds).toContain("gm-mod");
+    // Moderating GM can see this round's target while moderating.
+    expect(view(initial, viewerOf(MOD_GM)).targetPos).toBe(target1);
+
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Cloudy" });
+    expect(clue.state.phase).toBe("guess");
+
+    const modPlaying = participant("gm-mod", { isGm: true, gmMode: "playing" });
+    const changed = handleParticipantChange(ctx, clue.state, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect(changed.state.phase).toBe("guess");
+    expect(changed.state.roundModeratedByIds).toContain("gm-mod");
+    expect(changed.state.roster.find((p) => p.id === "gm-mod")?.competing).toBe(true);
+
+    const modView = view(changed.state, viewerOf(modPlaying));
+    expect(modView.satOutThisRound).toBe(true);
+    expect(modView.canSetGuess).toBe(false);
+    expect(modView.canSubmitBet).toBe(false);
+    expect(modView.targetPos).toBeNull();
+    expect(modView.viewerRole).toBe("spectator");
+    expect(modView.guessersTotal).toBe(1);
+    expect(modView.guessers.map((g) => g.participantId)).toEqual(["ben"]);
+    // Other players also don't wait on the sat-out former moderator.
+    expect(view(changed.state, viewerOf(BEN)).guessersTotal).toBe(1);
+
+    const blocked = tryAct(ctx, changed.state, actorOf(modPlaying), {
+      type: "set_guess",
+      position: target1,
+      locked: true,
+    });
+    expect(blocked.error).toBe(
+      "You viewed this round's target as Moderator — you'll rejoin on the next round.",
+    );
+    expect(blocked.state.guesses["gm-mod"]).toBeUndefined();
+
+    // Ben locking auto-advances the phase without the sat-out player.
+    const benLock = act(ctx, changed.state, actorOf(BEN), {
+      type: "set_guess",
+      position: guessPos(target1, 8),
+      locked: true,
+    });
+    expect(benLock.state.phase).toBe("reveal");
+    expect(benLock.state.roundResult?.guesses.map((g) => g.participantId)).toEqual(["ben"]);
+    expect(benLock.state.participantScores["gm-mod"] ?? 0).toBe(0);
+
+    // Next round clears tracking so the former moderator competes normally.
+    const r2 = act(ctx, benLock.state, actorOf(modPlaying), { type: "next_round" });
+    expect(r2.state.phase).toBe("clue");
+    expect(r2.state.roundIndex).toBe(1);
+    expect(r2.state.roundModeratedByIds).toEqual([]);
+    expect(r2.state.currentPsychicId).toBe("ben");
+    const target2 = r2.state.targetPos!;
+    const clue2 = act(ctx, r2.state, actorOf(BEN), { type: "submit_clue", clue: "Sunrise" });
+    const modRound2 = view(clue2.state, viewerOf(modPlaying));
+    expect(modRound2.satOutThisRound).toBe(false);
+    expect(modRound2.canSetGuess).toBe(true);
+    expect(modRound2.guessersTotal).toBe(2);
+
+    const modGuess = act(ctx, clue2.state, actorOf(modPlaying), {
+      type: "set_guess",
+      position: target2,
+      locked: true,
+    });
+    expect(modGuess.state.guesses["gm-mod"]?.locked).toBe(true);
+    const revealed = act(ctx, modGuess.state, actorOf(modPlaying), { type: "force_reveal" });
+    expect(revealed.state.phase).toBe("reveal");
+    expect(revealed.state.roundResult?.guesses.some((g) => g.participantId === "gm-mod")).toBe(true);
+    expect(revealed.state.participantScores["gm-mod"]).toBe(4);
+  });
+
+  it("sits out a playing GM promoted to Co-GM then demoted within the same round", () => {
+    const { ctx, initial } = setup([ADA, BEN, PLAY_GM], { mode: "solo", totalRounds: 2 });
+    expect(initial.currentPsychicId).toBe("ada");
+    expect(initial.roundModeratedByIds).toEqual([]);
+    const target1 = initial.targetPos!;
+
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Velvet" });
+    expect(clue.state.phase).toBe("guess");
+
+    // Promotion mid-round while the round is active records the moderator.
+    const promoted = handleParticipantChange(ctx, clue.state, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(promoted.state.roundModeratedByIds).toContain("gm-play");
+    const promotedViewer = participant("gm-play", { isGm: true, gmMode: "moderating" });
+    expect(view(promoted.state, viewerOf(promotedViewer)).targetPos).toBe(target1);
+
+    // Demoted back to a regular player in the same round -> sat out.
+    const demoted = handleParticipantChange(ctx, promoted.state, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: false,
+      gmMode: "playing",
+    });
+    expect(demoted.state.phase).toBe("guess");
+    expect(demoted.state.roundModeratedByIds).toContain("gm-play");
+    const demotedPlayer = participant("gm-play", { isGm: false, gmMode: "playing" });
+    const demotedView = view(demoted.state, viewerOf(demotedPlayer));
+    expect(demotedView.satOutThisRound).toBe(true);
+    expect(demotedView.canSetGuess).toBe(false);
+    expect(demotedView.guessersTotal).toBe(1);
+
+    const blocked = tryAct(ctx, demoted.state, actorOf(demotedPlayer), {
+      type: "set_guess",
+      position: target1,
+      locked: true,
+    });
+    expect(blocked.error).toBe(
+      "You viewed this round's target as Moderator — you'll rejoin on the next round.",
+    );
+    expect(view(demoted.state, viewerOf(BEN)).guessersTotal).toBe(1);
+
+    const benLock = act(ctx, demoted.state, actorOf(BEN), {
+      type: "set_guess",
+      position: target1,
+      locked: true,
+    });
+    expect(benLock.state.phase).toBe("reveal");
+    expect(benLock.state.roundResult?.guesses.map((g) => g.participantId)).toEqual(["ben"]);
+    expect(benLock.state.participantScores["gm-play"] ?? 0).toBe(0);
+  });
+
+  it("keeps a sat-out former moderator off the active team's shared needle in Teams mode", () => {
+    const config = {
+      ...TEAM_CONFIG,
+      totalRounds: 2,
+      teamAssignments: {
+        ada: TEAM_PRESETS[0].id,
+        ben: TEAM_PRESETS[0].id,
+        cy: TEAM_PRESETS[1].id,
+        dee: TEAM_PRESETS[1].id,
+        "gm-mod": TEAM_PRESETS[0].id,
+      },
+    };
+    const { ctx, initial } = setup([ADA, BEN, CY, DEE, MOD_GM], config);
+    const target1 = initial.targetPos!;
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Road trip" });
+    expect(clue.state.phase).toBe("guess");
+    expect(clue.state.fallbackGuess).toBe(false);
+
+    const modPlaying = participant("gm-mod", { isGm: true, gmMode: "playing" });
+    const changed = handleParticipantChange(ctx, clue.state, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect(changed.state.phase).toBe("guess");
+    expect(changed.state.fallbackGuess).toBe(false);
+    expect(changed.state.roundModeratedByIds).toContain("gm-mod");
+    expect(changed.state.teams.find((t) => t.id === TEAM_PRESETS[0].id)?.memberIds).toContain(
+      "gm-mod",
+    );
+
+    const modView = view(changed.state, viewerOf(modPlaying));
+    expect(modView.satOutThisRound).toBe(true);
+    expect(modView.canSetGuess).toBe(false);
+    expect(modView.guessersTotal).toBe(1);
+    expect(modView.guessers.map((g) => g.participantId)).toEqual(["ben"]);
+
+    const blocked = tryAct(ctx, changed.state, actorOf(modPlaying), {
+      type: "set_guess",
+      position: target1,
+      locked: true,
+    });
+    expect(blocked.error).toBe(
+      "You viewed this round's target as Moderator — you'll rejoin on the next round.",
+    );
+    expect(blocked.state.teamGuessPos).toBeNull();
+    expect(blocked.state.teamDraftTouched).toBe(false);
+
+    // The real active teammate can still move and lock the shared needle.
+    const needle = guessPos(target1, 6);
+    const locked = act(ctx, changed.state, actorOf(BEN), {
+      type: "set_guess",
+      position: needle,
+      locked: true,
+    });
+    expect(locked.state.teamGuessPos).toBe(needle);
+    expect(locked.state.phase).toBe("bet");
+  });
+
+  it("rejects steal bets from a sat-out former moderator and excludes them from bet auto-advance", () => {
+    const config = {
+      mode: "teams" as const,
+      totalRounds: 2,
+      teamCount: 2,
+      useRoomTeams: false,
+      enableStealBet: true,
+      teamAssignments: {
+        ada: TEAM_PRESETS[0].id,
+        ben: TEAM_PRESETS[0].id,
+        cy: TEAM_PRESETS[1].id,
+        "gm-mod": TEAM_PRESETS[1].id,
+      },
+    };
+    const { ctx, initial } = setup([ADA, BEN, CY, MOD_GM], config);
+    const target1 = initial.targetPos!;
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Late night" });
+    const needle = guessPos(target1, 8);
+    const locked = act(ctx, clue.state, actorOf(BEN), {
+      type: "set_guess",
+      position: needle,
+      locked: true,
+    });
+    expect(locked.state.phase).toBe("bet");
+
+    const modPlaying = participant("gm-mod", { isGm: true, gmMode: "playing" });
+    const changed = handleParticipantChange(ctx, locked.state, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect(changed.state.phase).toBe("bet");
+    expect(changed.state.roundModeratedByIds).toContain("gm-mod");
+    expect(changed.state.teams.find((t) => t.id === TEAM_PRESETS[1].id)?.memberIds).toEqual([
+      "cy",
+      "gm-mod",
+    ]);
+
+    const modView = view(changed.state, viewerOf(modPlaying));
+    expect(modView.satOutThisRound).toBe(true);
+    expect(modView.canSubmitBet).toBe(false);
+
+    const blocked = tryAct(ctx, changed.state, actorOf(modPlaying), {
+      type: "submit_bet",
+      side: "left",
+    });
+    expect(blocked.error).toBe(
+      "You viewed this round's target as Moderator — you'll rejoin on the next round.",
+    );
+    expect(blocked.state.bets).toEqual({});
+
+    // Rival cy leaves: the sat-out teammate must not hold the bet phase open.
+    const cyLeft = handleParticipantChange(ctx, changed.state, {
+      type: "left",
+      participantId: "cy",
+    });
+    expect(cyLeft.state.phase).toBe("reveal");
+    expect(cyLeft.state.roundResult).not.toBeNull();
+    expect(cyLeft.state.roundResult?.stealResults).toEqual([]);
+  });
+
   it("latches one-shot clue/needle dispatches until phase, round or psychic changes", () => {
     const clueKey = wavelengthActionLatchKey("clue", 1, "ada");
     expect(wavelengthCanFireLatch(null, clueKey)).toBe(true);

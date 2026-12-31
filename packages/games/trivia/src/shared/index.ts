@@ -285,6 +285,8 @@ export interface TriviaView {
   canActAsGm: boolean;
   isModerating: boolean;
   isCompeting: boolean;
+  /** True when this viewer can lock in an answer for the active question. */
+  canAnswer: boolean;
 }
 
 /* -------------------------------------------------------------------------- */

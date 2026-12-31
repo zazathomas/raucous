@@ -37,6 +37,7 @@ import {
   BANTER_VOTING_TIMER_ID,
   BANTER_WRITING_TIMER_ID,
   banterMatchupKindLabel,
+  banterVotingNotice,
 } from "../shared/index.js";
 import {
   AvatarBadge,
@@ -913,7 +914,7 @@ function VotingPhase({
     );
   }
 
-  const waitingOnAuthors = view.isCompeting && voting.isAuthor && voting.kind === "duel";
+  const votingNotice = banterVotingNotice(view, voting);
 
   return (
     <>
@@ -998,21 +999,27 @@ function VotingPhase({
 
         {view.paused ? <PausedBanner /> : null}
 
-        {voting.canVote ? (
+        {votingNotice === "can_vote" ? (
           <NoteBox tone="sage" icon={<ThumbsUp size={15} />}>
             {voting.kind === "all_in"
               ? "Pick the punchline that made you laugh — you can't vote for your own caption."
               : "Read both captions and lock in the funniest one for your vote."}
           </NoteBox>
-        ) : voting.myVoteCaptionId ? (
+        ) : votingNotice === "vote_locked" ? (
           <NoteBox tone="neutral" icon={<CheckCircle2 size={15} />}>
             Vote locked in! Waiting for the rest of the room before the reveal.
           </NoteBox>
-        ) : waitingOnAuthors ? (
+        ) : votingNotice === "author_waiting" ? (
           <NoteBox tone="plum" icon={<Eye size={15} />}>
-            You wrote in this clash — sit tight and watch live while the rest of the room votes!
+            {voting.kind === "duel"
+              ? "You wrote in this clash — sit tight and watch live while the rest of the room votes!"
+              : "Your punchline is the only one on the board — sit tight while the room votes!"}
           </NoteBox>
-        ) : !view.isCompeting ? (
+        ) : votingNotice === "sitting_out" ? (
+          <NoteBox tone="neutral" icon={<Eye size={15} />}>
+            You&apos;re sitting out this clash — you&apos;ll jump back in next round!
+          </NoteBox>
+        ) : votingNotice === "spectator" ? (
           <NoteBox tone="neutral" icon={<Eye size={15} />}>
             Spectating this clash. Only competing players can vote.
           </NoteBox>

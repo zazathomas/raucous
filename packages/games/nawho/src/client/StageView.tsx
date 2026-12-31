@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import {
   NAWHO_DEFEND_TIMER_ID,
   NAWHO_VOTING_TIMER_ID,
+  naWhoDefendEndedStageCopy,
 } from "../shared/index.js";
 import type { NaWhoPlayerPublic, NaWhoPromptPublic, NaWhoView } from "../shared/index.js";
 import {
@@ -816,9 +817,7 @@ function StageReveal({
                       color: PALETTE.feltMuted,
                     }}
                   >
-                    {defendEndedByDisconnect
-                      ? "The crowned player left the table"
-                      : `${defend.winnerNames.join(" & ")} survived the roast`}
+                    {naWhoDefendEndedStageCopy(defend)}
                   </span>
                 )}
               </div>

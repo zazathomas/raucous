@@ -112,6 +112,8 @@ export interface TabooState {
   /** Team ids, one per scheduled turn (rounds × teams). */
   turnQueue: string[];
   turnIndex: number;
+  /** Turns that actually ran to completion (never counts skipped dead slots). */
+  completedTurns: number;
   currentTeamId: string | null;
   currentClueGiverId: string | null;
   /** How many turns each team has entered, used to rotate clue-givers. */
@@ -449,6 +451,7 @@ function enterHandoffSlot(state: TabooState, index: number): boolean {
 function rebuildIntroQueue(state: TabooState): void {
   state.turnQueue = buildTurnQueue(state.teams, state.config.roundsPerTeam);
   state.turnIndex = 0;
+  state.completedTurns = 0;
   state.currentTeamId = null;
   state.currentClueGiverId = null;
   state.teamTurnCursors = {};
@@ -598,6 +601,7 @@ function drawNextCardAfterResolution(
 function enterTurnSummary(state: TabooState): void {
   state.phase = "turn_summary";
   state.paused = false;
+  state.completedTurns += 1;
   if (state.currentCard) {
     state.discard = [...state.discard, cloneCard(state.currentCard)];
     state.currentCard = null;
@@ -851,6 +855,7 @@ export function createInitialState(
     teams,
     turnQueue,
     turnIndex: 0,
+    completedTurns: 0,
     currentTeamId: null,
     currentClueGiverId: null,
     teamTurnCursors: {},
@@ -937,6 +942,7 @@ function handleStartGame(
 
   next.turnQueue = buildTurnQueue(next.teams, next.config.roundsPerTeam);
   next.turnIndex = 0;
+  next.completedTurns = 0;
   next.teamTurnCursors = {};
   next.currentTeamId = null;
   next.currentClueGiverId = null;
@@ -1228,9 +1234,11 @@ function handleBuzzTaboo(
   }
 
   const penalty = next.config.tabooPenalty;
+  const prevScore = nextTeam.score;
   if (penalty > 0) {
     nextTeam.score = Math.max(0, nextTeam.score - penalty);
   }
+  const actualDelta = nextTeam.score - prevScore;
 
   const buzzerName = actorEntry?.nickname ?? "Referee";
   const record: TabooTurnCardRecord = {
@@ -1241,7 +1249,7 @@ function handleBuzzTaboo(
     outcome: "taboo",
     buzzedByParticipantId: actor.participantId,
     buzzedByName: buzzerName,
-    pointsDelta: penalty > 0 ? -penalty : 0,
+    pointsDelta: actualDelta,
   };
 
   next.totalTaboo += 1;
@@ -1259,9 +1267,11 @@ function handleBuzzTaboo(
   syncDeltas(next);
 
   const message =
-    penalty > 0
-      ? `TABOO! ${buzzerName} buzzed ${nextTeam.name} (-${penalty})`
-      : `TABOO! ${buzzerName} buzzed ${nextTeam.name}`;
+    actualDelta < 0
+      ? `TABOO! ${buzzerName} buzzed ${nextTeam.name} (${actualDelta})`
+      : penalty > 0
+        ? `TABOO! ${buzzerName} buzzed ${nextTeam.name} (floored at 0)`
+        : `TABOO! ${buzzerName} buzzed ${nextTeam.name}`;
 
   const effects: GameEffect[] = [
     { type: "cue_sound", cue: "buzz" },
@@ -1767,18 +1777,25 @@ export function projectState(state: TabooState, viewer: StateViewer): TabooView 
     if (teamId && teamHasCompetingMembers(state, teamId)) playableIndices.push(i);
   }
   const playableSet = new Set(playableIndices);
-  let pastOrCurrentRetired = 0;
-  for (let i = 0; i < state.turnQueue.length && i <= state.turnIndex; i += 1) {
-    if (!playableSet.has(i)) pastOrCurrentRetired += 1;
-  }
-  const totalTurns = Math.max(1, playableIndices.length + pastOrCurrentRetired);
-  const playableAtOrBefore = playableIndices.filter(
-    (i) => i <= state.turnIndex,
+  const remainingPlayableAfterCurrent = playableIndices.filter(
+    (i) => i > state.turnIndex,
   ).length;
-  const turnNumber = Math.max(
-    1,
-    Math.min(totalTurns, playableAtOrBefore + pastOrCurrentRetired),
-  );
+  // completedTurns is monotonic (incremented only when a turn truly wraps), so
+  // skipped empty-team slots never inflate the total or jump the turn number.
+  const completedTurns = Math.max(0, state.completedTurns);
+  const currentSlotIsPlayable = playableSet.has(state.turnIndex);
+  let turnNumber: number;
+  let totalTurns: number;
+  if (state.phase === "turn_summary" || state.phase === "final_podium") {
+    turnNumber = Math.max(1, completedTurns);
+    totalTurns = Math.max(1, completedTurns + remainingPlayableAfterCurrent);
+  } else {
+    // handoff / turn / intro / letter: current slot is the turn being played.
+    const currentCounts = currentSlotIsPlayable ? 1 : 0;
+    totalTurns = Math.max(1, completedTurns + currentCounts + remainingPlayableAfterCurrent);
+    turnNumber = Math.min(totalTurns, completedTurns + 1);
+  }
+  turnNumber = Math.max(1, turnNumber);
   const hasNextPlayableTurn =
     findNextValidTurnIndex(state, state.turnIndex + 1) !== null;
   const totalRounds = Math.max(1, state.config.roundsPerTeam);

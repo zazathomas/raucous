@@ -159,6 +159,9 @@ export interface DebateEntitySummary {
   lastDelta: number;
   /** Public once speaking begins; only the viewer's own pick (or GM preview) during stance. */
   stance: DebateStance | null;
+  /** In teams mode, the teammate who locked the shared side's stance (when visible). */
+  stanceLockedById: string | null;
+  stanceLockedByName: string | null;
 }
 
 export interface DebateQueueEntry {

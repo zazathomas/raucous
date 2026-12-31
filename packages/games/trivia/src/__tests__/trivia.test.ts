@@ -2869,8 +2869,10 @@ describe("Trivia Groups / Teams Mode (shared squad lock-in)", () => {
     const promotedTeam = promoted.teams.find((t) => t.id === terraId);
     expect(promotedTeam?.memberIds).toEqual(["pgm"]);
     expect(promotedTeam?.score).toBe(1000);
-    expect(triviaServerModule.getLeaderboard(promoted)?.entries[0]?.id).toBe(terraId);
-    expect(triviaServerModule.getLeaderboard(promoted)?.entries[0]?.score).toBe(1000);
+    // The squad now has no competing members, so it is excluded from standings.
+    expect(triviaServerModule.getLeaderboard(promoted)?.entries.map((entry) => entry.id)).toEqual([
+      sageId,
+    ]);
 
     // Next question: pgm's squad has no competing members left, so sage-owls locking in
     // finalizes the question immediately even with auto-advance on.
@@ -2969,5 +2971,201 @@ describe("Trivia Groups / Teams Mode (shared squad lock-in)", () => {
     if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
     expect(commit.result.standings).toEqual([]);
     expect(commit.result.summary).toContain("No winner");
+  });
+});
+
+
+/* -------------------------------------------------------------------------- */
+/* Round 2 live-verified regression fixes                                     */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 2 regressions", () => {
+  it("keeps locked-in submissions and speed bonus when a player switches to moderating during reveal", () => {
+    const ctx = makeContext({ participants: [modGm, playerOne, playerTwo] });
+    const started = startGame(
+      ctx,
+      configWith({ scoringMode: "speed", autoAdvanceOnAllAnswered: false }),
+    );
+    const answered = act({ ...ctx, now: 11_000 }, started.state, p1Actor, {
+      type: "submit_answer",
+      optionIndex: 0,
+    });
+    expect(answered.error).toBeUndefined();
+    const revealed = act({ ...ctx, now: 12_000 }, answered.state, gmActor, { type: "gm_next" });
+    expect(revealed.state.phase).toBe("reveal");
+    expect(revealed.state.roundResults?.find((r) => r.participantId === "p1")?.speedBonus).toBe(0);
+
+    const switched = triviaServerModule.handleParticipantChange(ctx, revealed.state, {
+      type: "gm_changed",
+      participantId: "p1",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(switched.state.submissions["p1"]).toBeDefined();
+    expect(switched.state.submissions["p1"]?.submittedAt).toBe(11_000);
+    const revealView = triviaServerModule.projectState(switched.state, p2Viewer);
+    expect(revealView.reveal?.optionCounts).toEqual([1, 0, 0, 0]);
+
+    const overridden = act({ ...ctx, now: 13_000 }, switched.state, gmActor, {
+      type: "gm_override_answer",
+      participantId: "p1",
+      isCorrect: true,
+    });
+    expect(overridden.error).toBeUndefined();
+    const result = overridden.state.roundResults?.find((r) => r.participantId === "p1");
+    expect(result?.speedBonus).toBe(250);
+    expect(result?.pointsAwarded).toBe(750);
+  });
+
+  it("excludes teams with zero competing members from scoring, leaderboard and podium commits", () => {
+    const ctx = makeContext({ participants: [modGm, playingGm, playerOne, playerTwo] });
+    const config = configWith({
+      mode: "teams",
+      teamCount: 2,
+      teamNames: ["Terracotta Foxes", "Sage Owls"],
+      teamAssignments: {
+        pgm: "terracotta-foxes",
+        p1: "sage-owls",
+        p2: "sage-owls",
+      },
+      questionCount: 1,
+      scoringMode: "flat",
+      autoAdvanceOnAllAnswered: false,
+    });
+    const initial = triviaServerModule.createInitialState(ctx, config);
+    const started = act({ ...ctx, now: 1_000 }, initial.state, gmActor, { type: "gm_next" });
+    const locked = act({ ...ctx, now: 1_100 }, started.state, playingGmActor, {
+      type: "submit_answer",
+      optionIndex: 1,
+    });
+    expect(locked.error).toBeUndefined();
+    const switched = triviaServerModule.handleParticipantChange(ctx, locked.state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const revealed = act({ ...ctx, now: 2_000 }, switched, gmActor, { type: "gm_next" });
+    expect(revealed.state.phase).toBe("reveal");
+    expect(
+      revealed.state.teamRoundResults?.find((r) => r.teamId === "terracotta-foxes"),
+    ).toBeUndefined();
+    expect(revealed.state.teams.find((t) => t.id === "terracotta-foxes")?.score).toBe(0);
+    expect(revealed.state.lastRoundDeltas["terracotta-foxes"]).toBeUndefined();
+    expect(triviaServerModule.getLeaderboard(revealed.state)?.entries.map((e) => e.id)).toEqual([
+      "sage-owls",
+    ]);
+
+    const podium = act({ ...ctx, now: 3_000 }, revealed.state, gmActor, { type: "gm_next" });
+    expect(podium.state.phase).toBe("podium");
+    const commit = (podium.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.map((s) => s.participantId).sort()).toEqual(["p1", "p2"]);
+    expect(commit.result.standings.every((s) => s.teamId === "sage-owls")).toBe(true);
+    expect(commit.result.summary).not.toContain("Terracotta Foxes");
+    expect(
+      (podium.state.podium?.highlights ?? []).every((h) => !h.value.includes("Terracotta Foxes")),
+    ).toBe(true);
+  });
+
+  it("does not crown or pay session points to a squad whose only member became a moderating GM", () => {
+    const ctx = makeContext({ participants: [modGm, playingGm, playerOne, playerTwo] });
+    const config = configWith({
+      mode: "teams",
+      teamCount: 2,
+      teamNames: ["Terracotta Foxes", "Sage Owls"],
+      teamAssignments: {
+        pgm: "terracotta-foxes",
+        p1: "sage-owls",
+        p2: "sage-owls",
+      },
+      questionCount: 2,
+      scoringMode: "flat",
+      autoAdvanceOnAllAnswered: false,
+    });
+    const initial = triviaServerModule.createInitialState(ctx, config);
+    const q1 = act({ ...ctx, now: 1_000 }, initial.state, gmActor, { type: "gm_next" });
+    const q1Lock = act({ ...ctx, now: 1_100 }, q1.state, playingGmActor, {
+      type: "submit_answer",
+      optionIndex: 1,
+    });
+    const q1Reveal = act({ ...ctx, now: 1_500 }, q1Lock.state, gmActor, { type: "gm_next" });
+    expect(q1Reveal.state.teams.find((t) => t.id === "terracotta-foxes")?.score).toBe(1000);
+
+    const switched = triviaServerModule.handleParticipantChange(ctx, q1Reveal.state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const q2 = act({ ...ctx, now: 25_000 }, switched, gmActor, { type: "gm_next" });
+    expect(q2.state.phase).toBe("question");
+    const q2Reveal = act({ ...ctx, now: 26_000 }, q2.state, gmActor, { type: "gm_next" });
+    expect(q2Reveal.state.phase).toBe("reveal");
+    expect(q2Reveal.state.teamRoundResults?.find((r) => r.teamId === "terracotta-foxes")).toBeUndefined();
+
+    const podium = act({ ...ctx, now: 27_000 }, q2Reveal.state, gmActor, { type: "gm_next" });
+    expect(podium.state.phase).toBe("podium");
+    expect(podium.state.podium?.summary).toContain("Sage Owls");
+    expect(podium.state.podium?.summary).not.toContain("Terracotta Foxes");
+    const commit = (podium.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.map((s) => s.participantId).sort()).toEqual(["p1", "p2"]);
+    expect(commit.result.standings.some((s) => s.participantId === "pgm")).toBe(false);
+  });
+
+  it("blocks a GM who moderated the active question from answering after flipping back to playing", () => {
+    const ctx = makeContext({ participants: [modGm, playingGm, playerOne] });
+    const started = startGame(
+      ctx,
+      configWith({ questionCount: 2, autoAdvanceOnAllAnswered: false }),
+    );
+    expect(started.state.questionModeratedByIds).toContain("gm");
+    const modded = triviaServerModule.handleParticipantChange(ctx, started.state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(modded.questionModeratedByIds).toContain("pgm");
+    const flipped = triviaServerModule.handleParticipantChange(ctx, modded, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(flipped.questionModeratedByIds).toContain("pgm");
+
+    const pgmActor: GameActor = { participantId: "pgm", isGm: true, gmMode: "playing" };
+    const rejected = act(ctx, flipped, pgmActor, { type: "submit_answer", optionIndex: 1 });
+    expect(rejected.error).toBe(
+      "You moderated this question — you'll rejoin on the next question.",
+    );
+    expect(triviaServerModule.projectState(flipped, playingGmViewer).canAnswer).toBe(false);
+
+    const revealed = act(ctx, flipped, gmActor, { type: "gm_next" }).state;
+    const next = act(ctx, revealed, gmActor, { type: "gm_next" }).state;
+    expect(next.phase).toBe("question");
+    expect(next.questionIndex).toBe(1);
+    expect(next.questionModeratedByIds).not.toContain("pgm");
+    expect(triviaServerModule.projectState(next, playingGmViewer).canAnswer).toBe(true);
+    const allowed = act(ctx, next, pgmActor, { type: "submit_answer", boolValue: true });
+    expect(allowed.error).toBeUndefined();
+    expect(allowed.state.submissions["pgm"]).toBeDefined();
+  });
+
+  it("never exposes moderatorSecret or question secrets during intro", () => {
+    const ctx = makeContext({ participants: [modGm, playingGm, playerOne] });
+    const initial = triviaServerModule.createInitialState(ctx, configWith());
+    for (const viewer of [playerViewer, moderatingViewer, playingGmViewer, stageViewer]) {
+      const view = triviaServerModule.projectState(initial.state, viewer);
+      expect(view.phase).toBe("intro");
+      expect(view.currentQuestion).toBeNull();
+      const serialized = JSON.stringify(view);
+      expect(serialized).not.toContain("moderatorSecret");
+      expect(serialized).not.toContain("correctIndex");
+      expect(serialized).not.toContain("correctBool");
+      expect(serialized).not.toContain("acceptedAnswers");
+    }
   });
 });

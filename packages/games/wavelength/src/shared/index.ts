@@ -342,6 +342,12 @@ export interface WavelengthView {
   canSubmitClue: boolean;
   canSetGuess: boolean;
   canSubmitBet: boolean;
+  /**
+   * True when the viewer viewed this round's target as Moderator and is now
+   * playing again — they sit out the rest of the round (dial & steal bet
+   * locked) and rejoin on the next round.
+   */
+  satOutThisRound?: boolean;
   canNextRound: boolean;
   canForceReveal: boolean;
   canSkipPsychic: boolean;

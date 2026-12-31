@@ -118,7 +118,16 @@ export interface DebateVoteRecord {
 export interface DebateSpeakerResult {
   entityId: string;
   speakerParticipantId: string;
+  kind: "player" | "team";
   stance: DebateStance;
+  /** Display metadata snapshotted when the verdict finalized. */
+  entityName: string;
+  speakerName: string;
+  avatarColor: AvatarColorId;
+  avatarIcon: AvatarIconId;
+  teamId?: string;
+  teamName?: string;
+  teamColor?: string;
   validCount: number;
   invalidCount: number;
   totalVotes: number;
@@ -145,6 +154,8 @@ export interface DebateState {
   totalRounds: number;
   /** Entity id -> stance (participant id in solo, team id in teams mode). */
   stances: Record<string, DebateStance>;
+  /** Entity id -> participant id who last locked that entity's stance. */
+  stancePickerByEntityId: Record<string, string>;
   /** Designated spokesperson per team for the current round. */
   teamSpokespeople: Record<string, string>;
   speakerQueue: string[];
@@ -233,6 +244,7 @@ function cloneState(state: DebateState): DebateState {
     currentTopic: state.currentTopic ? { ...state.currentTopic } : null,
     currentTopicPoolId: state.currentTopicPoolId,
     stances: { ...state.stances },
+    stancePickerByEntityId: { ...state.stancePickerByEntityId },
     teamSpokespeople: { ...state.teamSpokespeople },
     speakerQueue: [...state.speakerQueue],
     currentVotes: { ...state.currentVotes },
@@ -729,6 +741,7 @@ function startRound(state: DebateState, ctx: GameContext, advanceRound: boolean)
   state.phase = "stance";
   state.paused = false;
   state.stances = {};
+  state.stancePickerByEntityId = {};
   state.speakerQueue = [];
   state.speakerIndex = -1;
   state.currentSpeakerEntityId = null;
@@ -890,7 +903,15 @@ function closeJudging(state: DebateState, effects: GameEffect[]): void {
   const result: DebateSpeakerResult = {
     entityId,
     speakerParticipantId: info.speakerParticipantId,
+    kind: info.kind,
     stance,
+    entityName: info.label,
+    speakerName: info.speakerNickname,
+    avatarColor: info.avatarColor,
+    avatarIcon: info.avatarIcon,
+    ...(info.teamId
+      ? { teamId: info.teamId, teamName: info.teamName, teamColor: info.teamColor }
+      : {}),
     validCount,
     invalidCount,
     totalVotes,
@@ -1163,6 +1184,7 @@ export function createInitialState(
     roundIndex: 0,
     totalRounds: config.roundCount,
     stances: {},
+    stancePickerByEntityId: {},
     teamSpokespeople: {},
     speakerQueue: [],
     speakerIndex: -1,
@@ -1236,8 +1258,34 @@ function handlePickStance(
   }
 
   const next = cloneState(state);
+  const previousStance = state.stances[entityId];
   next.stances = { ...next.stances, [entityId]: stance };
+  next.stancePickerByEntityId = {
+    ...next.stancePickerByEntityId,
+    [entityId]: actor.participantId,
+  };
   const effects: GameEffect[] = [];
+
+  if (
+    next.config.mode === "teams" &&
+    previousStance !== undefined &&
+    previousStance !== stance
+  ) {
+    const team = findTeam(next, entityId);
+    if (team) {
+      const stanceLabel = stance === "agree" ? "Agree" : "Disagree";
+      const message = `${actorEntry.nickname} switched ${team.name} to ${stanceLabel}`;
+      for (const memberId of team.memberIds) {
+        if (memberId === actor.participantId) continue;
+        effects.push({
+          type: "toast",
+          message,
+          level: "info",
+          audience: { participantId: memberId },
+        });
+      }
+    }
+  }
 
   if (next.config.autoAdvanceOnAllStances && allConnectedStancesLocked(next)) {
     startSpeaking(next, ctx, effects);
@@ -1347,6 +1395,7 @@ function handleGmFlipStance(
 
   const next = cloneState(state);
   next.stances = { ...next.stances, [targetId]: nextStance };
+  delete next.stancePickerByEntityId[targetId];
   return {
     state: next,
     effects: [{ type: "cue_sound", cue: "buzz" }],
@@ -1474,6 +1523,7 @@ function handleGmSkipTopic(
   }
   if (next.phase === "stance") {
     next.stances = {};
+    next.stancePickerByEntityId = {};
   }
   next.lastSkipTopicAt = ctx.now;
   next.lastSkipTopicPhase = next.phase;
@@ -1610,6 +1660,7 @@ export function handleParticipantChange(
 
       if (wasCompeting && !entry.competing) {
         delete next.stances[entry.id];
+        delete next.stancePickerByEntityId[entry.id];
         delete next.currentVotes[entry.id];
         if (next.config.mode === "teams") {
           for (const team of next.teams) {
@@ -1633,6 +1684,7 @@ export function handleParticipantChange(
             next.teams = next.teams.filter((team) => team.memberIds.length > 0);
             for (const id of removedTeamIds) {
               delete next.stances[id];
+              delete next.stancePickerByEntityId[id];
               delete next.teamSpokespeople[id];
             }
           }
@@ -1683,6 +1735,7 @@ export function handleParticipantChange(
 
       if (next.config.mode === "solo") {
         delete next.stances[participantId];
+        delete next.stancePickerByEntityId[participantId];
       } else {
         for (const team of next.teams) {
           if (!team.memberIds.includes(participantId)) continue;
@@ -1703,6 +1756,7 @@ export function handleParticipantChange(
           next.teams = next.teams.filter((team) => team.memberIds.length > 0);
           for (const id of removedTeamIds) {
             delete next.stances[id];
+            delete next.stancePickerByEntityId[id];
             delete next.teamSpokespeople[id];
           }
         }
@@ -1736,36 +1790,6 @@ function projectTopic(topic: DebateTopicInternal | null): DebateTopicPublic | nu
   };
 }
 
-function projectSpeakerBase(
-  state: DebateState,
-  entityId: string,
-  speakerOverrideId?: string,
-): {
-  entityId: string;
-  kind: "player" | "team";
-  label: string;
-  speakerParticipantId: string;
-  speakerNickname: string;
-  avatarColor: AvatarColorId;
-  avatarIcon: AvatarIconId;
-  teamId?: string;
-  teamName?: string;
-  teamColor?: string;
-} | null {
-  const info = buildSpeakerInfo(state, entityId, speakerOverrideId);
-  if (!info) return null;
-  return {
-    entityId: info.entityId,
-    kind: info.kind,
-    label: info.label,
-    speakerParticipantId: info.speakerParticipantId,
-    speakerNickname: info.speakerNickname,
-    avatarColor: info.avatarColor,
-    avatarIcon: info.avatarIcon,
-    ...(info.teamId ? { teamId: info.teamId, teamName: info.teamName, teamColor: info.teamColor } : {}),
-  };
-}
-
 function projectVoterRecord(state: DebateState, record: DebateVoteRecord): DebateVoterRecord | null {
   const entry = findRosterEntry(state, record.voterId);
   if (!entry) return null;
@@ -1790,9 +1814,32 @@ function projectVoterRecord(state: DebateState, record: DebateVoteRecord): Debat
   };
 }
 
-function projectVerdict(state: DebateState, result: DebateSpeakerResult): DebateVerdictPublic | null {
-  const base = projectSpeakerBase(state, result.entityId, result.speakerParticipantId);
-  if (!base) return null;
+function projectVerdict(state: DebateState, result: DebateSpeakerResult): DebateVerdictPublic {
+  const live = buildSpeakerInfo(state, result.entityId, result.speakerParticipantId);
+  const liveMatches = live !== null && live.speakerParticipantId === result.speakerParticipantId;
+  const base = liveMatches
+    ? {
+        entityId: live.entityId,
+        kind: live.kind,
+        label: live.label,
+        speakerNickname: live.speakerNickname,
+        avatarColor: live.avatarColor,
+        avatarIcon: live.avatarIcon,
+        ...(live.teamId
+          ? { teamId: live.teamId, teamName: live.teamName, teamColor: live.teamColor }
+          : {}),
+      }
+    : {
+        entityId: result.entityId,
+        kind: result.kind,
+        label: result.entityName,
+        speakerNickname: result.speakerName,
+        avatarColor: result.avatarColor,
+        avatarIcon: result.avatarIcon,
+        ...(result.teamId
+          ? { teamId: result.teamId, teamName: result.teamName, teamColor: result.teamColor }
+          : {}),
+      };
   const voters: DebateVoterRecord[] = [];
   for (const voteRecord of result.votes) {
     const projected = projectVoterRecord(state, voteRecord);
@@ -1844,6 +1891,16 @@ function projectEntities(
       } else if (state.phase !== "podium") {
         stance = state.stances[entityId] ?? null;
       }
+      let stanceLockedById: string | null = null;
+      let stanceLockedByName: string | null = null;
+      if (stance !== null) {
+        const pickerId = state.stancePickerByEntityId[team.id];
+        const picker = pickerId ? findRosterEntry(state, pickerId) : undefined;
+        if (picker) {
+          stanceLockedById = picker.id;
+          stanceLockedByName = picker.nickname;
+        }
+      }
       entities.push({
         entityId: team.id,
         kind: "team",
@@ -1859,6 +1916,8 @@ function projectEntities(
         score: state.entityScores[team.id] ?? team.score,
         lastDelta: state.entityLastDeltas[team.id] ?? 0,
         stance,
+        stanceLockedById,
+        stanceLockedByName,
       });
     } else {
       const entry = findRosterEntry(state, entityId);
@@ -1881,6 +1940,8 @@ function projectEntities(
         score: state.entityScores[entry.id] ?? state.participantScores[entry.id] ?? 0,
         lastDelta: state.entityLastDeltas[entry.id] ?? 0,
         stance,
+        stanceLockedById: null,
+        stanceLockedByName: null,
       });
     }
   }
@@ -2097,14 +2158,15 @@ export function projectState(state: DebateState, viewer: StateViewer): DebateVie
 
   const roundResultsPublic =
     state.phase === "verdict" || state.phase === "round_summary"
-      ? state.roundResults
-          .map((result) => projectVerdict(state, result))
-          .filter((result): result is DebateVerdictPublic => result !== null)
+      ? state.roundResults.map((result) => projectVerdict(state, result))
       : [];
 
+  // Pin the verdict to the just-finalized result (never regress to an earlier
+  // speaker or null if that speaker/team was removed mid-verdict).
+  const pinnedVerdictResult = state.roundResults[state.roundResults.length - 1] ?? null;
   const verdict =
-    state.phase === "verdict" && roundResultsPublic.length > 0
-      ? (roundResultsPublic[roundResultsPublic.length - 1] ?? null)
+    state.phase === "verdict" && pinnedVerdictResult !== null
+      ? projectVerdict(state, pinnedVerdictResult)
       : null;
 
   let roomSplit: DebateRoomSplit | null = null;
@@ -2124,7 +2186,17 @@ export function projectState(state: DebateState, viewer: StateViewer): DebateVie
         (result) => result.entityId === entityId && result.pointsAwarded === state.roundMvpPoints,
       ) ?? state.roundResults.find((result) => result.entityId === entityId);
     const info = buildSpeakerInfo(state, entityId, mvpResult?.speakerParticipantId);
-    if (info) {
+    if (
+      mvpResult &&
+      (!info || info.speakerParticipantId !== mvpResult.speakerParticipantId)
+    ) {
+      roundMvp = {
+        entityId,
+        label: mvpResult.entityName,
+        speakerNickname: mvpResult.speakerName,
+        points: state.roundMvpPoints,
+      };
+    } else if (info) {
       roundMvp = {
         entityId,
         label: info.label,

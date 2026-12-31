@@ -31,8 +31,12 @@ import {
   NAWHO_VOTING_TIMER_ID,
   NaWhoActionSchema,
   NaWhoConfigSchema,
+  naWhoDefendEndedPhoneCopy,
+  naWhoDefendEndedStageCopy,
+  naWhoDefendOutcome,
   naWhoSpiceForPackId,
   naWhoSpiceLabel,
+  naWhoWinnerCalloutCopy,
 } from "../shared/index.js";
 import {
   NAWHO_BUILTIN_PACKS,
@@ -1991,6 +1995,7 @@ describe("Na Who? participant change handling", () => {
     expect(view.defend).toEqual({
       active: false,
       endedByDisconnect: true,
+      endedReason: "left",
       winnerIds: ["ben"],
       winnerNames: ["Ben"],
       seconds: 15,
@@ -2011,5 +2016,183 @@ describe("Na Who? participant change handling", () => {
     });
     expect(result.state.phase).toBe("intro");
     expect(result.error).toBeUndefined();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 2 live regressions                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("Na Who? Round 2 defend spotlight regressions", () => {
+  /** 1-1-1 tie across Ada, Ben and Cy with a 15s defend spotlight running. */
+  function threeWayTie() {
+    const setup = startVoting(CORE);
+    let state = vote(setup.ctx, setup.state, ADA, BEN.id);
+    state = vote(setup.ctx, state, BEN, CY.id);
+    state = vote(setup.ctx, state, CY, ADA.id);
+    return { ctx: setup.ctx, state };
+  }
+
+  it("drops a kicked or disconnected tied winner from the defend spotlight banner", () => {
+    const setup = threeWayTie();
+    expect(setup.state.phase).toBe("reveal");
+    expect(setup.state.defendActive).toBe(true);
+
+    // Cy disconnects from the tie: the spotlight keeps running for Ada & Ben only.
+    const afterCy = handleParticipantChange(setup.ctx, setup.state, {
+      type: "disconnected",
+      participantId: CY.id,
+    }).state;
+    expect(afterCy.defendActive).toBe(true);
+
+    const adaDefend = viewOf(afterCy, viewerOf(ADA)).defend;
+    expect(adaDefend).toMatchObject({
+      active: true,
+      endedByDisconnect: false,
+      winnerIds: ["ada", "ben"],
+      winnerNames: ["Ada", "Ben"],
+      iAmDefending: true,
+    });
+    expect(adaDefend?.endedReason).toBeUndefined();
+    // Big Screen never names Cy while she's away from the table.
+    expect(viewOf(afterCy, STAGE_VIEWER).defend?.winnerNames).toEqual(["Ada", "Ben"]);
+    // Cy is no longer on the spot herself.
+    expect(viewOf(afterCy, viewerOf(CY)).defend?.iAmDefending).toBe(false);
+
+    // Ben is kicked: only Ada is left defending.
+    const afterBen = handleParticipantChange(setup.ctx, afterCy, {
+      type: "left",
+      participantId: BEN.id,
+    }).state;
+    expect(afterBen.defendActive).toBe(true);
+    expect(viewOf(afterBen, viewerOf(ADA)).defend).toMatchObject({
+      active: true,
+      winnerIds: ["ada"],
+      winnerNames: ["Ada"],
+    });
+    expect(viewOf(afterBen, STAGE_VIEWER).defend?.winnerNames).toEqual(["Ada"]);
+
+    // Once every crowned winner is gone the spotlight ends and keeps the snapshot.
+    const afterAda = handleParticipantChange(setup.ctx, afterBen, {
+      type: "left",
+      participantId: ADA.id,
+    }).state;
+    expect(afterAda.defendActive).toBe(false);
+    const endedDefend = viewOf(afterAda, STAGE_VIEWER).defend;
+    expect(endedDefend).toMatchObject({
+      active: false,
+      endedByDisconnect: true,
+      endedReason: "left",
+      winnerIds: ["ada", "ben", "cy"],
+      winnerNames: ["Ada", "Ben", "Cy"],
+    });
+    expect(naWhoDefendOutcome(endedDefend!)).toBe("left");
+  });
+
+  it("blames a host switching to moderating on the copy, not a table exit", () => {
+    const setup = startVoting(CORE);
+    let state = vote(setup.ctx, setup.state, ADA, BEN.id);
+    state = vote(setup.ctx, state, BEN, CY.id);
+    state = vote(setup.ctx, state, CY, BEN.id);
+    expect(state.phase).toBe("reveal");
+    expect(state.defendActive).toBe(true);
+
+    // Ben (the crowned winner) flips himself to a moderating GM mid-defend.
+    const demoted = handleParticipantChange(setup.ctx, state, {
+      type: "gm_changed",
+      participantId: BEN.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(demoted.defendActive).toBe(false);
+    expect(demoted.defendEndedByDisconnect).toBe(true);
+    expect(demoted.defendEndedReason).toBe("moderating");
+
+    const defend = viewOf(demoted, viewerOf(ADA)).defend!;
+    expect(defend).toEqual({
+      active: false,
+      endedByDisconnect: true,
+      endedReason: "moderating",
+      winnerIds: ["ben"],
+      winnerNames: ["Ben"],
+      seconds: 15,
+      iAmDefending: false,
+    });
+    expect(naWhoDefendOutcome(defend)).toBe("moderating");
+    expect(naWhoDefendEndedPhoneCopy(defend)).toBe(
+      "Spotlight ended — host switched to moderating.",
+    );
+    expect(naWhoDefendEndedStageCopy(defend)).toBe("Host switched to moderating");
+
+    // A genuine table exit keeps the original "left the table" copy.
+    const leftSetup = startVoting(CORE);
+    let leftState = vote(leftSetup.ctx, leftSetup.state, ADA, BEN.id);
+    leftState = vote(leftSetup.ctx, leftState, BEN, CY.id);
+    leftState = vote(leftSetup.ctx, leftState, CY, BEN.id);
+    const exited = handleParticipantChange(leftSetup.ctx, leftState, {
+      type: "disconnected",
+      participantId: BEN.id,
+    }).state;
+    const exitedDefend = viewOf(exited, viewerOf(ADA)).defend!;
+    expect(exitedDefend.endedReason).toBe("left");
+    expect(naWhoDefendEndedPhoneCopy(exitedDefend)).toBe(
+      "Spotlight ended — the crowned player left the table.",
+    );
+    expect(naWhoDefendEndedStageCopy(exitedDefend)).toBe("The crowned player left the table");
+
+    // A tied winner switching to moderating only drops them from the live banner.
+    const tieSetup = threeWayTie();
+    const tiedDemoted = handleParticipantChange(tieSetup.ctx, tieSetup.state, {
+      type: "gm_changed",
+      participantId: BEN.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(tiedDemoted.defendActive).toBe(true);
+    expect(viewOf(tiedDemoted, STAGE_VIEWER).defend).toMatchObject({
+      active: true,
+      winnerNames: ["Ada", "Cy"],
+    });
+    expect(viewOf(tiedDemoted, viewerOf(ADA)).defend?.endedReason).toBeUndefined();
+  });
+
+  it("only tells the crowned player to defend themselves while the spotlight is running", () => {
+    // defendSeconds = 0: no spotlight at all, so no callout to defend.
+    const zeroSetup = startVoting(CORE, { defendSeconds: 0 });
+    let zeroState = vote(zeroSetup.ctx, zeroSetup.state, ADA, BEN.id);
+    zeroState = vote(zeroSetup.ctx, zeroState, BEN, CY.id);
+    zeroState = vote(zeroSetup.ctx, zeroState, CY, BEN.id);
+    const zeroView = viewOf(zeroState, viewerOf(BEN));
+    expect(zeroView.reveal?.iAmWinner).toBe(true);
+    expect(zeroView.defend).toBeNull();
+    expect(naWhoWinnerCalloutCopy(zeroView.defend?.active === true)).toBe(
+      "That's YOU! The table has spoken — own the crown!",
+    );
+
+    // With a spotlight running the crowned player is asked to defend.
+    const liveSetup = startVoting(CORE, { defendSeconds: 15 });
+    let liveState = vote(liveSetup.ctx, liveSetup.state, ADA, BEN.id);
+    liveState = vote(liveSetup.ctx, liveState, BEN, CY.id);
+    liveState = vote(liveSetup.ctx, liveState, CY, BEN.id);
+    const liveView = viewOf(liveState, viewerOf(BEN));
+    expect(liveView.defend?.active).toBe(true);
+    expect(naWhoWinnerCalloutCopy(liveView.defend?.active === true)).toBe(
+      "That's YOU! The table has spoken — time to defend yourself.",
+    );
+
+    // Once the spotlight ends the callout falls back to crown-only copy.
+    const ended = noError(act(liveSetup.ctx, liveState, actorOf(MOD_GM), { type: "gm_end_defend" }));
+    const endedView = viewOf(ended, viewerOf(BEN));
+    expect(endedView.defend?.active).toBe(false);
+    expect(naWhoWinnerCalloutCopy(endedView.defend?.active === true)).toBe(
+      "That's YOU! The table has spoken — own the crown!",
+    );
+
+    // Timer expiry keeps the "survived" copy with the current defending names.
+    const expired = handleTimer(liveState, NAWHO_DEFEND_TIMER_ID).state;
+    const expiredDefend = viewOf(expired, viewerOf(BEN)).defend!;
+    expect(naWhoDefendOutcome(expiredDefend)).toBe("timer");
+    expect(naWhoDefendEndedPhoneCopy(expiredDefend)).toBe("Time's up! Ben survived the defence.");
+    expect(naWhoDefendEndedStageCopy(expiredDefend)).toBe("Ben survived the roast");
   });
 });

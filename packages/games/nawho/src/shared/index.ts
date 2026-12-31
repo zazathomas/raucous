@@ -187,10 +187,16 @@ export interface NaWhoRevealPublic {
   iAmWinner: boolean;
 }
 
+/** Why the defend spotlight was cut short before the countdown finished. */
+export type NaWhoDefendEndedReason = "left" | "moderating";
+
 export interface NaWhoDefendPublic {
   active: boolean;
   /** True when the countdown ended because every crowned winner left/disconnected (not completion). */
   endedByDisconnect: boolean;
+  /** Set when the spotlight ended early: `left` (kicked/disconnected) or `moderating` (host switched to moderating). */
+  endedReason?: NaWhoDefendEndedReason;
+  /** Defending winners still at the table (connected + competing). */
   winnerIds: string[];
   winnerNames: string[];
   seconds: number;
@@ -306,6 +312,46 @@ export function naWhoSpiceForPackId(packId: string): NaWhoSpice | null {
   if (packId === NAWHO_BUILTIN_PACK_ID_SPICY) return "spicy";
   if (packId === NAWHO_BUILTIN_PACK_ID_GLOBAL) return "chaos";
   return null;
+}
+
+/** Defend spotlight outcome shared by the phone and Big Screen views. */
+export type NaWhoDefendOutcome = "active" | "timer" | "left" | "moderating";
+
+export function naWhoDefendOutcome(
+  defend: Pick<NaWhoDefendPublic, "active" | "endedByDisconnect" | "endedReason">,
+): NaWhoDefendOutcome {
+  if (defend.active) return "active";
+  if (defend.endedReason === "moderating") return "moderating";
+  if (defend.endedByDisconnect) return "left";
+  return "timer";
+}
+
+/** Phone banner copy shown once the defend spotlight has ended. */
+export function naWhoDefendEndedPhoneCopy(
+  defend: Pick<NaWhoDefendPublic, "active" | "endedByDisconnect" | "endedReason" | "winnerNames">,
+): string {
+  const outcome = naWhoDefendOutcome(defend);
+  if (outcome === "moderating") return "Spotlight ended — host switched to moderating.";
+  if (outcome === "left") return "Spotlight ended — the crowned player left the table.";
+  const names = defend.winnerNames.join(" & ") || "The crowned player";
+  return `Time's up! ${names} survived the defence.`;
+}
+
+/** Stage detail line shown once the defend spotlight has ended. */
+export function naWhoDefendEndedStageCopy(
+  defend: Pick<NaWhoDefendPublic, "active" | "endedByDisconnect" | "endedReason" | "winnerNames">,
+): string {
+  const outcome = naWhoDefendOutcome(defend);
+  if (outcome === "moderating") return "Host switched to moderating";
+  if (outcome === "left") return "The crowned player left the table";
+  return `${defend.winnerNames.join(" & ")} survived the roast`;
+}
+
+/** Personal reveal callout for the crowned player — only asks them to defend while the timer runs. */
+export function naWhoWinnerCalloutCopy(defendActive: boolean): string {
+  return defendActive
+    ? "That's YOU! The table has spoken — time to defend yourself."
+    : "That's YOU! The table has spoken — own the crown!";
 }
 
 /** Type-narrowing re-export helper for prompt items. */

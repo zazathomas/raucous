@@ -1334,6 +1334,21 @@ export function PlayerView({
                     : "Waiting for the rest of the table…"}
                 </div>
               </div>
+            ) : view.isCompeting && !view.canAnswer && !view.paused ? (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 14,
+                  background: WARM.cobaltSoft,
+                  border: "1px solid #C4D5EF",
+                  color: WARM.cobalt,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  textAlign: "center",
+                }}
+              >
+                You moderated this question — you&apos;ll rejoin on the next question.
+              </div>
             ) : (
               <ChoicesInput
                 question={question}

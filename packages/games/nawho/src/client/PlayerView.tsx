@@ -25,6 +25,8 @@ import type { CSSProperties, ReactNode } from "react";
 import {
   NAWHO_DEFEND_TIMER_ID,
   NAWHO_VOTING_TIMER_ID,
+  naWhoDefendEndedPhoneCopy,
+  naWhoWinnerCalloutCopy,
 } from "../shared/index.js";
 import type {
   NaWhoAction,
@@ -752,9 +754,7 @@ function DefendSpotlight({
         }}
       >
         <Clock size={16} />
-        {defend.endedByDisconnect
-          ? "Spotlight ended — the crowned player left the table."
-          : `Time's up! ${names} survived the defence.`}
+        {naWhoDefendEndedPhoneCopy(defend)}
       </div>
     );
   }
@@ -861,10 +861,12 @@ function WinnerSpotlight({
   reveal,
   selfIsCompeting,
   selfId,
+  defendActive,
 }: {
   reveal: NaWhoRevealPublic;
   selfIsCompeting: boolean;
   selfId: string | null;
+  defendActive: boolean;
 }) {
   const myPickTally = selfId
     ? reveal.tallies.find((tally) => tally.voterIds.includes(selfId))
@@ -1004,7 +1006,7 @@ function WinnerSpotlight({
           }}
         >
           <Crown size={16} strokeWidth={2.6} />
-          That&apos;s YOU! The table has spoken — time to defend yourself.
+          {naWhoWinnerCalloutCopy(defendActive)}
         </div>
       ) : null}
 
@@ -1097,6 +1099,7 @@ function RevealPhase({
         reveal={reveal}
         selfIsCompeting={view.isCompeting}
         selfId={selfId}
+        defendActive={view.defend?.active === true}
       />
 
       {view.defend ? (

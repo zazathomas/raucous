@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { ContentPackFull, ContentPackMeta, DebateTopic } from "@raucous/shared";
 import { DebateTopicSchema, TEAM_PRESETS } from "@raucous/shared";
 import type {
@@ -2190,5 +2191,191 @@ describe("Regression: zero-score podium", () => {
     const podium = viewOf(current, STAGE_VIEWER).podium;
     expect(podium?.winnerLabel).toBe("No winner");
     expect(podium?.summary).toBe("No points were scored this debate.");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Regression: Round 2 live-verified fixes                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Regression: Round 2 fixes", () => {
+  it("pins the latest verdict and keeps speaker metadata when the latest speaker leaves mid-verdict", () => {
+    const people = [ADA, BEN, CY];
+    const personById = (id: string): GameParticipant => {
+      const found = people.find((p) => p.id === id);
+      if (!found) throw new Error(`missing participant ${id}`);
+      return found;
+    };
+    const { ctx, state } = start(people, {
+      autoAdvanceOnAllStances: false,
+      autoAdvanceOnAllJudged: false,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+    });
+    let current = noError(act(ctx, state, actorOf(ADA), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(BEN), { type: "pick_stance", stance: "disagree" }));
+    current = noError(act(ctx, current, actorOf(CY), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("speaking");
+
+    const firstEntity = current.speakerQueue[0];
+    const secondEntity = current.speakerQueue[1];
+    if (!firstEntity || !secondEntity) throw new Error("expected two speakers");
+
+    // First speaker reaches verdict.
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+    for (const voter of people.filter((p) => p.id !== firstEntity)) {
+      current = noError(act(ctx, current, actorOf(voter), { type: "submit_verdict", vote: "valid" }));
+    }
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("verdict");
+    expect(viewOf(current, STAGE_VIEWER).verdict?.entityId).toBe(firstEntity);
+
+    // Second speaker reaches verdict.
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("speaking");
+    expect(current.currentSpeakerEntityId).toBe(secondEntity);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+    for (const voter of people.filter((p) => p.id !== secondEntity)) {
+      current = noError(act(ctx, current, actorOf(voter), { type: "submit_verdict", vote: "valid" }));
+    }
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("verdict");
+    expect(current.roundResults).toHaveLength(2);
+    const secondBefore = viewOf(current, STAGE_VIEWER).verdict;
+    expect(secondBefore?.entityId).toBe(secondEntity);
+
+    const secondParticipant = personById(secondEntity);
+    const afterLeave = handleParticipantChange(ctx, current, {
+      type: "left",
+      participantId: secondEntity,
+    }).state;
+    expect(afterLeave.phase).toBe("verdict");
+    const view = viewOf(afterLeave, STAGE_VIEWER);
+    expect(view.verdict).not.toBeNull();
+    expect(view.verdict?.entityId).not.toBe(firstEntity);
+    expect(view.verdict).toMatchObject({
+      entityId: secondEntity,
+      label: secondParticipant.nickname,
+      speakerNickname: secondParticipant.nickname,
+      avatarColor: secondParticipant.avatarColor,
+      avatarIcon: secondParticipant.avatarIcon,
+      stance: secondBefore?.stance,
+    });
+    expect(view.roundResults).toHaveLength(2);
+    expect(view.roundResults[1]?.entityId).toBe(secondEntity);
+  });
+
+  it("keeps team and speaker metadata when a speaker and team are removed mid-verdict", () => {
+    const { ctx, state } = start([ADA, BEN], {
+      mode: "teams",
+      teamCount: 2,
+      roundCount: 1,
+      autoAdvanceOnAllStances: true,
+      autoAdvanceOnAllJudged: true,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { ada: TEAM_PRESETS[0]!.id, ben: TEAM_PRESETS[1]!.id },
+    });
+    let current = noError(act(ctx, state, actorOf(ADA), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(BEN), { type: "pick_stance", stance: "disagree" }));
+    expect(current.phase).toBe("speaking");
+    const speakerEntityId = current.currentSpeakerEntityId;
+    if (!speakerEntityId) throw new Error("expected active speaker");
+    const speakerId = current.teamSpokespeople[speakerEntityId];
+    if (!speakerId) throw new Error("expected designated speaker");
+    const speaker = [ADA, BEN].find((p) => p.id === speakerId);
+    if (!speaker) throw new Error("missing speaker participant");
+    const voter = speaker.id === ADA.id ? BEN : ADA;
+    const speakerTeam = current.teams.find((t) => t.id === speakerEntityId);
+    if (!speakerTeam) throw new Error("missing speaker team");
+
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+    current = noError(act(ctx, current, actorOf(voter), { type: "submit_verdict", vote: "valid" }));
+    expect(current.phase).toBe("verdict");
+
+    const afterLeave = handleParticipantChange(ctx, current, {
+      type: "left",
+      participantId: speaker.id,
+    }).state;
+    expect(afterLeave.phase).toBe("verdict");
+    expect(afterLeave.roster.some((p) => p.id === speaker.id)).toBe(false);
+    expect(afterLeave.teams.some((t) => t.id === speakerEntityId)).toBe(false);
+    const view = viewOf(afterLeave, STAGE_VIEWER);
+    expect(view.verdict).not.toBeNull();
+    expect(view.verdict).toMatchObject({
+      entityId: speakerEntityId,
+      kind: "team",
+      label: speakerTeam.name,
+      speakerNickname: speaker.nickname,
+      avatarColor: speaker.avatarColor,
+      avatarIcon: speaker.avatarIcon,
+      teamId: speakerTeam.id,
+      teamName: speakerTeam.name,
+      teamColor: speakerTeam.hex,
+    });
+  });
+
+  it("tracks who locked a team stance and toasts teammates when it is switched", () => {
+    const { ctx, state } = start([ADA, BEN, CY, DEE], {
+      mode: "teams",
+      autoAdvanceOnAllStances: false,
+      packIds: [SINGLE_PACK],
+    });
+    const teamId = TEAM_PRESETS[0].id;
+    const locked = act(ctx, state, actorOf(ADA), { type: "pick_stance", stance: "agree" });
+    expect(locked.error).toBeUndefined();
+    expect(locked.state.stancePickerByEntityId[teamId]).toBe("ada");
+    expect((locked.effects ?? []).some((e) => e.type === "toast")).toBe(false);
+
+    const cyTeam = viewOf(locked.state, viewerOf(CY)).entities.find((e) => e.entityId === teamId);
+    expect(cyTeam?.stance).toBe("agree");
+    expect(cyTeam?.stanceLockedById).toBe("ada");
+    expect(cyTeam?.stanceLockedByName).toBe("Ada");
+
+    // Opponents cannot peek at the picker while the stance itself is hidden.
+    const benTeam = viewOf(locked.state, viewerOf(BEN)).entities.find((e) => e.entityId === teamId);
+    expect(benTeam?.stance).toBeNull();
+    expect(benTeam?.stanceLockedById).toBeNull();
+    expect(benTeam?.stanceLockedByName).toBeNull();
+
+    const switched = act(ctx, locked.state, actorOf(CY), { type: "pick_stance", stance: "disagree" });
+    expect(switched.error).toBeUndefined();
+    expect(switched.state.stances[teamId]).toBe("disagree");
+    expect(switched.state.stancePickerByEntityId[teamId]).toBe("cy");
+    const toasts = (switched.effects ?? []).filter((e) => e.type === "toast");
+    expect(toasts).toContainEqual({
+      type: "toast",
+      message: `Cy switched ${TEAM_PRESETS[0].name} to Disagree`,
+      level: "info",
+      audience: { participantId: "ada" },
+    });
+
+    const cyView = viewOf(switched.state, viewerOf(CY)).entities.find((e) => e.entityId === teamId);
+    expect(cyView?.stanceLockedByName).toBe("Cy");
+
+    const same = act(ctx, switched.state, actorOf(CY), { type: "pick_stance", stance: "disagree" });
+    expect((same.effects ?? []).some((e) => e.type === "toast")).toBe(false);
+  });
+
+  it("defensively renders the GM advance button in null-verdict branches", () => {
+    const playerSource = readFileSync(
+      new URL("../client/PlayerView.tsx", import.meta.url),
+      "utf8",
+    );
+    const moderatorSource = readFileSync(
+      new URL("../client/ModeratorView.tsx", import.meta.url),
+      "utf8",
+    );
+    const playerNullBranch = playerSource.slice(
+      playerSource.indexOf("if (!verdict)"),
+      playerSource.indexOf("const noVotes"),
+    );
+    expect(playerNullBranch).toContain('type: "gm_next"');
+    const moderatorNullBranch = moderatorSource.slice(
+      moderatorSource.indexOf("if (!verdict)"),
+      moderatorSource.indexOf("const noVotes"),
+    );
+    expect(moderatorNullBranch).not.toContain("content = null");
+    expect(moderatorNullBranch).toContain('type: "gm_next"');
   });
 });

@@ -2632,3 +2632,173 @@ describe("Letter selection & edge cases", () => {
     expect(DEE.isGm).toBe(false);
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* 11. Round 2 live-verified regressions                                      */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 2 NPAT regressions", () => {
+  it("rejects bare single-letter answers (including with punctuation/emoji) as zero points", () => {
+    expect(npatAnswerStartsWithLetter("Y", "Y")).toBe(false);
+    expect(npatAnswerStartsWithLetter("Y!!", "Y")).toBe(false);
+    expect(npatAnswerStartsWithLetter("Y🍕", "Y")).toBe(false);
+    expect(npatAnswerStartsWithLetter("Yam", "Y")).toBe(true);
+
+    const { ctx, state: writing } = startWriting([ADA, BEN], { packId: CLASSIC_PACK });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+    let state = writeAnswers(ctx, writing, ADA, { [nameCat]: letter });
+    state = writeAnswers(ctx, state, BEN, { [nameCat]: `${letter.toUpperCase()}!` });
+    const review = advance(ctx, state);
+    const rows = viewOf(review, viewerOf(ADA)).reviewBoard?.categories[0]?.answers ?? [];
+    for (const row of rows) {
+      expect(row.startsWithLetter).toBe(false);
+      expect(row.points).toBe(0);
+    }
+    const scored = advance(ctx, review);
+    expect(
+      viewOf(scored, viewerOf(ADA)).roundScores.every((r) => r.roundPoints === 0),
+    ).toBe(true);
+  });
+
+  it("keeps a struck answer at 0 when a supporting voter disconnects during review", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, CY], { packId: CLASSIC_PACK });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+    let state = writeAnswers(ctx, writing, BEN, { [nameCat]: `${letter}mara` });
+    const review = advance(ctx, state);
+
+    state = noError(
+      act(ctx, review, actorOf(ADA), {
+        type: "flag_answer",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+      }),
+    );
+    state = noError(
+      act(ctx, state, actorOf(CY), {
+        type: "vote_veto",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+        vote: "strike",
+      }),
+    );
+    let row = viewOf(state, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (r) => r.participantId === "ben",
+    );
+    expect(row?.struck).toBe(true);
+    expect(row?.points).toBe(0);
+
+    // Cy (a supporting voter) drops offline mid-review.
+    const dropped = noError(
+      handleParticipantChange(ctx, state, { type: "disconnected", participantId: "cy" }),
+    );
+    row = viewOf(dropped, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (r) => r.participantId === "ben",
+    );
+    expect(row?.vetoStruck).toBe(true);
+    expect(row?.struck).toBe(true);
+    expect(row?.points).toBe(0);
+  });
+
+  it("preserves answers and an in-progress Cap! verdict when a player becomes moderating GM during review", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, CY], { packId: CLASSIC_PACK });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+    let state = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da` });
+    state = writeAnswers(ctx, state, BEN, { [nameCat]: `${letter}mara` });
+    state = writeAnswers(ctx, state, CY, { [nameCat]: `${letter}la` });
+    const review = advance(ctx, state);
+
+    state = noError(
+      act(ctx, review, actorOf(ADA), {
+        type: "flag_answer",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+      }),
+    );
+    state = noError(
+      act(ctx, state, actorOf(CY), {
+        type: "vote_veto",
+        targetParticipantId: "ben",
+        categoryId: nameCat,
+        vote: "strike",
+      }),
+    );
+
+    const changed = noError(
+      handleParticipantChange(ctx, state, {
+        type: "gm_changed",
+        participantId: "ada",
+        isGm: true,
+        gmMode: "moderating",
+      }),
+    );
+    expect(changed.roster.find((p) => p.id === "ada")?.competing).toBe(false);
+    expect(changed.answersByParticipant.ada?.[nameCat]).toBe(`${letter}da`);
+    const veto = changed.vetoes[`ben::${nameCat}`];
+    expect(veto?.flaggedBy).toContain("ada");
+    expect(veto?.votes.ada).toBe("strike");
+
+    const rows = viewOf(changed, viewerOf(BEN)).reviewBoard?.categories[0]?.answers ?? [];
+    const adaRow = rows.find((r) => r.participantId === "ada");
+    const benRow = rows.find((r) => r.participantId === "ben");
+    expect(adaRow?.points).toBe(10);
+    expect(benRow?.struck).toBe(true);
+    expect(benRow?.points).toBe(0);
+  });
+
+  it("blocks a competing playing GM from striking a rival duplicate to self-upgrade 5 -> 10 when group veto is off", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, PLAY_GM, MOD_GM], {
+      packId: CLASSIC_PACK,
+      allowGroupVeto: false,
+    });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const placeCat = categoryId(writing, 1);
+    let state = writeAnswers(ctx, writing, ADA, { [placeCat]: `${letter}ba` });
+    state = writeAnswers(ctx, state, BEN, { [placeCat]: `${letter}ba` });
+    state = writeAnswers(ctx, state, PLAY_GM, { [placeCat]: `${letter}ba` });
+    const review = advance(ctx, state);
+
+    const before = viewOf(review, viewerOf(ADA)).reviewBoard?.categories[1]?.answers ?? [];
+    expect(before.find((r) => r.participantId === "gm-play")?.points).toBe(5);
+    expect(before.find((r) => r.participantId === "ben")?.points).toBe(5);
+
+    const rivalStrike = act(ctx, review, actorOf(PLAY_GM), {
+      type: "gm_toggle_strike",
+      targetParticipantId: "ben",
+      categoryId: placeCat,
+    });
+    expect(rivalStrike.error).toBeDefined();
+    const afterBlocked = viewOf(review, viewerOf(ADA)).reviewBoard?.categories[1]?.answers ?? [];
+    expect(afterBlocked.find((r) => r.participantId === "ben")?.struck).toBe(false);
+
+    const modStrike = act(ctx, review, actorOf(MOD_GM), {
+      type: "gm_toggle_strike",
+      targetParticipantId: "ben",
+      categoryId: placeCat,
+    });
+    expect(modStrike.error).toBeUndefined();
+    const afterMod = viewOf(modStrike.state, viewerOf(ADA)).reviewBoard?.categories[1]?.answers ?? [];
+    expect(afterMod.find((r) => r.participantId === "ben")?.struck).toBe(true);
+  });
+
+  it("formats 3+ tied winners cleanly in the podium summary", () => {
+    const { ctx, state: initial } = start([ADA, BEN, CY, MOD_GM], {
+      roundCount: 3,
+      packId: CLASSIC_PACK,
+    });
+    let state = advance(ctx, initial); // letter_spin
+    state = advance(ctx, state); // writing
+    const letter = (state.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(state, 0);
+    state = writeAnswers(ctx, state, ADA, { [nameCat]: `${letter}da` });
+    state = writeAnswers(ctx, state, BEN, { [nameCat]: `${letter}ola` });
+    state = writeAnswers(ctx, state, CY, { [nameCat]: `${letter}chi` });
+    state = advance(ctx, state); // review
+    const finished = noError(act(ctx, state, actorOf(MOD_GM), { type: "end_game" }));
+    const podium = viewOf(finished, viewerOf(ADA)).podium;
+    expect(podium?.winnerLabel).toBe("Ada, Ben & Cy tie");
+    expect(podium?.summary).toBe("Ada, Ben & Cy tied at 10!");
+  });
+});

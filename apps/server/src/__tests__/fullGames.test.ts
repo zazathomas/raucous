@@ -5729,9 +5729,8 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     expect(deeIntro.canActAsGm).toBe(true);
     expect(deeIntro.isModerating).toBe(true);
     expect(cyIntro.canActAsGm).toBe(false);
-    expect(deeIntro.moderatorSecret).not.toBeNull();
-    expect(deeIntro.moderatorSecret?.answer.length).toBeGreaterThan(0);
-    expect(deeIntro.moderatorSecret?.hint.length).toBeGreaterThan(0);
+    // Intro must NEVER leak Riddle 1's secret before gm_start deals it.
+    expect(deeIntro.moderatorSecret).toBeNull();
 
     // Riddle 1 starts: Ada holds the opening turn.
     const play1 = await actAndAwaitViews(

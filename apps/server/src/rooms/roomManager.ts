@@ -1654,7 +1654,11 @@ export class RoomManager {
       return;
     }
 
+    const wasFinished = Boolean(game.module.isFinished(game.state));
     game.state = result.state;
+    if (wasFinished && !game.module.isFinished(game.state)) {
+      game.resultCommitted = false;
+    }
     const outcome = this.applyEffects(room, game, result.effects ?? []);
     if (outcome.committedResult) {
       this.broadcastSnapshots(room);

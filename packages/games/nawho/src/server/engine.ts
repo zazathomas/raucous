@@ -53,6 +53,7 @@ import {
 import type {
   NaWhoAction,
   NaWhoConfig,
+  NaWhoDefendEndedReason,
   NaWhoDefendPublic,
   NaWhoMainCharacter,
   NaWhoModeratorTally,
@@ -161,8 +162,10 @@ export interface NaWhoState {
   votes: Record<string, string>;
   reveal: NaWhoRoundResultInternal | null;
   defendActive: boolean;
-  /** True when the defend spotlight was cut short because all crowned winners left/disconnected. */
+  /** True when the defend spotlight was cut short because all crowned winners left/disconnected or switched to moderating. */
   defendEndedByDisconnect?: boolean;
+  /** Why the defend spotlight was cut short (`left` vs host switching to `moderating`). */
+  defendEndedReason?: NaWhoDefendEndedReason;
   history: NaWhoRoundResultInternal[];
   paused: boolean;
   participantScores: Record<string, number>;
@@ -651,6 +654,7 @@ function startVoting(
   state.reveal = null;
   state.defendActive = false;
   state.defendEndedByDisconnect = false;
+  state.defendEndedReason = undefined;
   state.participantLastDeltas = {};
   state.previousRanks = computeRanks(state);
 
@@ -687,6 +691,7 @@ function closeVoting(state: NaWhoState, effects: GameEffect[]): boolean {
   effects.push({ type: "cue_sound", cue: "correct" });
 
   state.defendEndedByDisconnect = false;
+  state.defendEndedReason = undefined;
   if (state.config.defendSeconds > 0 && result.winnerIds.length > 0) {
     state.defendActive = true;
     effects.push({
@@ -709,7 +714,11 @@ function maybeAutoCloseVoting(state: NaWhoState, effects: GameEffect[]): void {
   closeVoting(state, effects);
 }
 
-function cleanupDefendForDepartedWinners(state: NaWhoState, effects: GameEffect[]): void {
+function cleanupDefendForDepartedWinners(
+  state: NaWhoState,
+  effects: GameEffect[],
+  reason: NaWhoDefendEndedReason,
+): void {
   if (state.phase !== "reveal" || !state.defendActive || !state.reveal) return;
   const anyWinnerStillAtTable = state.reveal.winnerIds.some((id) => {
     const entry = findRosterEntry(state, id);
@@ -718,6 +727,7 @@ function cleanupDefendForDepartedWinners(state: NaWhoState, effects: GameEffect[
   if (anyWinnerStillAtTable) return;
   state.defendActive = false;
   state.defendEndedByDisconnect = true;
+  state.defendEndedReason = reason;
   state.paused = false;
   effects.push({ type: "clear_timer", timerId: NAWHO_DEFEND_TIMER_ID });
 }
@@ -834,6 +844,7 @@ function finishGame(state: NaWhoState, effects: GameEffect[]): void {
   state.reveal = null;
   state.defendActive = false;
   state.defendEndedByDisconnect = false;
+  state.defendEndedReason = undefined;
   state.votes = {};
   state.currentPrompt = null;
   state.paused = false;
@@ -1020,6 +1031,7 @@ function handleGmSkipPrompt(
   next.reveal = null;
   next.defendActive = false;
   next.defendEndedByDisconnect = false;
+  next.defendEndedReason = undefined;
   next.paused = false;
 
   const effects: GameEffect[] = [{ type: "cue_sound", cue: "skip" }];
@@ -1087,6 +1099,7 @@ function handleGmEndDefend(
   const next = cloneState(state);
   next.defendActive = false;
   next.defendEndedByDisconnect = false;
+  next.defendEndedReason = undefined;
   next.paused = false;
   return {
     state: next,
@@ -1118,6 +1131,7 @@ export function handleTimer(state: NaWhoState, timerId: string): TransitionResul
     const next = cloneState(state);
     next.defendActive = false;
     next.defendEndedByDisconnect = false;
+    next.defendEndedReason = undefined;
     next.paused = false;
     return {
       state: next,
@@ -1145,7 +1159,11 @@ export function handleParticipantChange(
         next.roster[existingIndex] = incoming;
         if (previous?.competing && !incoming.competing) {
           dropVotesFor(next, incoming.id);
-          cleanupDefendForDepartedWinners(next, effects);
+          cleanupDefendForDepartedWinners(
+            next,
+            effects,
+            incoming.isGm && incoming.gmMode === "moderating" ? "moderating" : "left",
+          );
         }
       } else {
         next.roster.push(incoming);
@@ -1169,7 +1187,7 @@ export function handleParticipantChange(
         if (hadVoted || !entry.competing) {
           maybeAutoCloseVoting(next, effects);
         }
-        cleanupDefendForDepartedWinners(next, effects);
+        cleanupDefendForDepartedWinners(next, effects, "left");
       }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
@@ -1186,7 +1204,11 @@ export function handleParticipantChange(
 
       if (wasCompeting && !entry.competing) {
         dropVotesFor(next, entry.id);
-        cleanupDefendForDepartedWinners(next, effects);
+        cleanupDefendForDepartedWinners(
+          next,
+          effects,
+          entry.isGm && entry.gmMode === "moderating" ? "moderating" : "left",
+        );
       }
       maybeAutoCloseVoting(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
@@ -1198,7 +1220,7 @@ export function handleParticipantChange(
       next.roster = next.roster.filter((p) => p.id !== participantId);
       dropVotesFor(next, participantId);
       const effects: GameEffect[] = [];
-      cleanupDefendForDepartedWinners(next, effects);
+      cleanupDefendForDepartedWinners(next, effects, "left");
       maybeAutoCloseVoting(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
@@ -1334,17 +1356,26 @@ function projectDefend(
   if (state.phase !== "reveal" || !state.reveal) return null;
   if (state.config.defendSeconds <= 0) return null;
   if (state.reveal.winnerIds.length === 0) return null;
-  const winnerSet = new Set(state.reveal.winnerIds);
-  const winnerNames = state.reveal.tallies
-    .filter((tally) => tally.isWinner)
-    .map((tally) => tally.nickname);
+  const allWinners = state.reveal.tallies.filter((tally) => tally.isWinner);
+  // Only seated, connected winners are actually on the spot: once a tied winner
+  // is kicked/disconnected the spotlight banner should drop them immediately.
+  const seatedWinners = allWinners.filter((tally) => {
+    const entry = findRosterEntry(state, tally.targetId);
+    return entry !== undefined && entry.competing && entry.connected;
+  });
+  // If nobody is left to defend, keep the full crowned snapshot for the ended banner.
+  const defending = seatedWinners.length > 0 ? seatedWinners : allWinners;
+  const seatedWinnerIds = new Set(seatedWinners.map((tally) => tally.targetId));
+  const endedReason: NaWhoDefendEndedReason | undefined =
+    state.defendEndedByDisconnect === true ? (state.defendEndedReason ?? "left") : undefined;
   return {
     active: state.defendActive,
     endedByDisconnect: state.defendEndedByDisconnect === true,
-    winnerIds: [...state.reveal.winnerIds],
-    winnerNames,
+    ...(endedReason !== undefined ? { endedReason } : {}),
+    winnerIds: defending.map((tally) => tally.targetId),
+    winnerNames: defending.map((tally) => tally.nickname),
     seconds: state.config.defendSeconds,
-    iAmDefending: isParticipant && participantId !== null && winnerSet.has(participantId),
+    iAmDefending: isParticipant && participantId !== null && seatedWinnerIds.has(participantId),
   };
 }
 

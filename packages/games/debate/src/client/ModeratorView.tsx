@@ -838,7 +838,32 @@ export function ModeratorView({
   } else if (view.phase === "verdict") {
     const verdict = view.verdict;
     if (!verdict) {
-      content = null;
+      content = (
+        <div
+          className="debate-card"
+          style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}
+        >
+          <div style={{ textAlign: "center", color: PALETTE.muted, fontWeight: 600 }}>
+            Tallying the room…
+          </div>
+          <button
+            type="button"
+            className="debate-btn debate-btn-primary"
+            onClick={() => dispatch({ type: "gm_next", expectedPhase: view.phase })}
+            style={{
+              width: "100%",
+              padding: "14px 16px",
+              fontSize: 16,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+            }}
+          >
+            {view.hasNextSpeaker ? "Next Speaker" : "Round Recap"} <ChevronRight size={18} />
+          </button>
+        </div>
+      );
     } else {
       const noVotes = verdict.totalVotes < 1;
       const partialVote =

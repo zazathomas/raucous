@@ -1940,4 +1940,177 @@ describe("Riddles regression fixes", () => {
       ]),
     );
   });
+
+  it("hides Riddle 1's secret from moderating GMs during intro and blocks them after deal (initial game and rematch)", () => {
+    const makeIntro = () =>
+      startGame({
+        participants: [modGm, playingGm, playerOne],
+        config: { mode: "turn_based", riddleCount: 3 },
+        start: false,
+      });
+
+    const first = makeIntro();
+    let state = first.state;
+    const ctx = first.ctx;
+    const r1 = state.riddles[0]!;
+    expect(state.phase).toBe("intro");
+
+    const introView = playerView(state, "gm", true, "moderating");
+    expect(introView.phase).toBe("intro");
+    expect(introView.currentRiddle).toBeNull();
+    expect(introView.moderatorSecret).toBeNull();
+    const serializedIntro = JSON.stringify(introView);
+    expect(serializedIntro).not.toContain(r1.answer);
+    expect(serializedIntro).not.toContain(r1.hint);
+    if (r1.explanation) expect(serializedIntro).not.toContain(r1.explanation);
+    for (const alias of r1.aliases) expect(serializedIntro).not.toContain(alias);
+
+    // A playing GM who switches to moderating during intro is flagged once Riddle 1 deals.
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(playerView(state, "pgm", true, "moderating").moderatorSecret).toBeNull();
+
+    const started = act(state, ctx, gmActor, { type: "gm_start" });
+    expect(started.error).toBeUndefined();
+    state = started.state;
+    expect(state.phase).toBe("answering");
+    expect(state.riddleModeratedByIds).toContain("pgm");
+    expect(playerView(state, "pgm", true, "moderating").moderatorSecret).toEqual({
+      answer: r1.answer,
+      aliases: r1.aliases,
+      hint: r1.hint,
+      explanation: r1.explanation,
+    });
+    // Switching back to Playing mid-riddle still cannot answer the riddle they moderated.
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(state.riddleModeratedByIds).toContain("pgm");
+    expect(
+      act(state, ctx, playingGmActor, { type: "submit_answer", guess: r1.answer }).error,
+    ).toBe("You moderated this riddle — you'll rejoin on the next riddle.");
+
+    // Rematch parity: a fresh engine state is back in intro and hides Riddle 1 again.
+    const rematch = makeIntro();
+    expect(rematch.state.phase).toBe("intro");
+    const rematchView = playerView(rematch.state, "gm", true, "moderating");
+    expect(rematchView.moderatorSecret).toBeNull();
+    const rematchR1 = rematch.state.riddles[0]!;
+    const serializedRematch = JSON.stringify(rematchView);
+    expect(serializedRematch).not.toContain(rematchR1.answer);
+    expect(serializedRematch).not.toContain(rematchR1.hint);
+    for (const alias of rematchR1.aliases) expect(serializedRematch).not.toContain(alias);
+  });
+
+  it("populates previousRanks on solve so the leaderboard reports previousRank after a lead change", () => {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playerOne, playerTwo],
+      config: { mode: "free_for_all", riddleCount: 3, turnSeconds: 30 },
+    });
+    let state = initial;
+
+    const r1 = currentRiddle(state);
+    const solve1 = act(state, ctx, p1Actor, { type: "submit_answer", guess: r1.answer });
+    expect(solve1.error).toBeUndefined();
+    state = solve1.state;
+
+    const next1 = act(state, ctx, gmActor, { type: "gm_next", expectedPhase: "reveal" });
+    expect(next1.error).toBeUndefined();
+    state = next1.state;
+
+    const r2 = currentRiddle(state);
+    const solve2 = act(state, ctx, p2Actor, { type: "submit_answer", guess: r2.answer });
+    expect(solve2.error).toBeUndefined();
+    state = solve2.state;
+
+    if ((state.players.p2?.score ?? 0) <= (state.players.p1?.score ?? 0)) {
+      const next2 = act(state, ctx, gmActor, { type: "gm_next", expectedPhase: "reveal" });
+      expect(next2.error).toBeUndefined();
+      state = next2.state;
+      const r3 = currentRiddle(state);
+      const solve3 = act(state, ctx, p2Actor, { type: "submit_answer", guess: r3.answer });
+      expect(solve3.error).toBeUndefined();
+      state = solve3.state;
+    }
+
+    expect(state.players.p2?.score ?? 0).toBeGreaterThan(state.players.p1?.score ?? 0);
+    const board = riddlesServerModule.getLeaderboard(state)!;
+    const p2Entry = board.entries.find((entry) => entry.id === "p2")!;
+    const p1Entry = board.entries.find((entry) => entry.id === "p1")!;
+    expect(p2Entry.rank).toBe(1);
+    expect(p2Entry.previousRank).toBe(2);
+    expect(p1Entry.rank).toBe(2);
+    expect(p1Entry.previousRank).toBe(1);
+  });
+
+  it("snapshots previousRanks for GM override acceptance and for teams-mode solves", () => {
+    // Individual FFA: GM override mutates scores and must snapshot ranks first.
+    const ffa = startGame({
+      participants: [modGm, playerOne, playerTwo],
+      config: { mode: "free_for_all", riddleCount: 3, turnSeconds: 30 },
+    });
+    let state = ffa.state;
+    const ctx = ffa.ctx;
+    const r1 = currentRiddle(state);
+    const solve1 = act(state, ctx, p1Actor, { type: "submit_answer", guess: r1.answer });
+    expect(solve1.error).toBeUndefined();
+    state = solve1.state;
+    state = act(state, ctx, gmActor, { type: "gm_next", expectedPhase: "reveal" }).state;
+    const r2 = currentRiddle(state);
+    const wrong = act(state, ctx, p2Actor, { type: "submit_answer", guess: "definitely-wrong" });
+    expect(wrong.error).toBeUndefined();
+    state = wrong.state;
+    const timedOut = riddlesServerModule.handleTimer(ctx, state, RIDDLES_TIMER_ID);
+    state = timedOut.state;
+    expect(state.phase).toBe("reveal");
+    expect(state.reveal?.outcome).toBe("unsolved");
+    const attempt = state.attempts.find((entry) => entry.participantId === "p2")!;
+    expect(attempt).toBeDefined();
+    const override = act(state, ctx, gmActor, {
+      type: "gm_override_accept",
+      attemptId: attempt.id,
+    });
+    expect(override.error).toBeUndefined();
+    state = override.state;
+    expect(state.previousRanks).toEqual({ p1: 1, p2: 2 });
+    const board = riddlesServerModule.getLeaderboard(state)!;
+    const p2Entry = board.entries.find((entry) => entry.id === "p2")!;
+    expect(p2Entry.previousRank).toBe(2);
+    expect(r2.id).not.toBe(r1.id);
+
+    // Teams mode: solves snapshot team ranks before mutating team scores.
+    const teams = startGame({
+      participants: [modGm, playerOne, playerTwo, playerThree, playerFour],
+      config: { mode: "teams", teamCount: 2, riddleCount: 3, turnSeconds: 30 },
+    });
+    let teamState = teams.state;
+    const teamCtx = teams.ctx;
+    const activeIndex = teamState.activeTeamIndex!;
+    const activeTeam = teamState.teams[activeIndex]!;
+    const memberId = activeTeam.memberIds.find((id) => teamState.roster[id]?.connected)!;
+    const activeActor: GameActor = {
+      participantId: memberId,
+      isGm: false,
+      gmMode: "playing",
+    };
+    const teamSolve = act(teamState, teamCtx, activeActor, {
+      type: "submit_answer",
+      guess: currentRiddle(teamState).answer,
+    });
+    expect(teamSolve.error).toBeUndefined();
+    teamState = teamSolve.state;
+    const expectedPrevRanks: Record<string, number> = {};
+    for (const team of teamState.teams) expectedPrevRanks[team.id] = 1;
+    expect(teamState.previousRanks).toEqual(expectedPrevRanks);
+    const teamBoard = riddlesServerModule.getLeaderboard(teamState)!;
+    expect(teamBoard.mode).toBe("team");
+    expect(teamBoard.entries.every((entry) => entry.previousRank !== undefined)).toBe(true);
+  });
 });

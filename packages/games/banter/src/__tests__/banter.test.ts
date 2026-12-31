@@ -31,6 +31,7 @@ import {
   banterResolveMatchupKind,
   banterRoundTypeFor,
   banterRoundTypeLabel,
+  banterVotingNotice,
   sanitizeBanterCaption,
 } from "../shared/index.js";
 import {
@@ -2558,5 +2559,284 @@ describe("full game flow, podium & final result", () => {
     expect(banterServerModule.actionSchema.safeParse({ type: "gm_next" }).success).toBe(true);
     expect(banterServerModule.configSchema.safeParse(DEFAULT_BANTER_CONFIG).success).toBe(true);
     expect(banterServerModule.manifest).toBe(BANTER_MANIFEST);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 2 live regressions                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("Banter Battle Round 2 voting regressions", () => {
+  const FIVE = [ADA, BEN, CY, DEE, EVI];
+
+  it("auto-advances an All-In clash with one submitted caption (lone author cannot vote)", () => {
+    const players = [ADA, BEN, CY];
+    const { ctx, state } = start(players, { packIds: [SINGLE_PACK] });
+    let current = openWriting(ctx, state);
+    current = noError(
+      act(ctx, current, actorOf(ADA), { type: "submit_caption", text: "only ada wrote" }),
+    );
+    // Ben & Cy time out blank, so Ada's is the only caption on the board.
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("voting");
+
+    const adaView = viewOf(current, viewerOf(ADA));
+    const adaVoting = adaView.voting!;
+    expect(adaVoting.isAuthor).toBe(true);
+    expect(adaVoting.canVote).toBe(false);
+    expect(adaVoting.eligibleVoterCount).toBe(2);
+    expect(banterVotingNotice(adaView, adaVoting)).toBe("author_waiting");
+    // The lone author is no longer an eligible voter.
+    const loneCaption = adaVoting.captions.find((c) => c.text === "only ada wrote")!;
+    expect(
+      act(ctx, current, actorOf(ADA), { type: "vote_caption", captionId: loneCaption.captionId })
+        .error,
+    ).toBeTruthy();
+
+    // Ben & Cy both have exactly one legal caption to pick.
+    const benVoting = viewOf(current, viewerOf(BEN)).voting!;
+    expect(benVoting.canVote).toBe(true);
+    expect(benVoting.eligibleVoterCount).toBe(2);
+
+    const afterBen = noError(
+      act(ctx, current, actorOf(BEN), { type: "vote_caption", captionId: loneCaption.captionId }),
+    );
+    expect(afterBen.phase).toBe("voting");
+    // The last remaining voter closes the clash immediately — no timer wait.
+    const lastVote = act(ctx, afterBen, actorOf(CY), {
+      type: "vote_caption",
+      captionId: loneCaption.captionId,
+    });
+    expect(lastVote.error).toBeUndefined();
+    expect(lastVote.state.phase).toBe("matchup_reveal");
+
+    const reveal = viewOf(lastVote.state, viewerOf(ADA)).matchupReveal!;
+    expect(reveal.totalVotes).toBe(2);
+    expect(reveal.cleanSweep).toBe(false);
+    const adaEntry = reveal.entries.find((entry) => entry.authorId === "ada")!;
+    expect(adaEntry).toMatchObject({
+      voteCount: 2,
+      votePercent: 100,
+      votePoints: 200,
+      knockoutBonus: 0,
+      pointsAwarded: 200,
+      isWinner: true,
+      isCleanSweep: false,
+    });
+    expect(lastVote.state.knockoutTotal).toBe(0);
+    expect(lastVote.state.participantScores.ada).toBe(200);
+  });
+
+  it("never awards the +250 knockout bonus against a blank or timed-out opponent", () => {
+    const { ctx, state } = start(FIVE, { packIds: [SINGLE_PACK], roundCount: 2 });
+    let current = openWriting(ctx, state);
+    const duel = current.matchups[0]!;
+    expect(duel.kind).toBe("duel");
+    expect(duel.authorIds).toHaveLength(2);
+    const [soloAuthorId, blankAuthorId] = duel.authorIds;
+    expect(soloAuthorId).toBeDefined();
+    expect(blankAuthorId).toBeDefined();
+    const soloAuthor = FIVE.find((p) => p.id === soloAuthorId)!;
+    const soloText = `${soloAuthor.nickname} punchline`;
+
+    // Everyone but one duelist submits; the opponent never shows up.
+    for (const player of FIVE) {
+      if (current.phase !== "writing") break;
+      if (player.id === blankAuthorId) continue;
+      for (const prompt of viewOf(current, viewerOf(player)).myPrompts) {
+        if (current.phase !== "writing") break;
+        void prompt;
+        current = noError(
+          act(ctx, current, actorOf(player), {
+            type: "submit_caption",
+            text: `${player.nickname} punchline`,
+          }),
+        );
+      }
+    }
+    expect(current.phase).toBe("writing");
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("voting");
+    expect(current.currentMatchupIndex).toBe(0);
+
+    // All three outside voters pile onto the lone caption: 3 votes, 100% share.
+    const voters = FIVE.filter((p) => !duel.authorIds.includes(p.id));
+    expect(voters).toHaveLength(3);
+    for (const voter of voters) {
+      if (current.phase !== "voting") break;
+      const pick = viewOf(current, viewerOf(voter)).voting!.captions.find(
+        (c) => c.text === soloText,
+      )!;
+      current = noError(
+        act(ctx, current, actorOf(voter), { type: "vote_caption", captionId: pick.captionId }),
+      );
+    }
+    expect(current.phase).toBe("matchup_reveal");
+
+    const reveal = viewOf(current, viewerOf(ADA)).matchupReveal!;
+    expect(reveal.totalVotes).toBe(3);
+    expect(reveal.cleanSweep).toBe(false);
+    const soloEntry = reveal.entries.find((entry) => entry.authorId === soloAuthorId)!;
+    expect(soloEntry).toMatchObject({
+      voteCount: 3,
+      votePercent: 100,
+      votePoints: 300,
+      knockoutBonus: 0,
+      pointsAwarded: 300,
+      isWinner: true,
+      isCleanSweep: false,
+    });
+    const blankEntry = reveal.entries.find((entry) => entry.authorId === blankAuthorId)!;
+    expect(blankEntry).toMatchObject({ isBlank: true, pointsAwarded: 0 });
+    expect(current.knockoutTotal).toBe(0);
+    expect(current.participantScores[soloAuthorId!]).toBe(300);
+  });
+
+  it("skips a zero-caption duel instead of scheduling a dead voting timer", () => {
+    const { ctx, state } = start(FIVE, { packIds: [SINGLE_PACK], roundCount: 2 });
+    let current = openWriting(ctx, state);
+    expect(current.matchups).toHaveLength(2);
+    const deadDuel = current.matchups[0]!;
+    expect(deadDuel.kind).toBe("duel");
+    expect(deadDuel.authorIds).toHaveLength(2);
+    const deadAuthorIds = new Set(deadDuel.authorIds);
+
+    // Only the 3-way clash submits: the opening duel has zero captions.
+    for (const player of FIVE) {
+      if (current.phase !== "writing") break;
+      if (deadAuthorIds.has(player.id)) continue;
+      for (const prompt of viewOf(current, viewerOf(player)).myPrompts) {
+        if (current.phase !== "writing") break;
+        void prompt;
+        current = noError(
+          act(ctx, current, actorOf(player), {
+            type: "submit_caption",
+            text: `${player.nickname} three-way punchline`,
+          }),
+        );
+      }
+    }
+    expect(current.phase).toBe("writing");
+
+    // Closing writing jumps straight to the playable clash — never the dead duel.
+    const closed = act(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    expect(closed.error).toBeUndefined();
+    current = closed.state;
+    expect(current.phase).toBe("voting");
+    expect(current.currentMatchupIndex).toBe(1);
+    expect(current.matchups[0]?.reveal).toBeNull();
+    const votingTimers = (closed.effects ?? []).filter(
+      (effect) =>
+        effect.type === "schedule_timer" && effect.timerId === BANTER_VOTING_TIMER_ID,
+    );
+    expect(votingTimers).toHaveLength(1);
+    expect(viewOf(current, viewerOf(ADA)).voting?.matchupIndex).toBe(1);
+
+    // The dead duel's authors are the voters for the remaining clash.
+    const voters = FIVE.filter((p) => deadAuthorIds.has(p.id));
+    expect(viewOf(current, viewerOf(voters[0]!)).voting?.eligibleVoterCount).toBe(2);
+    for (const voter of voters) {
+      if (current.phase !== "voting") break;
+      const pick = viewOf(current, viewerOf(voter)).voting!.captions.find((c) => !c.isBlank)!;
+      current = noError(
+        act(ctx, current, actorOf(voter), { type: "vote_caption", captionId: pick.captionId }),
+      );
+    }
+    expect(current.phase).toBe("matchup_reveal");
+    expect(current.currentMatchupIndex).toBe(1);
+    expect(current.matchupsPlayed).toBe(1);
+
+    const toScores = act(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    expect(toScores.error).toBeUndefined();
+    current = toScores.state;
+    expect(current.phase).toBe("round_scores");
+    const summary = viewOf(current, viewerOf(ADA)).roundSummary!;
+    expect(summary.matchups).toHaveLength(1);
+    expect(summary.matchups[0]?.matchupIndex).toBe(1);
+  });
+
+  it("skips a zero-caption duel on writing-timer expiry too, and a fully silent duel round goes to round_scores", () => {
+    const { ctx, state } = start(FIVE, { packIds: [SINGLE_PACK], roundCount: 2 });
+    let current = openWriting(ctx, state);
+    const deadAuthorIds = new Set(current.matchups[0]!.authorIds);
+    for (const player of FIVE) {
+      if (current.phase !== "writing") break;
+      if (deadAuthorIds.has(player.id)) continue;
+      current = noError(
+        act(ctx, current, actorOf(player), {
+          type: "submit_caption",
+          text: `${player.nickname} only clash`,
+        }),
+      );
+    }
+    expect(current.phase).toBe("writing");
+
+    const expired = handleTimer(current, BANTER_WRITING_TIMER_ID);
+    expect(expired.error).toBeUndefined();
+    expect(expired.state.phase).toBe("voting");
+    expect(expired.state.currentMatchupIndex).toBe(1);
+
+    // If nobody in a duel round submits anything, skip straight to round_scores.
+    const silent = start(FIVE, { packIds: [SINGLE_PACK], roundCount: 2 });
+    const silentWriting = openWriting(silent.ctx, silent.state);
+    const closed = act(silent.ctx, silentWriting, actorOf(MOD_GM), { type: "gm_next" });
+    expect(closed.error).toBeUndefined();
+    expect(closed.state.phase).toBe("round_scores");
+    expect(
+      (closed.effects ?? []).some(
+        (effect) =>
+          effect.type === "schedule_timer" && effect.timerId === BANTER_VOTING_TIMER_ID,
+      ),
+    ).toBe(false);
+  });
+
+  it("shows a sitting-out notice to competing players who cannot vote in the clash", () => {
+    const { ctx, state } = start([ADA, BEN, CY, MOD_GM], { packIds: [SINGLE_PACK] });
+    let current = openWriting(ctx, state);
+    for (const player of [ADA, BEN, CY]) {
+      current = noError(
+        act(ctx, current, actorOf(player), {
+          type: "submit_caption",
+          text: `${player.nickname} clash caption`,
+        }),
+      );
+    }
+    expect(current.phase).toBe("voting");
+
+    // A co-host demoted to playing mid-voting is competing but has no prompt/vote.
+    const demoted = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: MOD_GM.id,
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(demoted.phase).toBe("voting");
+    const demotedPlayer: GameParticipant = { ...MOD_GM, isGm: false, gmMode: "playing" };
+    const demotedView = viewOf(demoted, viewerOf(demotedPlayer));
+    expect(demotedView.isCompeting).toBe(true);
+    expect(demotedView.isModerating).toBe(false);
+    expect(demotedView.voting?.canVote).toBe(false);
+    expect(demotedView.voting?.myVoteCaptionId).toBeNull();
+    expect(demotedView.voting?.isAuthor).toBe(false);
+    expect(banterVotingNotice(demotedView, demotedView.voting!)).toBe("sitting_out");
+
+    // A mid-round joiner gets the same notice.
+    const joined = handleParticipantChange(ctx, demoted, {
+      type: "joined",
+      participant: DEE,
+    }).state;
+    const joinerView = viewOf(joined, viewerOf(DEE));
+    expect(joinerView.voting?.canVote).toBe(false);
+    expect(banterVotingNotice(joinerView, joinerView.voting!)).toBe("sitting_out");
+
+    // Eligible voters still see the voting prompt; a paused clash shows no note.
+    const adaView = viewOf(joined, viewerOf(ADA));
+    expect(banterVotingNotice(adaView, adaView.voting!)).toBe("can_vote");
+    const paused = noError(act(ctx, joined, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    const pausedView = viewOf(paused, viewerOf(ADA));
+    expect(pausedView.paused).toBe(true);
+    expect(banterVotingNotice(pausedView, pausedView.voting!)).toBeNull();
+    const pausedJoiner = viewOf(paused, viewerOf(DEE));
+    expect(banterVotingNotice(pausedJoiner, pausedJoiner.voting!)).toBeNull();
   });
 });

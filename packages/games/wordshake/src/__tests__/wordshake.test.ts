@@ -1626,4 +1626,71 @@ describe("Word Shake regression fixes", () => {
       expect(commit.result.standings[0]?.rawScore).toBe(0);
     }
   });
+
+  it("gm_rematch resets in-engine state and Game #2 commits its own new winner", () => {
+    const h = createHarness({
+      participants: [moderatingGm(), ada(), ben(), playingGm()],
+      config: { roundCount: 1 },
+    });
+
+    // Game #1: Ada scores while the playing GM switches to moderating mid-round.
+    startRound(h);
+    h.event({
+      type: "gm_changed",
+      participantId: "gm",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(h.state.roundModeratedByIds).toContain("gm");
+    const word1 = h.boardWords()[0]!;
+    expect(h.submit("ada", word1).error).toBeUndefined();
+    h.act("mod", { type: "gm_end_round" });
+    const finish1 = h.act("mod", { type: "gm_next", expectedPhase: "round_reveal" });
+    expect(h.state.phase).toBe("final_podium");
+    expect(wordshakeServerModule.isFinished(h.state)).toBe(true);
+    expect(h.state.roundsScored).toBe(1);
+    expect(Object.keys(h.state.previousRanks).length).toBeGreaterThan(0);
+    const commit1 = (finish1.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit1).toBeDefined();
+    if (commit1 && commit1.type === "commit_result") {
+      expect(commit1.result.summary).toContain("Ada");
+      expect(commit1.result.standings[0]?.participantId).toBe("ada");
+    }
+
+    // Rematch fully resets game-scoped state.
+    const rematch = h.act("mod", { type: "gm_rematch" });
+    expect(rematch.error).toBeUndefined();
+    expect(wordshakeServerModule.isFinished(h.state)).toBe(false);
+    expect(h.state.phase).toBe("ready");
+    expect(h.state.roundModeratedByIds).toEqual([]);
+    expect(h.state.roundsScored).toBe(0);
+    expect(h.state.previousRanks).toEqual({});
+    expect(h.state.awards).toBeNull();
+    expect(h.state.reveal).toBeNull();
+    expect(h.state.committed).toBe(false);
+    expect(h.state.roundSubmissions).toEqual({});
+    for (const player of Object.values(h.state.players)) {
+      expect(player.totalScore).toBe(0);
+    }
+
+    // Game #2: Ben wins and a fresh commit_result carries Ben as the winner.
+    startRound(h);
+    expect(h.state.roundIndex).toBe(0);
+    const word2 = h.boardWords()[0]!;
+    expect(h.submit("ben", word2).error).toBeUndefined();
+    h.act("mod", { type: "gm_end_round" });
+    const finish2 = h.act("mod", { type: "gm_next", expectedPhase: "round_reveal" });
+    expect(h.state.phase).toBe("final_podium");
+    expect(wordshakeServerModule.isFinished(h.state)).toBe(true);
+    const commit2 = (finish2.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit2).toBeDefined();
+    if (commit2 && commit2.type === "commit_result") {
+      expect(commit2.result.summary).toContain("Ben");
+      expect(commit2.result.summary).not.toContain("Ada");
+      expect(commit2.result.standings[0]?.participantId).toBe("ben");
+      expect(
+        commit2.result.standings.find((row) => row.participantId === "ada")?.rawScore,
+      ).toBe(0);
+    }
+  });
 });

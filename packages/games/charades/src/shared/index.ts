@@ -198,6 +198,8 @@ export interface CharadesView {
   /** 1-indexed turn currently being played (or recapped). */
   turnNumber: number;
   totalTurns: number;
+  /** Competing participants the GM can legally swap in as actor right now. */
+  swapCandidateIds: string[];
   paused: boolean;
   teams: CharadesTeamPublic[];
   currentActor: CharadesActorPublic | null;

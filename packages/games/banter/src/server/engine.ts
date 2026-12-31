@@ -230,6 +230,24 @@ function isNonBlankCaption(text: string | undefined): boolean {
   return (text ?? "").trim().length > 0;
 }
 
+/** Caption slots that actually carry a submitted punchline. */
+function nonBlankCaptionSlots(matchup: BanterMatchupInternal): BanterCaptionSlot[] {
+  return matchup.captionSlots.filter((slot) => isNonBlankCaption(matchup.captions[slot.authorId]));
+}
+
+/** True when the participant has at least one legal (non-own, non-blank) caption to vote for. */
+function hasLegalCaptionToVote(matchup: BanterMatchupInternal, participantId: string): boolean {
+  return matchup.captionSlots.some(
+    (slot) =>
+      slot.authorId !== participantId && isNonBlankCaption(matchup.captions[slot.authorId]),
+  );
+}
+
+/** A duel where nobody submitted a caption can never produce a vote — skip it entirely. */
+function isUnplayableDuel(matchup: BanterMatchupInternal): boolean {
+  return matchup.kind === "duel" && nonBlankCaptionSlots(matchup).length === 0;
+}
+
 function cloneMatchup(matchup: BanterMatchupInternal): BanterMatchupInternal {
   return {
     ...matchup,
@@ -541,16 +559,23 @@ function setMatchupMode(state: BanterState): void {
 /**
  * In All-In clashes every connected competing player votes (just never for
  * their own punchline). In duels the authors watch live and every other
- * connected competing player votes.
+ * connected competing player votes. Anyone with zero legal non-own, non-blank
+ * captions to pick is never an eligible voter — a lone author can't stall the
+ * room's vote, and an All-In with one caption auto-advances once the rest vote.
  */
 function getEligibleVoters(state: BanterState, matchup: BanterMatchupInternal): BanterRosterEntry[] {
   const roundParticipants = assignedAuthorIds(state);
   const connectedCompeting = state.roster.filter(
     (p) => p.competing && p.connected && roundParticipants.has(p.id),
   );
-  if (matchup.kind === "all_in") return connectedCompeting;
-  const authors = new Set(matchup.authorIds);
-  return connectedCompeting.filter((p) => !authors.has(p.id));
+  const base =
+    matchup.kind === "all_in"
+      ? connectedCompeting
+      : connectedCompeting.filter((p) => !matchup.authorIds.includes(p.id));
+  // All-blank matchups keep the legacy all-blank voting screen (nobody can vote;
+  // the timer closes it), so leave the voter list intact there.
+  if (nonBlankCaptionSlots(matchup).length === 0) return base;
+  return base.filter((p) => hasLegalCaptionToVote(matchup, p.id));
 }
 
 function allEligibleVotersVoted(state: BanterState, matchup: BanterMatchupInternal): boolean {
@@ -677,19 +702,25 @@ function findPlayableMatchupIndex(state: BanterState, fromIndex: number): number
     if (matchup.reveal !== null) continue;
     if (matchup.authorIds.length === 0) continue;
     if (matchup.captionSlots.length === 0) continue;
+    // A zero-caption duel has nothing to vote on: skip the dead voting timer.
+    if (isUnplayableDuel(matchup)) continue;
     return i;
   }
   return -1;
 }
 
-function skipVoidedActiveMatchup(state: BanterState, effects: GameEffect[]): void {
+function skipVoidedActiveMatchup(
+  state: BanterState,
+  effects: GameEffect[],
+  message = "That clash was voided — everyone left. Moving on!",
+): void {
   const current = state.matchups[state.currentMatchupIndex];
   if (current) {
     current.votes = {};
   }
   effects.push({
     type: "toast",
-    message: "That clash was voided — everyone left. Moving on!",
+    message,
     level: "info",
     audience: "all",
   });
@@ -773,11 +804,15 @@ function finalizeCurrentMatchup(state: BanterState, effects: GameEffect[]): void
 
   let maxVotes = 0;
   let sweepCaptionId: string | null = null;
+  const nonBlankSlots = nonBlankCaptionSlots(matchup);
+  // A clean sweep needs a real head-to-head: a lone caption beating an empty
+  // slot earns normal vote points but never the +250 knockout bonus.
+  const canSweep = nonBlankSlots.length >= 2 && totalVotes >= BANTER_MIN_KNOCKOUT_VOTES;
   for (const slot of matchup.captionSlots) {
     if (!isNonBlankCaption(matchup.captions[slot.authorId])) continue;
     const voteCount = counts.get(slot.captionId) ?? 0;
     if (voteCount > maxVotes) maxVotes = voteCount;
-    if (totalVotes >= BANTER_MIN_KNOCKOUT_VOTES && voteCount === totalVotes) {
+    if (canSweep && voteCount === totalVotes) {
       sweepCaptionId = slot.captionId;
     }
   }
@@ -1296,6 +1331,14 @@ function maybeAutoAdvanceForPhase(state: BanterState, effects: GameEffect[]): vo
       skipVoidedActiveMatchup(state, effects);
       return;
     }
+    if (isUnplayableDuel(matchup)) {
+      skipVoidedActiveMatchup(
+        state,
+        effects,
+        "Nobody dropped a punchline in that clash — moving on!",
+      );
+      return;
+    }
     if (allEligibleVotersVoted(state, matchup)) {
       finalizeCurrentMatchup(state, effects);
     }
@@ -1529,16 +1572,13 @@ export function projectState(state: BanterState, viewer: StateViewer): BanterVie
       const eligibleIds = eligible.map((p) => p.id);
       const votedIds = Object.keys(matchup.votes).filter((id) => eligibleIds.includes(id));
       const isAuthor = myId !== null && matchup.authorIds.includes(myId);
-      const hasVotableCaption = matchup.captionSlots.some((slot) =>
-        isNonBlankCaption(matchup.captions[slot.authorId]),
-      );
       const canVote =
         isParticipant &&
         isCompeting &&
         myId !== null &&
         eligibleIds.includes(myId) &&
+        hasLegalCaptionToVote(matchup, myId) &&
         matchup.votes[myId] === undefined &&
-        hasVotableCaption &&
         !state.paused;
       const myVoteCaptionId =
         myId !== null && eligibleIds.includes(myId) ? (matchup.votes[myId] ?? null) : null;

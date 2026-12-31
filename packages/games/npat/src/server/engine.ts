@@ -43,6 +43,7 @@ import {
   NPAT_UNIQUE_POINTS,
   NpatActionSchema,
   NpatConfigSchema,
+  npatAnswerStartsWithLetter,
 } from "../shared/index.js";
 import type {
   NpatAction,
@@ -107,6 +108,8 @@ export interface NpatState {
   roundIndex: number;
   totalRounds: number;
   roundsScored: number;
+  /** Snapshot of competing ids when review opened, so mid-review role changes keep round data. */
+  roundCompetitorIds: string[];
   letterBag: string[];
   lettersUsed: string[];
   currentLetter: string | null;
@@ -192,6 +195,7 @@ function cloneState(state: NpatState): NpatState {
     roster: state.roster.map((entry) => ({ ...entry })),
     letterBag: [...state.letterBag],
     lettersUsed: [...state.lettersUsed],
+    roundCompetitorIds: [...state.roundCompetitorIds],
     answersByParticipant: cloneAnswerMap(state.answersByParticipant),
     submittedByParticipant: { ...state.submittedByParticipant },
     lockedInByParticipant: { ...state.lockedInByParticipant },
@@ -329,7 +333,6 @@ export function evaluateCategory(
   letter: string,
   competitors: readonly NpatRosterEntry[],
 ): NpatAnswerView[] {
-  const lowerLetter = letter.trim().toLowerCase().charAt(0);
 
   interface BaseRow {
     entry: NpatRosterEntry;
@@ -353,13 +356,16 @@ export function evaluateCategory(
     const raw = state.answersByParticipant[entry.id]?.[categoryId] ?? "";
     const normalized = normalizeAnswer(raw);
     const hasAnswer = normalized.length > 0;
-    const startsWithLetter =
-      hasAnswer && lowerLetter.length > 0 && normalized.charAt(0) === lowerLetter;
+    const startsWithLetter = npatAnswerStartsWithLetter(raw, letter);
     const veto = state.vetoes[answerKey(entry.id, categoryId)];
-    // Compute the eligible non-target voter threshold dynamically from currently
-    // connected competing players so late joiners' votes count properly.
+    // Compute the eligible non-target voter threshold from competing players
+    // who are connected OR already voted on this case, so a supporting voter's
+    // momentary disconnect never shrinks the threshold or resurrects a struck
+    // answer. Late joiners still count as soon as they connect and vote.
     const eligibleVoters = competitors.filter(
-      (candidate) => candidate.connected && candidate.id !== entry.id,
+      (candidate) =>
+        candidate.id !== entry.id &&
+        (candidate.connected || veto?.votes[candidate.id] !== undefined),
     ).length;
     const flaggedBy = veto ? [...veto.flaggedBy] : [];
     const flaggedByNames = flaggedBy.map(
@@ -462,9 +468,27 @@ interface RoundEvaluation {
   missedCountByParticipant: Record<string, number>;
 }
 
+/**
+ * Competing players for the current round. Once review opens, anyone who was
+ * competing when the writing round finished stays in the round snapshot so a
+ * mid-review switch to moderating GM never deletes their answer or changes an
+ * in-progress Cap! verdict.
+ */
+function activeRoundCompetitors(state: NpatState): NpatRosterEntry[] {
+  const competing = state.roster.filter((p) => p.competing);
+  if (competing.length === 0) {
+    return competing;
+  }
+  if (state.roundCompetitorIds.length === 0) {
+    return competing;
+  }
+  const snapshot = new Set(state.roundCompetitorIds);
+  return state.roster.filter((p) => p.competing || snapshot.has(p.id));
+}
+
 function evaluateRound(state: NpatState): RoundEvaluation {
   const letter = state.currentLetter ?? "A";
-  const competitors = state.roster.filter((p) => p.competing);
+  const competitors = activeRoundCompetitors(state);
   const categories: NpatCategoryBoardView[] = state.categories.map((category) => ({
     categoryId: category.id,
     label: category.label,
@@ -515,7 +539,7 @@ function evaluateSingleAnswer(
   participantId: string,
   categoryId: string,
 ): NpatAnswerView | null {
-  const competitors = state.roster.filter((p) => p.competing);
+  const competitors = activeRoundCompetitors(state);
   const rows = evaluateCategory(state, categoryId, state.currentLetter ?? "A", competitors);
   return rows.find((row) => row.participantId === participantId) ?? null;
 }
@@ -591,6 +615,7 @@ function beginRound(
   state.submittedByParticipant = {};
   state.lockedInByParticipant = {};
   state.vetoes = {};
+  state.roundCompetitorIds = [];
   state.lastRoundScores = [];
   state.previousRanks = state.roundIndex > 0 ? computeRanks(state) : {};
   state.participantLastDeltas = {};
@@ -622,6 +647,9 @@ function openWriting(state: NpatState, effects: GameEffect[]): void {
 function openReview(state: NpatState, effects: GameEffect[]): void {
   state.phase = "review";
   state.paused = false;
+  state.roundCompetitorIds = state.roster
+    .filter((p) => p.competing)
+    .map((p) => p.id);
   effects.push({ type: "clear_timer", timerId: NPAT_WRITING_TIMER_ID });
   effects.push({
     type: "schedule_timer",
@@ -634,7 +662,7 @@ function openReview(state: NpatState, effects: GameEffect[]): void {
 
 function scoreRound(state: NpatState, effects: GameEffect[]): void {
   const evaluation = evaluateRound(state);
-  const competitors = state.roster.filter((p) => p.competing);
+  const competitors = activeRoundCompetitors(state);
 
   const roundRows = competitors.map((entry) => {
     const roundPoints = evaluation.roundPointsByParticipant[entry.id] ?? 0;
@@ -690,13 +718,13 @@ function scoreRound(state: NpatState, effects: GameEffect[]): void {
   effects.push({ type: "cue_sound", cue: "correct" });
 }
 
-function formatTieNames(names: readonly string[]): string {
+function formatTieNames(names: readonly string[], suffix = "tie"): string {
   if (names.length === 0) return "No winner";
   if (names.length === 1) return names[0] ?? "No winner";
-  if (names.length === 2) return `${names[0]} & ${names[1]} tie`;
+  if (names.length === 2) return `${names[0]} & ${names[1]} ${suffix}`;
   const head = names.slice(0, -1).join(", ");
   const tail = names[names.length - 1] ?? "";
-  return `${head} & ${tail} tie`;
+  return `${head} & ${tail} ${suffix}`;
 }
 
 function computePodiumOutcome(state: NpatState): {
@@ -749,7 +777,7 @@ function computePodiumOutcome(state: NpatState): {
     summary = `${winnerName} won with ${topScore} ${topScore === 1 ? "point" : "points"}!`;
   } else {
     winnerLabel = formatTieNames(winnerNames);
-    summary = `${winnerNames.join(" & ")} tied at ${topScore}!`;
+    summary = `${formatTieNames(winnerNames, "tied")} at ${topScore}!`;
   }
 
   const highlights: NpatPodiumHighlight[] = [];
@@ -851,6 +879,7 @@ export function createInitialState(
     roundIndex: 0,
     totalRounds: config.roundCount,
     roundsScored: 0,
+    roundCompetitorIds: [],
     letterBag: shuffleArray([...NPAT_LETTERS], ctx.random),
     lettersUsed: [],
     currentLetter: null,
@@ -1104,6 +1133,27 @@ function handleGmToggleStrike(
   const evaluation = evaluateSingleAnswer(state, targetParticipantId, categoryId);
   if (!evaluation) {
     return { state, error: "That answer does not exist." };
+  }
+
+  // With group veto disabled a competing playing GM may still adjudicate, but
+  // must never strike a rival's matching duplicate just to self-upgrade 5 -> 10.
+  if (
+    actor.gmMode !== "moderating" &&
+    !state.config.allowGroupVeto &&
+    actor.participantId !== targetParticipantId
+  ) {
+    const actorRow = evaluateSingleAnswer(state, actor.participantId, categoryId);
+    if (
+      actorRow &&
+      actorRow.startsWithLetter &&
+      !actorRow.struck &&
+      actorRow.normalized === evaluation.normalized
+    ) {
+      return {
+        state,
+        error: "You cannot strike a rival's matching answer to break your own duplicate.",
+      };
+    }
   }
 
   const key = answerKey(targetParticipantId, categoryId);
@@ -1367,7 +1417,9 @@ export function handleParticipantChange(
       }
       const effects: GameEffect[] = [];
       if (prev?.competing && !entry.competing) {
-        cleanupParticipantFromRound(next, entry.id);
+        if (state.phase !== "review" && state.phase !== "round_scores") {
+          cleanupParticipantFromRound(next, entry.id);
+        }
       }
       maybeAutoAdvanceWriting(next, effects);
       return { state: next, effects: effects.length > 0 ? effects : undefined };
@@ -1397,7 +1449,11 @@ export function handleParticipantChange(
       const effects: GameEffect[] = [];
 
       if (wasCompeting && !entry.competing) {
-        cleanupParticipantFromRound(next, entry.id);
+        // Writing can still drop a draft and auto-advance, but once review has
+        // begun the answers and Cap! flags/votes are already cast — keep them.
+        if (state.phase !== "review" && state.phase !== "round_scores") {
+          cleanupParticipantFromRound(next, entry.id);
+        }
         maybeAutoAdvanceWriting(next, effects);
       } else if (!wasCompeting && entry.competing) {
         next.participantScores[entry.id] = next.participantScores[entry.id] ?? 0;

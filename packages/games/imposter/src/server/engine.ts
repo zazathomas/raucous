@@ -116,6 +116,8 @@ export interface ImposterState {
   departedImposters: ImposterActorPublic[];
   previousImposterIds: string[];
   speakerOrder: string[];
+  /** Participants who moderated during the current round (cleared on every deal). */
+  roundModeratedByIds: string[];
   currentSpeakerIndex: number;
   /** Debounces rapid duplicate next_speaker dispatches (e.g. a double-tap on Next Speaker). */
   lastSpeakerAdvanceAt?: number;
@@ -180,6 +182,7 @@ function cloneState(state: ImposterState): ImposterState {
     departedImposters: state.departedImposters.map((p) => ({ ...p })),
     previousImposterIds: [...state.previousImposterIds],
     speakerOrder: [...state.speakerOrder],
+    roundModeratedByIds: [...state.roundModeratedByIds],
     readyParticipantIds: [...state.readyParticipantIds],
     votes: { ...state.votes },
     roundOutcome: state.roundOutcome
@@ -400,6 +403,9 @@ function dealRound(next: ImposterState, ctx: GameContext, advanceRound: boolean)
   );
 
   next.speakerOrder = shuffleArray(competingIds, ctx.random);
+  next.roundModeratedByIds = next.roster
+    .filter((p) => p.isGm && p.gmMode === "moderating")
+    .map((p) => p.id);
   next.currentSpeakerIndex = 0;
   next.readyParticipantIds = [];
   next.votes = {};
@@ -667,10 +673,13 @@ function resolveRound(state: ImposterState, effects: GameEffect[]): void {
 
   if (outcome.outcome === "crew_wins") {
     state.crewWinCount += 1;
-    for (const id of outcome.imposterIds) {
-      if (state.speakerOrder.includes(id)) {
-        state.imposterCaughtCount[id] = (state.imposterCaughtCount[id] ?? 0) + 1;
-      }
+    const caughtId = outcome.accusedParticipantId;
+    if (
+      caughtId !== null &&
+      imposterSet.has(caughtId) &&
+      state.speakerOrder.includes(caughtId)
+    ) {
+      state.imposterCaughtCount[caughtId] = (state.imposterCaughtCount[caughtId] ?? 0) + 1;
     }
   } else {
     for (const id of outcome.imposterIds) {
@@ -849,6 +858,7 @@ export function createInitialState(
     departedImposters: [],
     previousImposterIds: [],
     speakerOrder: [],
+    roundModeratedByIds: [],
     currentSpeakerIndex: 0,
     readyParticipantIds: [],
     votes: {},
@@ -912,6 +922,9 @@ function handleAckRole(
     return { state, error: "Only competing players can confirm their role." };
   }
   if (!state.speakerOrder.includes(actor.participantId)) {
+    if (state.roundModeratedByIds.includes(actor.participantId)) {
+      return { state, error: "You moderated this round — you'll play from the next round." };
+    }
     return { state, error: "You joined mid-round — you will play from the next round." };
   }
   if (state.readyParticipantIds.includes(actor.participantId)) {
@@ -978,6 +991,9 @@ function handleSubmitVote(
     return { state, error: "Only competing players can vote." };
   }
   if (!state.speakerOrder.includes(actor.participantId)) {
+    if (state.roundModeratedByIds.includes(actor.participantId)) {
+      return { state, error: "You moderated this round — you can vote next round." };
+    }
     return { state, error: "You joined mid-round — you can vote next round." };
   }
   if (state.votes[actor.participantId] !== undefined) {
@@ -1250,11 +1266,16 @@ function reconcileRoundImposters(state: ImposterState): void {
     before.length !== nextImposters.length ||
     before.some((id, index) => nextImposters[index] !== id);
   if (!changed) return;
+  const roleChangedIds = new Set<string>([
+    ...before.filter((id) => !nextImposters.includes(id)),
+    ...nextImposters.filter((id) => !before.includes(id)),
+  ]);
   state.imposterIds = nextImposters;
   if (state.phase === "roles") {
-    // New imposters must re-open their updated secret card and confirm ready.
+    // Every role-changed participant (promoted OR demoted) must re-open their
+    // updated secret card and confirm ready.
     state.readyParticipantIds = state.readyParticipantIds.filter(
-      (id) => !nextImposters.includes(id),
+      (id) => !roleChangedIds.has(id),
     );
   }
   state.dealVersion += 1;
@@ -1365,6 +1386,15 @@ export function handleParticipantChange(
       const wasCompeting = existing?.competing ?? false;
       upsertRosterEntry(next, event.participant);
       const updated = findRosterEntry(next, event.participant.id);
+      if (
+        updated &&
+        updated.isGm &&
+        updated.gmMode === "moderating" &&
+        (next.phase === "roles" || next.phase === "clue_circle" || next.phase === "voting") &&
+        !next.roundModeratedByIds.includes(updated.id)
+      ) {
+        next.roundModeratedByIds = [...next.roundModeratedByIds, updated.id];
+      }
       const effects: GameEffect[] = [];
       if (wasCompeting && updated && !updated.competing) {
         removeParticipantFromRound(next, updated.id, effects);
@@ -1405,6 +1435,14 @@ export function handleParticipantChange(
         isGm: event.isGm,
         gmMode: event.gmMode,
       });
+      if (
+        entry.isGm &&
+        entry.gmMode === "moderating" &&
+        (next.phase === "roles" || next.phase === "clue_circle" || next.phase === "voting") &&
+        !next.roundModeratedByIds.includes(entry.id)
+      ) {
+        next.roundModeratedByIds = [...next.roundModeratedByIds, entry.id];
+      }
 
       const effects: GameEffect[] = [];
       if (!entry.competing) {
@@ -1602,6 +1640,10 @@ export function projectState(state: ImposterState, viewer: StateViewer): Imposte
     isInRound,
     isCompeting,
     isModerating: moderating,
+    moderatedThisRound:
+      isParticipant &&
+      !isInRound &&
+      state.roundModeratedByIds.includes(viewer.participantId),
     canActAsGm: anyGm,
     reveal: state.phase === "reveal" ? buildRevealPublic(state) : null,
     podium:

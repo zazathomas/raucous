@@ -238,6 +238,8 @@ export interface ImposterView {
   isInRound: boolean;
   isCompeting: boolean;
   isModerating: boolean;
+  /** True when the viewer moderated this round and is sitting out until the next deal. */
+  moderatedThisRound: boolean;
   canActAsGm: boolean;
 
   /** Populated ONLY while `phase === "reveal"`; null in every other phase. */

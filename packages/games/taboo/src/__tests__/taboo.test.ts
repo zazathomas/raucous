@@ -1091,7 +1091,7 @@ describe("Turn actions: Got It, Taboo buzz & Pass", () => {
       outcome: "taboo",
       buzzedByParticipantId: "ben",
       buzzedByName: "Ben",
-      pointsDelta: -1,
+      pointsDelta: 0,
     });
     expect(next.currentCard?.id).not.toBe(firstCard?.id);
   });
@@ -2474,5 +2474,160 @@ describe("Regression fixes", () => {
     const finished = act(ctx, ended.state, actorOf(MOD_GM), { type: "next_turn" });
     expect(finished.error).toBeUndefined();
     expect(finished.state.phase).toBe("final_podium");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 2 live-verified regressions                                          */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 2 Taboo regressions", () => {
+  it("keeps turn progress stable (1/4 -> 2/4 -> 3/4 -> 4/4) across a 4-turn game", () => {
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM], {
+      roundsPerTeam: 2,
+    });
+    expect(viewOf(handoff, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 1,
+      totalTurns: 4,
+    });
+
+    let current = handoff;
+    let expectedTurn = 1;
+    while (expectedTurn <= 4) {
+      const view = viewOf(current, viewerOf(MOD_GM));
+      expect(view.turnNumber).toBe(expectedTurn);
+      expect(view.totalTurns).toBe(4);
+      const turn = beginTurn(ctx, current).state;
+      const ended = noError(act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }));
+      const recap = viewOf(ended, viewerOf(MOD_GM));
+      expect(recap.turnNumber).toBe(expectedTurn);
+      expect(recap.totalTurns).toBe(4);
+      const next = act(ctx, ended, actorOf(MOD_GM), { type: "next_turn" });
+      if (expectedTurn < 4) {
+        expect(next.state.phase).toBe("handoff");
+        current = next.state;
+      } else {
+        expect(next.state.phase).toBe("final_podium");
+      }
+      expectedTurn += 1;
+    }
+  });
+
+  it("never double-counts skipped retired team slots after a mid-game team elimination", () => {
+    const assignments = {
+      ada: TEAM_PRESETS[0].id,
+      dee: TEAM_PRESETS[0].id,
+      ben: TEAM_PRESETS[1].id,
+      eve: TEAM_PRESETS[1].id,
+      cy: TEAM_PRESETS[2].id,
+      fin: TEAM_PRESETS[2].id,
+    };
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, EVE, FIN, MOD_GM], {
+      teamCount: 3,
+      roundsPerTeam: 2,
+      teamAssignments: assignments,
+    });
+    expect(viewOf(handoff, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 1,
+      totalTurns: 6,
+    });
+
+    // Turn 1 (team 0) completes normally.
+    const turn1 = beginTurn(ctx, handoff).state;
+    const summary1 = noError(act(ctx, turn1, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(viewOf(summary1, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 1,
+      totalTurns: 6,
+    });
+
+    // Turn 2 (team 1): both members leave mid-turn; the team is retired.
+    const handoff2 = noError(act(ctx, summary1, actorOf(MOD_GM), { type: "next_turn" }));
+    const turn2 = beginTurn(ctx, handoff2).state;
+    const afterBen = handleParticipantChange(turn2, { type: "left", participantId: "ben" });
+    const afterEve = handleParticipantChange(afterBen.state, {
+      type: "left",
+      participantId: "eve",
+    });
+    expect(afterEve.state.phase).toBe("turn_summary");
+    expect(viewOf(afterEve.state, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 2,
+      totalTurns: 5,
+    });
+
+    // Remaining turns (team 2, team 0, team 2) advance 3/5 -> 4/5 -> 5/5 with no jump.
+    const handoff3 = noError(act(ctx, afterEve.state, actorOf(MOD_GM), { type: "next_turn" }));
+    expect(viewOf(handoff3, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 3,
+      totalTurns: 5,
+    });
+    const turn3 = beginTurn(ctx, handoff3).state;
+    const summary3 = noError(act(ctx, turn3, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(viewOf(summary3, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 3,
+      totalTurns: 5,
+    });
+
+    const handoff4 = noError(act(ctx, summary3, actorOf(MOD_GM), { type: "next_turn" }));
+    expect(viewOf(handoff4, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 4,
+      totalTurns: 5,
+    });
+    const turn4 = beginTurn(ctx, handoff4).state;
+    const summary4 = noError(act(ctx, turn4, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(viewOf(summary4, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 4,
+      totalTurns: 5,
+    });
+
+    // Skip the retired team's second slot and play the final live turn.
+    const handoff5 = noError(act(ctx, summary4, actorOf(MOD_GM), { type: "next_turn" }));
+    expect(handoff5.currentTeamId).toBe(TEAM_PRESETS[2].id);
+    expect(viewOf(handoff5, viewerOf(MOD_GM))).toMatchObject({
+      turnNumber: 5,
+      totalTurns: 5,
+    });
+  });
+
+  it("records the real floored buzz delta (0 at the floor) and reconciles toasts and recap", () => {
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM], { roundsPerTeam: 1 });
+    const turn = beginTurn(ctx, handoff).state;
+
+    // Team 0 is at 0, so the buzz is floored: no phantom -1 in history/toast.
+    const floored = act(ctx, turn, actorOf(BEN), { type: "buzz_taboo" });
+    expect(floored.error).toBeUndefined();
+    expect(floored.state.teams[0]?.score).toBe(0);
+    expect(floored.state.teams[0]?.lastTurnDelta).toBe(0);
+    expect(floored.state.turnHistory.at(-1)).toMatchObject({
+      outcome: "taboo",
+      pointsDelta: 0,
+    });
+    const flooredToast = floored.effects?.find((e) => e.type === "toast");
+    expect(flooredToast && flooredToast.type === "toast" ? flooredToast.message : "").toContain(
+      "(floored at 0)",
+    );
+    expect(flooredToast && flooredToast.type === "toast" ? flooredToast.message : "").not.toContain(
+      "(-1)",
+    );
+
+    // Score twice, then buzz: actual -1 is recorded and matches the recap delta.
+    let current = noError(act(ctx, floored.state, actorOf(ADA), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(ADA), { type: "got_it" }));
+    const buzzed = act(ctx, current, actorOf(BEN), { type: "buzz_taboo" });
+    expect(buzzed.error).toBeUndefined();
+    expect(buzzed.state.teams[0]?.score).toBe(1);
+    expect(buzzed.state.teams[0]?.lastTurnDelta).toBe(1);
+    expect(buzzed.state.turnHistory.at(-1)).toMatchObject({
+      outcome: "taboo",
+      pointsDelta: -1,
+    });
+    const debitedToast = buzzed.effects?.find((e) => e.type === "toast");
+    expect(debitedToast && debitedToast.type === "toast" ? debitedToast.message : "").toContain(
+      "(-1)",
+    );
+    const historySum = buzzed.state.turnHistory.reduce(
+      (sum, record) => sum + record.pointsDelta,
+      0,
+    );
+    expect(historySum).toBe(buzzed.state.teams[0]?.lastTurnDelta);
   });
 });

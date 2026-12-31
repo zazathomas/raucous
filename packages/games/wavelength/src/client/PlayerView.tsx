@@ -1197,6 +1197,115 @@ function BetPanel({
 }
 
 /* -------------------------------------------------------------------------- */
+/* Sitting out after moderating this round                                    */
+/* -------------------------------------------------------------------------- */
+
+function SatOutPanel({
+  view,
+  timer,
+}: {
+  view: WavelengthView;
+  timer: { remainingMs: number; totalMs: number };
+}) {
+  const spectrum = view.spectrum;
+  const timerLabel =
+    view.phase === "clue"
+      ? "Clue timer"
+      : view.phase === "guess"
+        ? "Guess timer"
+        : "Bet timer";
+  return (
+    <>
+      <ClueMarquee clue={view.clue} />
+
+      <PlayerCard style={{ borderTop: `6px solid ${PALETTE.cobalt}`, gap: 8 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <span
+            className="wl-chip"
+            style={{
+              background: PALETTE.cobaltSoft,
+              color: PALETTE.cobalt,
+              border: `1px solid ${PALETTE.cobaltBorder}`,
+            }}
+          >
+            <ShieldAlert size={13} /> SITTING OUT THIS ROUND
+          </span>
+          {spectrum ? <CategoryChip label={spectrum.category} compact /> : null}
+        </div>
+
+        <CountdownPill
+          remainingMs={timer.remainingMs}
+          totalMs={timer.totalMs}
+          label={timerLabel}
+          accent={PALETTE.cobalt}
+          size={30}
+        />
+
+        {spectrum ? (
+          <div style={{ width: "100%", maxWidth: 230, margin: "0 auto" }}>
+            <DialSvg
+              position={null}
+              leftLabel={spectrum.leftLabel}
+              rightLabel={spectrum.rightLabel}
+              category={spectrum.category}
+              ariaLabel="Spectrum dial while sitting out this round"
+            />
+          </div>
+        ) : null}
+
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 13.5,
+            fontWeight: 800,
+            color: PALETTE.cobalt,
+            background: PALETTE.cobaltSoft,
+            border: `1px solid ${PALETTE.cobaltBorder}`,
+            borderRadius: 14,
+            padding: "12px 14px",
+            lineHeight: 1.3,
+          }}
+        >
+          <EyeOff size={17} style={{ flexShrink: 0 }} />
+          <span>
+            You viewed this round&apos;s target as Moderator — you&apos;ll play again on the
+            next round.
+          </span>
+        </div>
+
+        {view.phase === "guess" && view.guessers.length > 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 800,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                color: PALETTE.muted,
+              }}
+            >
+              Lock-in Status
+            </div>
+            <LockStatusList guessers={view.guessers} />
+          </div>
+        ) : null}
+      </PlayerCard>
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* Reveal phase                                                               */
 /* -------------------------------------------------------------------------- */
 
@@ -1668,13 +1777,16 @@ export function PlayerView({
     self.kind === "participant" &&
     self.isGm &&
     (view.canSkipPsychic || view.canForceReveal);
+  const satOutThisRound = view.satOutThisRound === true && phaseActive;
 
   return (
     <Scope>
       <TopProgress view={view} />
       <TeamStrip view={view} />
 
-      {view.phase === "clue" ? (
+      {satOutThisRound ? (
+        <SatOutPanel view={view} timer={timer} />
+      ) : view.phase === "clue" ? (
         view.canSubmitClue ? (
           <PsychicCluePanel view={view} dispatch={dispatch} timer={timer} />
         ) : (

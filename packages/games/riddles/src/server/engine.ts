@@ -799,6 +799,31 @@ function ffaRemainingFraction(state: RiddlesState, now: number): number {
   return Math.max(0, Math.min(1, (state.timerEndsAt - now) / totalMs));
 }
 
+/**
+ * Snapshots the current standings right before a score mutation so
+ * `getLeaderboard` can report `previousRank` after ranks shift.
+ */
+function snapshotPreviousRanks(state: RiddlesState): Record<string, number> {
+  const ranks: Record<string, number> = {};
+  if (state.config.mode === "teams") {
+    const rows = state.teams
+      .filter(
+        (team) =>
+          team.memberIds.some((id) => state.roster[id] !== undefined) ||
+          team.score > 0 ||
+          team.solves > 0,
+      )
+      .map((team) => ({ id: team.id, score: team.score }));
+    for (const row of rankScoreEntries(rows)) ranks[row.id] = row.rank;
+    return ranks;
+  }
+  const rows = Object.values(state.players)
+    .filter((player) => state.roster[player.participantId] !== undefined)
+    .map((player) => ({ id: player.participantId, score: player.score }));
+  for (const row of rankScoreEntries(rows)) ranks[row.id] = row.rank;
+  return ranks;
+}
+
 function resolveCorrect(
   ctx: GameContext,
   state: RiddlesState,
@@ -900,6 +925,7 @@ function resolveCorrect(
     remainingMsWhenPaused: null,
     attempts: [...state.attempts, attempt],
     attemptSeq: seq,
+    previousRanks: snapshotPreviousRanks(state),
     players: nextPlayers,
     teams: nextTeams,
     reveal,
@@ -1329,7 +1355,9 @@ function buildRevealView(state: RiddlesState): RiddlesRevealView | null {
 }
 
 function buildModeratorSecret(state: RiddlesState): RiddlesModeratorSecret | null {
-  if (state.phase === "finished") return null;
+  // Never expose a riddle's answer/hint/explanation before it is dealt (intro)
+  // or after the game has finished.
+  if (state.phase === "intro" || state.phase === "finished") return null;
   const riddle = state.riddles[state.riddleIndex];
   if (!riddle) return null;
   return {
@@ -1930,6 +1958,7 @@ export const riddlesServerModule = defineServerGameModule<
         };
         const nextState: RiddlesState = {
           ...state,
+          previousRanks: snapshotPreviousRanks(state),
           players: nextPlayers,
           teams: nextTeams,
           attempts: updatedAttempts,

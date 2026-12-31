@@ -365,8 +365,8 @@ export interface NpatView {
 /* -------------------------------------------------------------------------- */
 
 /**
- * True when the normalized answer is non-empty and its first alphanumeric
- * character matches the round letter.
+ * True when the normalized answer has at least two letters/digits and its
+ * first alphanumeric character matches the round letter.
  */
 export function npatAnswerStartsWithLetter(raw: string, letter: string): boolean {
   const normalized = normalizeAnswer(raw);
@@ -374,7 +374,11 @@ export function npatAnswerStartsWithLetter(raw: string, letter: string): boolean
   if (normalized.length === 0 || target.length === 0) {
     return false;
   }
-  return normalized.charAt(0) === target.charAt(0);
+  const content = normalized.replace(/[^\p{L}\p{N}]/gu, "");
+  if (content.length < 2) {
+    return false;
+  }
+  return content.charAt(0) === target.charAt(0);
 }
 
 /** Convenience label for a phase, used by host desks and recaps. */

@@ -388,3 +388,33 @@ export function banterMatchupModeLabel(mode: BanterMatchupMode): string {
 export function sanitizeBanterCaption(input: string): string {
   return input.replace(/\s+/g, " ").trim().slice(0, BANTER_MAX_ANSWER_LENGTH);
 }
+
+/**
+ * Which note the phone voting screen should show above the caption cards.
+ * `author_waiting` covers duel authors as well as an All-In lone author with
+ * nothing legal to vote for; `sitting_out` covers competing players who are
+ * not part of this clash (e.g. a mid-round joiner or demoted co-host).
+ */
+export type BanterVotingNotice =
+  | "can_vote"
+  | "vote_locked"
+  | "author_waiting"
+  | "sitting_out"
+  | "spectator";
+
+export function banterVotingNotice(
+  view: Pick<BanterView, "isCompeting" | "isModerating" | "paused">,
+  voting: Pick<BanterVotingView, "canVote" | "myVoteCaptionId" | "isAuthor" | "kind">,
+): BanterVotingNotice | null {
+  if (voting.canVote) return "can_vote";
+  if (voting.myVoteCaptionId !== null) return "vote_locked";
+  if (view.isCompeting && voting.isAuthor) {
+    // Duel authors always watch from the rail; an All-In author only waits when
+    // their own punchline is the lone caption on the board (never just paused).
+    if (voting.kind === "duel" || !view.paused) return "author_waiting";
+    return null;
+  }
+  if (view.isCompeting && !view.isModerating && !view.paused) return "sitting_out";
+  if (!view.isCompeting) return "spectator";
+  return null;
+}

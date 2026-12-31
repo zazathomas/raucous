@@ -133,6 +133,14 @@ export interface WavelengthState {
   spectrum: WavelengthSpectrum | null;
   targetPos: number | null;
   clue: string | null;
+  /**
+   * Participant ids who viewed this round's target as a Moderating GM while the
+   * round was active (`clue`, `guess`, or `bet`). Cleared on every new round.
+   * Anyone in this list who flips back to Playing (or is demoted from Co-GM) in
+   * the same round must sit out the rest of the round — they already saw the
+   * secret target.
+   */
+  roundModeratedByIds: string[];
   /** Solo / fallback personal guesses, keyed by participant id. */
   guesses: Record<string, WavelengthGuessState>;
   /** Teams shared needle draft (0-100). */
@@ -228,6 +236,7 @@ function cloneState(state: WavelengthState): WavelengthState {
     deck: state.deck.map(cloneSpectrum),
     discard: state.discard.map(cloneSpectrum),
     spectrum: state.spectrum ? cloneSpectrum(state.spectrum) : null,
+    roundModeratedByIds: [...state.roundModeratedByIds],
     guesses: Object.fromEntries(
       Object.entries(state.guesses).map(([id, guess]) => [id, { ...guess }]),
     ),
@@ -369,6 +378,34 @@ function isActiveTeamMember(state: WavelengthState, participantId: string): bool
   return active ? active.memberIds.includes(participantId) : false;
 }
 
+function isActiveRoundPhase(phase: WavelengthPhase): boolean {
+  return phase === "clue" || phase === "guess" || phase === "bet";
+}
+
+/**
+ * True when a participant moderated this round while it was active and has
+ * since returned to Playing (or been demoted from Co-GM). They must sit out
+ * the remainder of the round so a memorized target cannot be exploited.
+ */
+export function isRoundModeratorSittingOut(
+  state: WavelengthState,
+  participantId: string,
+): boolean {
+  if (!state.roundModeratedByIds.includes(participantId)) return false;
+  const entry = findRosterEntry(state, participantId);
+  return entry !== undefined && entry.competing;
+}
+
+function trackActiveRoundModerators(state: WavelengthState): void {
+  if (!isActiveRoundPhase(state.phase)) return;
+  for (const entry of state.roster) {
+    if (!entry.isGm || entry.gmMode !== "moderating") continue;
+    if (!state.roundModeratedByIds.includes(entry.id)) {
+      state.roundModeratedByIds.push(entry.id);
+    }
+  }
+}
+
 function structuralActiveTeammates(state: WavelengthState): WavelengthRosterEntry[] {
   const active = getActiveTeam(state);
   if (!active) return [];
@@ -376,7 +413,7 @@ function structuralActiveTeammates(state: WavelengthState): WavelengthRosterEntr
   for (const id of active.memberIds) {
     if (id === state.currentPsychicId) continue;
     const entry = findRosterEntry(state, id);
-    if (entry && entry.competing) out.push(entry);
+    if (entry && entry.competing && !isRoundModeratorSittingOut(state, id)) out.push(entry);
   }
   return out;
 }
@@ -392,7 +429,11 @@ function shouldUseFallback(state: WavelengthState): boolean {
 
 function soloGuessers(state: WavelengthState): WavelengthRosterEntry[] {
   return state.roster.filter(
-    (p) => p.competing && p.connected && p.id !== state.currentPsychicId,
+    (p) =>
+      p.competing &&
+      p.connected &&
+      p.id !== state.currentPsychicId &&
+      !isRoundModeratorSittingOut(state, p.id),
   );
 }
 
@@ -403,6 +444,7 @@ function fallbackGuessers(state: WavelengthState): WavelengthRosterEntry[] {
       p.competing &&
       p.connected &&
       p.id !== state.currentPsychicId &&
+      !isRoundModeratorSittingOut(state, p.id) &&
       !(active ? active.memberIds.includes(p.id) : false),
   );
 }
@@ -425,7 +467,12 @@ function opposingTeamsWithConnectedMembers(state: WavelengthState): WavelengthTe
     if (team.id === state.activeTeamId) return false;
     return team.memberIds.some((id) => {
       const entry = findRosterEntry(state, id);
-      return entry !== undefined && entry.competing && entry.connected;
+      return (
+        entry !== undefined &&
+        entry.competing &&
+        entry.connected &&
+        !isRoundModeratorSittingOut(state, id)
+      );
     });
   });
 }
@@ -435,7 +482,7 @@ function opposingTeamsWithMembers(state: WavelengthState): WavelengthTeamState[]
     if (team.id === state.activeTeamId) return false;
     return team.memberIds.some((id) => {
       const entry = findRosterEntry(state, id);
-      return entry !== undefined && entry.competing;
+      return entry !== undefined && entry.competing && !isRoundModeratorSittingOut(state, id);
     });
   });
 }
@@ -569,6 +616,7 @@ function findReplacementPsychic(
   const active = getActiveTeam(state);
   const pool = state.roster.filter((p) => {
     if (!p.competing || !p.connected) return false;
+    if (isRoundModeratorSittingOut(state, p.id)) return false;
     if (excludeId && p.id === excludeId) return false;
     if (state.config.mode === "teams") {
       return active ? active.memberIds.includes(p.id) : false;
@@ -609,6 +657,7 @@ function startRound(
   state.roundIndex = roundIndex;
   state.phase = "clue";
   state.clue = null;
+  state.roundModeratedByIds = [];
   state.guesses = {};
   state.teamDraftPos = 50;
   state.teamDraftTouched = false;
@@ -644,6 +693,7 @@ function startRound(
     state.currentPsychicId = pickSoloPsychic(state);
   }
   state.fallbackGuess = shouldUseFallback(state);
+  trackActiveRoundModerators(state);
 
   effects.push({ type: "clear_timer", timerId: WAVELENGTH_TIMER_ID });
   effects.push({
@@ -690,6 +740,7 @@ function finalizePersonalGuessFinals(
   const finals: Array<{ entry: WavelengthRosterEntry; position: number }> = [];
   for (const p of state.roster) {
     if (!p.competing) continue;
+    if (isRoundModeratorSittingOut(state, p.id)) continue;
     if (p.id === state.currentPsychicId) continue;
     if (state.config.mode === "teams") {
       if (!state.fallbackGuess) continue;
@@ -1224,6 +1275,7 @@ export function createInitialState(
     spectrum: null,
     targetPos: null,
     clue: null,
+    roundModeratedByIds: [],
     guesses: {},
     teamDraftPos: 50,
     teamDraftTouched: false,
@@ -1308,6 +1360,12 @@ function handleSetGuess(
   const actorEntry = findRosterEntry(state, actor.participantId);
   if (!actorEntry || !actorEntry.competing) {
     return { state, error: "Only competing players can set a needle." };
+  }
+  if (isRoundModeratorSittingOut(state, actor.participantId)) {
+    return {
+      state,
+      error: "You viewed this round's target as Moderator — you'll rejoin on the next round.",
+    };
   }
   if (actor.participantId === state.currentPsychicId) {
     return { state, error: "The Psychic cannot guess their own clue." };
@@ -1396,6 +1454,12 @@ function handleSubmitBet(
   const actorEntry = findRosterEntry(state, actor.participantId);
   if (!actorEntry || !actorEntry.competing) {
     return { state, error: "Only competing players on an opposing team can bet." };
+  }
+  if (isRoundModeratorSittingOut(state, actor.participantId)) {
+    return {
+      state,
+      error: "You viewed this round's target as Moderator — you'll rejoin on the next round.",
+    };
   }
   const myTeam = state.teams.find((team) => team.memberIds.includes(actor.participantId));
   if (!myTeam) {
@@ -1588,6 +1652,7 @@ function structuralFallbackGuessers(state: WavelengthState): WavelengthRosterEnt
     (p) =>
       p.competing &&
       p.id !== state.currentPsychicId &&
+      !isRoundModeratorSittingOut(state, p.id) &&
       !(active ? active.memberIds.includes(p.id) : false),
   );
 }
@@ -1688,6 +1753,7 @@ export function handleParticipantChange(
       } else {
         next.roster.push(entry);
       }
+      trackActiveRoundModerators(next);
 
       if (previous && previous.competing && !entry.competing) {
         stripCompetitorFromGame(next, entry.id);
@@ -1703,6 +1769,12 @@ export function handleParticipantChange(
 
       if (entry.competing && next.config.mode === "teams" && next.phase !== "podium") {
         assignParticipantToSmallestTeam(next, entry.id);
+      }
+      if (entry.competing && isRoundModeratorSittingOut(next, entry.id)) {
+        const effects: GameEffect[] = [];
+        maybeAdvanceGuessAfterRosterChange(next, effects);
+        maybeAdvanceBetAfterRosterChange(next, effects);
+        return { state: next, effects: effects.length > 0 ? effects : undefined };
       }
       return { state: next };
     }
@@ -1747,9 +1819,13 @@ export function handleParticipantChange(
         gmMode: event.gmMode,
       });
 
+      // Anyone who moderates during an active round has seen this round's
+      // target — remember them so flipping back to Playing cannot exploit it.
+      trackActiveRoundModerators(next);
+
+      const effects: GameEffect[] = [];
       if (wasCompeting && !nextEntry.competing) {
         stripCompetitorFromGame(next, nextEntry.id);
-        const effects: GameEffect[] = [];
         if (next.phase === "clue" && next.currentPsychicId === nextEntry.id) {
           replaceOrSkipPsychic(ctx, next, effects, "Psychic stepped away.");
         } else {
@@ -1758,8 +1834,16 @@ export function handleParticipantChange(
         }
         return { state: next, effects: effects.length > 0 ? effects : undefined };
       }
-      if (!wasCompeting && nextEntry.competing && next.config.mode === "teams") {
-        assignParticipantToSmallestTeam(next, nextEntry.id);
+      if (!wasCompeting && nextEntry.competing) {
+        if (next.config.mode === "teams") {
+          assignParticipantToSmallestTeam(next, nextEntry.id);
+        }
+        if (isRoundModeratorSittingOut(next, nextEntry.id)) {
+          // Sitting out this round — never block auto-advance on their behalf.
+          maybeAdvanceGuessAfterRosterChange(next, effects);
+          maybeAdvanceBetAfterRosterChange(next, effects);
+        }
+        return { state: next, effects: effects.length > 0 ? effects : undefined };
       }
       return { state: next };
     }
@@ -1857,6 +1941,12 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
       : isCompetingParticipant({ isGm: viewer.isGm, gmMode: viewer.gmMode })
     : false;
 
+  const satOut =
+    isParticipant &&
+    isCompeting &&
+    isActiveRoundPhase(state.phase) &&
+    isRoundModeratorSittingOut(state, viewer.participantId);
+
   const myTeam = isParticipant
     ? state.teams.find((team) => team.memberIds.includes(viewer.participantId))
     : undefined;
@@ -1871,6 +1961,7 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
   if (stage) viewerRole = "stage";
   else if (moderating) viewerRole = "moderator";
   else if (isPsychic) viewerRole = "psychic";
+  else if (satOut) viewerRole = "spectator";
   else if (isCompeting) {
     if (state.config.mode === "solo") {
       viewerRole = "guesser";
@@ -1906,6 +1997,7 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
     isParticipant &&
     isCompeting &&
     !stage &&
+    !satOut &&
     (state.config.mode === "solo"
       ? viewer.participantId !== state.currentPsychicId
       : state.fallbackGuess
@@ -1967,7 +2059,7 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
       : [];
 
   let canSetGuess = false;
-  if (!stage && isParticipant && state.phase === "guess" && isCompeting) {
+  if (!stage && isParticipant && state.phase === "guess" && isCompeting && !satOut) {
     if (state.config.mode === "solo") {
       canSetGuess =
         viewer.participantId !== state.currentPsychicId &&
@@ -1991,6 +2083,7 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
     isParticipant &&
     state.phase === "bet" &&
     isCompeting &&
+    !satOut &&
     myTeamId !== null &&
     myTeamId !== state.activeTeamId;
   const activePhase = state.phase === "clue" || state.phase === "guess" || state.phase === "bet";
@@ -2096,6 +2189,7 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
     canSubmitClue,
     canSetGuess,
     canSubmitBet,
+    satOutThisRound: satOut,
     canNextRound,
     canForceReveal,
     canSkipPsychic,

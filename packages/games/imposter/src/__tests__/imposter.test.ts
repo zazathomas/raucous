@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type {
   ContentPackFull,
   ContentPackMeta,
@@ -2381,5 +2382,147 @@ describe("Regression: reveal keeps names after roster departures", () => {
     const framedRevealView = viewOf(afterAccusedLeft, STAGE_VIEWER).reveal;
     expect(framedRevealView?.accusedParticipantId).toBe(accusedId);
     expect(framedRevealView?.accusedNickname).toBe(accusedNickname);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Regression: Round 2 live-verified fixes                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Regression: Round 2 fixes", () => {
+  it("clears hasAckedRole when a roles-phase kick demotes an acked imposter to crewmate", () => {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, DEE, EVE],
+      { imposterCount: 2, packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    expect(state.imposterIds).toHaveLength(2);
+    const [keptImposter, demotedImposter] = state.imposterIds;
+    if (!keptImposter || !demotedImposter) throw new Error("expected two imposters");
+
+    let current = noError(act(ctx, state, actorById(state, keptImposter), { type: "ack_role" }));
+    current = noError(act(ctx, current, actorById(current, demotedImposter), { type: "ack_role" }));
+    const demotedParticipant = current.roster.find((p) => p.id === demotedImposter);
+    if (!demotedParticipant) throw new Error("missing demoted imposter");
+    expect(
+      viewOf(current, {
+        kind: "participant",
+        participantId: demotedParticipant.id,
+        isGm: demotedParticipant.isGm,
+        gmMode: demotedParticipant.gmMode,
+      }).hasAckedRole,
+    ).toBe(true);
+
+    // Kicking a crewmate drops the 5-player room to 4, capping imposters at 1.
+    const kickedCrewId = current.speakerOrder.find((id) => !current.imposterIds.includes(id));
+    if (!kickedCrewId) throw new Error("expected a crewmate");
+    const afterKick = handleParticipantChange(current, {
+      type: "gm_changed",
+      participantId: kickedCrewId,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(afterKick.imposterIds).toEqual([keptImposter]);
+    expect(afterKick.readyParticipantIds).not.toContain(demotedImposter);
+    expect(afterKick.readyParticipantIds).toContain(keptImposter);
+
+    const demotedView = viewOf(afterKick, {
+      kind: "participant",
+      participantId: demotedParticipant.id,
+      isGm: demotedParticipant.isGm,
+      gmMode: demotedParticipant.gmMode,
+    });
+    expect(demotedView.hasAckedRole).toBe(false);
+    expect(demotedView.myRole).toBe("crewmate");
+  });
+
+  it("only increments timesCaught for the imposter who was actually caught", () => {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, DEE, EVE],
+      { imposterCount: 2, packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    const voting = enterVoting(ctx, state);
+    const [impA, impB] = voting.imposterIds;
+    if (!impA || !impB) throw new Error("expected two imposters");
+    const crew = crewOf(voting);
+    if (crew.length !== 3) throw new Error("expected 3 crewmates");
+    const votes: Record<string, string> = {};
+    for (const id of voting.speakerOrder) {
+      votes[id] = id === impA || id === impB ? (crew[0] ?? impA) : impA;
+    }
+    votes[impA] = crew[0] ?? impA;
+    votes[impB] = crew[0] ?? impA;
+    const { state: revealed } = castVotes(ctx, voting, votes);
+    expect(revealed.roundOutcome?.outcome).toBe("crew_wins");
+    expect(revealed.roundOutcome?.accusedParticipantId).toBe(impA);
+
+    const snapshot = getLeaderboard(revealed);
+    expect(snapshot.entries.find((e) => e.id === impA)?.meta?.timesCaught).toBe(1);
+    expect(snapshot.entries.find((e) => e.id === impB)?.meta?.timesCaught).toBe(0);
+  });
+
+  it("keeps a demoted moderating Co-GM sitting out the round with accurate messaging", () => {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, MOD_GM],
+      { roundCount: 2, packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    expect(state.roundModeratedByIds).toContain("gm-mod");
+    const demoted = handleParticipantChange(state, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(demoted.speakerOrder).not.toContain("gm-mod");
+    expect(demoted.roster.find((p) => p.id === "gm-mod")?.competing).toBe(true);
+
+    const demotedActor: GameActor = { participantId: "gm-mod", isGm: true, gmMode: "playing" };
+    const demotedViewer: StateViewer = {
+      kind: "participant",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    };
+    const view = projectState(demoted, demotedViewer);
+    expect(view.isCompeting).toBe(true);
+    expect(view.isInRound).toBe(false);
+    expect(view.moderatedThisRound).toBe(true);
+    expect(view.myRole).toBeNull();
+    expect(view.mySecretWord).toBeNull();
+    expect(act(ctx, demoted, demotedActor, { type: "ack_role" }).error).toBe(
+      "You moderated this round — you'll play from the next round.",
+    );
+
+    const voting = enterVoting(ctx, demoted);
+    expect(
+      act(ctx, voting, demotedActor, {
+        type: "submit_vote",
+        targetParticipantId: ADA.id,
+      }).error,
+    ).toBe("You moderated this round — you can vote next round.");
+
+    const revealed = noError(act(ctx, voting, actorOf(MOD_GM), { type: "gm_next" }));
+    const round2 = noError(
+      act(ctx, revealed, actorOf(MOD_GM), { type: "gm_next", expectedPhase: "reveal" }),
+    );
+    expect(round2.phase).toBe("roles");
+    expect(round2.roundModeratedByIds).toEqual([]);
+    expect(round2.speakerOrder).toContain("gm-mod");
+    const round2View = projectState(round2, demotedViewer);
+    expect(round2View.moderatedThisRound).toBe(false);
+    expect(round2View.isInRound).toBe(true);
+    expect(round2View.myRole === "crewmate" || round2View.myRole === "imposter").toBe(true);
+  });
+
+  it("collapses the ModeratorView Host Secret Card on every dealVersion bump", () => {
+    const source = readFileSync(
+      new URL("../client/ModeratorView.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /setSecretsOpen\(false\);\s*\},\s*\[view\.roundNumber,\s*view\.dealVersion\]\);/,
+    );
   });
 });

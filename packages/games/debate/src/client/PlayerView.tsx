@@ -441,6 +441,9 @@ function EntityLockGrid({
                   }}
                 >
                   {entity.stance === "agree" ? "AGREE" : "DISAGREE"}
+                  {entity.kind === "team" && entity.stanceLockedByName
+                    ? ` · Locked by ${entity.stanceLockedByName}`
+                    : ""}
                 </span>
               ) : locked ? (
                 <span
@@ -650,6 +653,12 @@ function StancePhase({
   dispatch: (action: DebateAction) => void;
 }) {
   const topic = view.topic;
+  const myEntity =
+    view.myEntityId !== null
+      ? view.entities.find((entity) => entity.entityId === view.myEntityId)
+      : undefined;
+  const myStanceLockedByName =
+    myEntity?.kind === "team" ? myEntity.stanceLockedByName : null;
   return (
     <>
       <TopProgress view={view} />
@@ -695,6 +704,19 @@ function StancePhase({
                 onClick={() => dispatch({ type: "pick_stance", stance: "disagree" })}
               />
             </div>
+
+            {myStanceLockedByName && view.myStance !== null ? (
+              <div
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: PALETTE.muted,
+                  textAlign: "center",
+                }}
+              >
+                Locked by {myStanceLockedByName}
+              </div>
+            ) : null}
 
             <div
               style={{
@@ -1394,11 +1416,32 @@ function VerdictPhase({
   const verdict = view.verdict;
   if (!verdict) {
     return (
-      <PlayerCard>
-        <div style={{ textAlign: "center", color: PALETTE.muted, fontWeight: 600 }}>
-          Tallying the room…
-        </div>
-      </PlayerCard>
+      <>
+        <TopProgress view={view} />
+        <PlayerCard style={{ gap: 12 }}>
+          <div style={{ textAlign: "center", color: PALETTE.muted, fontWeight: 600 }}>
+            Tallying the room…
+          </div>
+          {view.canActAsGm ? (
+            <button
+              type="button"
+              className="debate-btn debate-btn-primary"
+              onClick={() => dispatch({ type: "gm_next", expectedPhase: view.phase })}
+              style={{
+                width: "100%",
+                padding: "16px 18px",
+                fontSize: 18,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+              }}
+            >
+              {view.hasNextSpeaker ? "Next Speaker" : "Round Recap"} <ChevronRight size={20} />
+            </button>
+          ) : null}
+        </PlayerCard>
+      </>
     );
   }
 

@@ -1767,7 +1767,11 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
 
+    const wasFinished = Boolean(mod.isFinished(game.state));
     game.state = result.state;
+    if (wasFinished && !mod.isFinished(game.state)) {
+      game.resultCommitted = false;
+    }
     const outcome = await this.applyEffects(room, game, result.effects ?? []);
     this.saveRoom(room);
     await this.syncAlarm(room);

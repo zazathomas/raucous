@@ -180,7 +180,9 @@ function RoleShieldCard({
 }) {
   if (view.myRole === null) {
     const message = view.isCompeting
-      ? "You joined mid-round — sit tight, you'll be dealt into the next round!"
+      ? view.moderatedThisRound
+        ? "You moderated this round — you'll play from the next round."
+        : "You joined mid-round — sit tight, you'll be dealt into the next round!"
       : "No role for this round.";
     return (
       <div
@@ -770,7 +772,9 @@ function RolesPhase({
           {view.isCompeting && view.isInRound
             ? "Peek privately at your card, then tap Ready so the clue circle can begin."
             : view.isCompeting
-              ? "You joined mid-round — you'll be dealt into the next round."
+              ? view.moderatedThisRound
+                ? "You moderated this round — you'll play from the next round."
+                : "You joined mid-round — you'll be dealt into the next round."
               : "Watch the big screen while everyone checks their cards."}
         </div>
       </PlayerCard>
