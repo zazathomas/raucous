@@ -215,6 +215,9 @@ importers:
       '@raucous/game-imposter':
         specifier: workspace:*
         version: link:../../packages/games/imposter
+      '@raucous/game-lastpeek':
+        specifier: workspace:*
+        version: link:../../packages/games/lastpeek
       '@raucous/game-nawho':
         specifier: workspace:*
         version: link:../../packages/games/nawho
@@ -282,6 +285,9 @@ importers:
       '@raucous/game-imposter':
         specifier: workspace:*
         version: link:../../packages/games/imposter
+      '@raucous/game-lastpeek':
+        specifier: workspace:*
+        version: link:../../packages/games/lastpeek
       '@raucous/game-nawho':
         specifier: workspace:*
         version: link:../../packages/games/nawho
@@ -349,6 +355,9 @@ importers:
       '@raucous/game-imposter':
         specifier: workspace:*
         version: link:../../packages/games/imposter
+      '@raucous/game-lastpeek':
+        specifier: workspace:*
+        version: link:../../packages/games/lastpeek
       '@raucous/game-nawho':
         specifier: workspace:*
         version: link:../../packages/games/nawho
@@ -528,6 +537,28 @@ importers:
         version: 19.3.4
 
   packages/games/imposter:
+    dependencies:
+      '@raucous/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@raucous/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      lucide-react:
+        specifier: ^0.503.0
+        version: 0.503.0(react@19.3.1)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+      zod:
+        specifier: ^3.24.4
+        version: 3.25.76
+    devDependencies:
+      '@types/react':
+        specifier: ^19.1.2
+        version: 19.3.4
+
+  packages/games/lastpeek:
     dependencies:
       '@raucous/game-sdk':
         specifier: workspace:*

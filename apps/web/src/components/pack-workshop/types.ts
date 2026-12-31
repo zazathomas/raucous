@@ -9,6 +9,8 @@ import type {
   DoOrDrinkCardType,
   DoOrDrinkSpice,
   ImposterWord,
+  LastPeekArenaItem,
+  LastPeekPaletteKey,
   NaWhoPrompt,
   NaWhoSpice,
   NpatCategory,
@@ -126,6 +128,15 @@ export interface RiddleDraft {
   difficulty: Difficulty;
 }
 
+export interface LastPeekArenaDraft {
+  id: string;
+  name: string;
+  location: string;
+  flavor: string;
+  windowLabels: [string, string, string];
+  paletteKey: LastPeekPaletteKey;
+}
+
 export type WorkshopGameId =
   | "trivia"
   | "charades"
@@ -138,7 +149,8 @@ export type WorkshopGameId =
   | "doordrink"
   | "wavelength"
   | "wordshake"
-  | "riddles";
+  | "riddles"
+  | "lastpeek";
 
 
 let idCounter = 0;
@@ -190,6 +202,26 @@ export function parseDoOrDrinkShots(value: unknown): 1 | 2 | 3 {
   if (value === 3 || value === "3") return 3;
   return 1;
 }
+
+export function parseLastPeekPalette(value: unknown): LastPeekPaletteKey {
+  if (
+    value === "rooftop" ||
+    value === "courtyard" ||
+    value === "arcade" ||
+    value === "harbor" ||
+    value === "neon" ||
+    value === "market"
+  ) {
+    return value;
+  }
+  return "rooftop";
+}
+
+export const LASTPEEK_DEFAULT_WINDOW_LABELS: [string, string, string] = [
+  "Left",
+  "Center",
+  "Right",
+];
 
 export function parseForbiddenInput(value: unknown): string[] {
   if (Array.isArray(value)) {
@@ -360,6 +392,17 @@ export function createBlankRiddle(category = "Classic"): RiddleDraft {
     explanation: "",
     category,
     difficulty: "medium",
+  };
+}
+
+export function createBlankLastPeekArena(name = ""): LastPeekArenaDraft {
+  return {
+    id: makeId("lp"),
+    name,
+    location: "",
+    flavor: "",
+    windowLabels: ["Left", "Center", "Right"],
+    paletteKey: "rooftop",
   };
 }
 
@@ -576,6 +619,28 @@ export function toRiddleDraft(raw: unknown): RiddleDraft {
     explanation: typeof rec.explanation === "string" ? rec.explanation : "",
     category: typeof rec.category === "string" ? rec.category : "",
     difficulty: parseDifficulty(rec.difficulty),
+  };
+}
+
+export function toLastPeekArenaDraft(raw: unknown): LastPeekArenaDraft {
+  const rec = isRecord(raw) ? raw : {};
+  const rawLabels = Array.isArray(rec.windowLabels)
+    ? rec.windowLabels.filter((label): label is string => typeof label === "string")
+    : typeof rec.windowLabels === "string"
+      ? rec.windowLabels.split(",")
+      : [];
+  const windowLabels: [string, string, string] = [
+    (rawLabels[0] ?? "").trim() || "Left",
+    (rawLabels[1] ?? "").trim() || "Center",
+    (rawLabels[2] ?? "").trim() || "Right",
+  ];
+  return {
+    id: typeof rec.id === "string" && rec.id.length > 0 ? rec.id : makeId("lp"),
+    name: typeof rec.name === "string" ? rec.name : "",
+    location: typeof rec.location === "string" ? rec.location : "",
+    flavor: typeof rec.flavor === "string" ? rec.flavor : "",
+    windowLabels,
+    paletteKey: parseLastPeekPalette(rec.paletteKey),
   };
 }
 
@@ -901,6 +966,45 @@ export function riddleDraftToPayload(
   return { ok: true, value: payload };
 }
 
+export type LastPeekPayloadResult =
+  | { ok: true; value: LastPeekArenaItem }
+  | { ok: false; error: string };
+
+export function lastpeekArenaDraftToPayload(
+  draft: LastPeekArenaDraft,
+  index: number,
+): LastPeekPayloadResult {
+  const name = draft.name.trim();
+  if (!name) {
+    return { ok: false, error: "Arena " + (index + 1) + " needs a name." };
+  }
+  const location = draft.location.trim();
+  if (!location) {
+    return { ok: false, error: "Arena " + (index + 1) + ' ("' + name + '") needs a location.' };
+  }
+  const flavor = draft.flavor.trim();
+  if (!flavor) {
+    return { ok: false, error: "Arena " + (index + 1) + ' ("' + name + '") needs a flavor line.' };
+  }
+  const labels = [0, 1, 2].map((labelIndex) => (draft.windowLabels[labelIndex] ?? "").trim());
+  if (labels.some((label) => label.length === 0)) {
+    return {
+      ok: false,
+      error:
+        "Arena " + (index + 1) + ' ("' + name + '") needs all three window labels (Left, Center, Right).',
+    };
+  }
+  const payload: LastPeekArenaItem = {
+    id: draft.id.length > 0 ? draft.id : makeId("lp"),
+    name,
+    location,
+    flavor,
+    windowLabels: [labels[0] ?? "", labels[1] ?? "", labels[2] ?? ""],
+    paletteKey: draft.paletteKey,
+  };
+  return { ok: true, value: payload };
+}
+
 export function wordshakeDraftToPayload(
   draft: WordShakeDraft,
   index: number,
@@ -945,6 +1049,7 @@ export interface ConvertedPackDrafts {
   wavelength: SpectrumDraft[];
   wordshake: WordShakeDraft[];
   riddles: RiddleDraft[];
+  lastpeek: LastPeekArenaDraft[];
 }
 
 function emptyDrafts(): ConvertedPackDrafts {
@@ -961,6 +1066,7 @@ function emptyDrafts(): ConvertedPackDrafts {
     wavelength: [],
     wordshake: [],
     riddles: [],
+    lastpeek: [],
   };
 }
 
@@ -1009,6 +1115,9 @@ export function convertPackItems(
       break;
     case "riddles":
       drafts.riddles = withIds(pack.items.map(toRiddleDraft), "rd");
+      break;
+    case "lastpeek":
+      drafts.lastpeek = withIds(pack.items.map(toLastPeekArenaDraft), "lp");
       break;
   }
   return drafts;

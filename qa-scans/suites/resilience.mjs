@@ -70,7 +70,9 @@ async function tryAdvanceOneRound(gameId, host, players) {
     const view = host.view;
     if (!view || host.isFinished) return;
     const phase = view.phase;
-    const prevRound = view.roundNumber ?? view.questionIndex ?? view.turnNumber ?? view.riddleNumber ?? 0;
+    const roundOf = (v) =>
+      v?.roundNumber ?? v?.questionIndex ?? v?.turnNumber ?? v?.riddleNumber ?? v?.exchangeNumber ?? 0;
+    const prevRound = roundOf(view);
 
     if (gameId === "imposter") {
       if (phase === "roles") {
@@ -132,6 +134,14 @@ async function tryAdvanceOneRound(gameId, host, players) {
       } else if (phase === "reveal") {
         sendSafe(host, { type: "gm_next", expectedPhase: "reveal" });
       }
+    } else if (gameId === "lastpeek") {
+      if (phase === "briefing") {
+        sendSafe(host, { type: "gm_start" });
+      } else if (phase === "aiming") {
+        sendSafe(host, { type: "gm_force_fire" });
+      } else if (phase === "reveal") {
+        sendSafe(host, { type: "gm_next_exchange" });
+      }
     } else {
       // Generic fallback for any future game
       sendSafe(host, { type: "gm_next", expectedPhase: phase });
@@ -139,7 +149,7 @@ async function tryAdvanceOneRound(gameId, host, players) {
 
     await sleep(180);
     const nextView = host.view;
-    const nextRound = nextView?.roundNumber ?? nextView?.questionIndex ?? nextView?.turnNumber ?? nextView?.riddleNumber ?? 0;
+    const nextRound = roundOf(nextView);
     if (nextRound > prevRound) return;
   }
 }
@@ -215,6 +225,10 @@ export async function run() {
         if (m.id === "riddles") cfg.riddleCount = 3;
         if (m.id === "charades") cfg.turnsPerPlayer = 1;
         if (m.id === "taboo") cfg.roundsPerTeam = 1;
+        if (m.id === "lastpeek") {
+          cfg.exchangeCount = 4;
+          cfg.useRoomTeams = false;
+        }
 
         host.send({ type: "room:start_game", gameId: m.id, config: cfg });
         const started = await host.waitFor((c) => c.activeGame?.gameId === m.id, 5000).catch(() => false);
@@ -375,12 +389,23 @@ export async function run() {
       await r3Phone.page.waitForSelector("text=At the Table", { timeout: 10000 });
 
       for (const m of manifests) {
-        host.send({ type: "room:start_game", gameId: m.id, config: {} });
+        host.send({
+          type: "room:start_game",
+          gameId: m.id,
+          config: m.id === "lastpeek" ? { exchangeCount: 4, aimSeconds: 20 } : {},
+        });
         const started = await host.waitFor((c) => c.activeGame?.gameId === m.id, 5000).catch(() => false);
         if (!started) continue;
         // Advance out of intro if needed
-        if (host.view?.phase === "intro") {
-          host.action({ type: m.id === "riddles" ? "gm_start" : m.id === "taboo" ? "start_game" : "gm_next" });
+        if (host.view?.phase === "intro" || (m.id === "lastpeek" && host.view?.phase === "briefing")) {
+          host.action({
+            type:
+              m.id === "riddles" || m.id === "lastpeek"
+                ? "gm_start"
+                : m.id === "taboo"
+                  ? "start_game"
+                  : "gm_next",
+          });
           await sleep(180);
         }
         const errMark = host.errors.length;
@@ -504,6 +529,10 @@ export async function run() {
         if (m.id === "debate") cfg.roundCount = 1;
         if (m.id === "charades") cfg.turnsPerPlayer = 1;
         if (m.id === "taboo") cfg.roundsPerTeam = 1;
+        if (m.id === "lastpeek") {
+          cfg.exchangeCount = 4;
+          cfg.aimSeconds = 10;
+        }
 
         host.send({ type: "room:start_game", gameId: m.id, config: cfg });
         const started = await host.waitFor((c) => c.activeGame?.gameId === m.id, 5000).catch(() => false);

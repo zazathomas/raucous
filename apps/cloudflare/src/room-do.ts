@@ -2544,7 +2544,8 @@ export class RoomDO extends DurableObject<Env> {
     if (
       mod.manifest.id === "trivia" ||
       mod.manifest.id === "wordshake" ||
-      mod.manifest.id === "riddles"
+      mod.manifest.id === "riddles" ||
+      mod.manifest.id === "lastpeek"
     ) {
       const incomingKeys = isRecord(incoming) ? Object.keys(incoming) : [];
       const isUntouched =

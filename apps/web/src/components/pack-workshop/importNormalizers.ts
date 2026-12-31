@@ -3,6 +3,7 @@ import type {
   DebateTopic,
   DoOrDrinkCard,
   ImposterWord,
+  LastPeekArenaItem,
   NaWhoPrompt,
   NpatCategory,
   RiddleItem,
@@ -18,6 +19,7 @@ import {
   parseDoOrDrinkShots,
   parseDoOrDrinkType,
   parseForbiddenInput,
+  parseLastPeekPalette,
   parseRoundType,
   parseSpice,
   validateTabooForbidden,
@@ -466,6 +468,64 @@ export function normalizeRiddlesImportItems(
     const explanation = typeof raw.explanation === "string" ? raw.explanation.trim() : "";
     if (explanation) entry.explanation = explanation;
     out.push(entry);
+  }
+  return out;
+}
+
+function clampText(value: string, maxLength: number): string {
+  return value.length > maxLength ? value.slice(0, maxLength).trim() : value;
+}
+
+export function normalizeLastPeekImportItems(items: unknown[]): LastPeekArenaItem[] {
+  const out: LastPeekArenaItem[] = [];
+  for (const raw of items) {
+    if (typeof raw === "string") {
+      const parts = raw.split("|").map((part) => part.trim());
+      const name = clampText(parts[0] ?? "", 60);
+      const location = clampText(parts[1] ?? "", 80);
+      const labelsPart = parts[2] ?? "";
+      const flavor = clampText(parts[3] ?? "", 160);
+      if (!name || !location || !labelsPart || !flavor) continue;
+      const labels = labelsPart.split(",").map((label) => label.trim());
+      const windowLabels: [string, string, string] = [
+        clampText(labels[0] ?? "", 20) || "Left",
+        clampText(labels[1] ?? "", 20) || "Center",
+        clampText(labels[2] ?? "", 20) || "Right",
+      ];
+      out.push({
+        id: makeId("lp"),
+        name,
+        location,
+        flavor,
+        windowLabels,
+        paletteKey: parseLastPeekPalette(parts[4]),
+      });
+      continue;
+    }
+    if (!isRecord(raw)) continue;
+    const name = clampText(typeof raw.name === "string" ? raw.name.trim() : "", 60);
+    const location = clampText(typeof raw.location === "string" ? raw.location.trim() : "", 80);
+    const flavor = clampText(typeof raw.flavor === "string" ? raw.flavor.trim() : "", 160);
+    if (!name || !location || !flavor) continue;
+    const rawLabels = Array.isArray(raw.windowLabels)
+      ? raw.windowLabels.filter((label): label is string => typeof label === "string")
+      : typeof raw.windowLabels === "string"
+        ? raw.windowLabels.split(",")
+        : [];
+    const windowLabels: [string, string, string] = [
+      clampText((rawLabels[0] ?? "").trim(), 20) || "Left",
+      clampText((rawLabels[1] ?? "").trim(), 20) || "Center",
+      clampText((rawLabels[2] ?? "").trim(), 20) || "Right",
+    ];
+    const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : makeId("lp");
+    out.push({
+      id,
+      name,
+      location,
+      flavor,
+      windowLabels,
+      paletteKey: parseLastPeekPalette(raw.paletteKey),
+    });
   }
   return out;
 }

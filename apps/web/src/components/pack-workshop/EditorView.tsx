@@ -8,6 +8,7 @@ import {
   DebateEditorSection,
   DoOrDrinkEditorSection,
   ImposterEditorSection,
+  LastPeekEditorSection,
   NaWhoEditorSection,
   NpatEditorSection,
   RiddleEditorSection,
@@ -53,6 +54,8 @@ function EditorSectionForGame({
       return <WordShakeEditorSection editor={editor} />;
     case "riddles":
       return <RiddleEditorSection editor={editor} />;
+    case "lastpeek":
+      return <LastPeekEditorSection editor={editor} />;
   }
 }
 

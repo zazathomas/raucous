@@ -12,6 +12,7 @@ import {
 import {
   DOORDRINK_SHOT_OPTIONS,
   DOORDRINK_TYPE_OPTIONS,
+  LASTPEEK_PALETTE_OPTIONS,
   ROUND_TYPE_OPTIONS,
   SPICE_OPTIONS,
 } from "./gameMeta";
@@ -19,6 +20,7 @@ import { parseForbiddenInput } from "./types";
 import type {
   BanterDraft,
   DoOrDrinkDraft,
+  LastPeekArenaDraft,
   NaWhoDraft,
   NpatDraft,
   RiddleDraft,
@@ -343,6 +345,148 @@ export function RiddleCardEditor({
           maxLength={240}
           className={INPUT_CLASS}
         />
+      </div>
+    </div>
+  );
+}
+
+const LASTPEEK_WINDOW_SLOTS: ReadonlyArray<{
+  index: 0 | 1 | 2;
+  label: string;
+  placeholder: string;
+}> = [
+  { index: 0, label: "Left window label", placeholder: "Left" },
+  { index: 1, label: "Center window label", placeholder: "Center" },
+  { index: 2, label: "Right window label", placeholder: "Right" },
+];
+
+export function LastPeekArenaCard({
+  index,
+  item,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  item: LastPeekArenaDraft;
+  onChange: (patch: Partial<LastPeekArenaDraft>) => void;
+  onRemove: () => void;
+}): JSX.Element {
+  const setWindowLabel = (labelIndex: 0 | 1 | 2, value: string) => {
+    const next: [string, string, string] = [
+      item.windowLabels[0],
+      item.windowLabels[1],
+      item.windowLabels[2],
+    ];
+    next[labelIndex] = value;
+    onChange({ windowLabels: next });
+  };
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-line bg-card p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-stone">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink text-[11px] font-bold text-cream tabular-nums">
+            {index + 1}
+          </span>
+          Arena
+        </span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={"Remove arena " + (index + 1)}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-full text-stone transition-colors hover:bg-terracotta-soft hover:text-terracotta"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"lp-name-" + item.id}>
+            Arena name
+          </label>
+          <input
+            id={"lp-name-" + item.id}
+            value={item.name}
+            onChange={(event) => onChange({ name: event.target.value })}
+            placeholder="Ikeja Rooftop"
+            maxLength={60}
+            className={INPUT_CLASS}
+          />
+        </div>
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"lp-location-" + item.id}>
+            Location
+          </label>
+          <input
+            id={"lp-location-" + item.id}
+            value={item.location}
+            onChange={(event) => onChange({ location: event.target.value })}
+            placeholder="Ikeja, Lagos"
+            maxLength={80}
+            className={INPUT_CLASS}
+          />
+        </div>
+      </div>
+
+      <div>
+        <p className={LABEL_CLASS}>Window labels (Left · Center · Right)</p>
+        <div
+          role="group"
+          aria-label={"Cover window labels for arena " + (index + 1)}
+          className="grid gap-2 sm:grid-cols-3"
+        >
+          {LASTPEEK_WINDOW_SLOTS.map((slot) => (
+            <div key={slot.index}>
+              <label className="sr-only" htmlFor={"lp-window-" + slot.index + "-" + item.id}>
+                {slot.label}
+              </label>
+              <input
+                id={"lp-window-" + slot.index + "-" + item.id}
+                value={item.windowLabels[slot.index]}
+                onChange={(event) => setWindowLabel(slot.index, event.target.value)}
+                placeholder={slot.placeholder}
+                maxLength={20}
+                className={INPUT_CLASS}
+              />
+            </div>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs leading-snug text-stone">
+          Shown above each of the three cover windows during the match.
+        </p>
+      </div>
+
+      <div>
+        <label className={LABEL_CLASS} htmlFor={"lp-flavor-" + item.id}>
+          Flavor line
+        </label>
+        <input
+          id={"lp-flavor-" + item.id}
+          value={item.flavor}
+          onChange={(event) => onChange({ flavor: event.target.value })}
+          placeholder="AC units and a billboard glow turn every window into a silhouette."
+          maxLength={160}
+          className={INPUT_CLASS}
+        />
+      </div>
+
+      <div>
+        <p className={LABEL_CLASS}>Palette</p>
+        <div
+          role="group"
+          aria-label={"Palette for arena " + (index + 1)}
+          className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-card-alt p-1"
+        >
+          {LASTPEEK_PALETTE_OPTIONS.map((option) => (
+            <SegmentedButton
+              key={option.value}
+              active={item.paletteKey === option.value}
+              label={option.label}
+              onClick={() => onChange({ paletteKey: option.value })}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

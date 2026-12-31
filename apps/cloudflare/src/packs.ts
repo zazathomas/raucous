@@ -9,6 +9,7 @@ import {
   DebateTopicSchema,
   DoOrDrinkCardSchema,
   ImposterWordSchema,
+  LastPeekArenaItemSchema,
   NaWhoPromptSchema,
   NpatCategorySchema,
   RiddleItemSchema,
@@ -75,6 +76,7 @@ const PACK_ITEM_VALIDATORS: Record<
   wavelength: { schema: WavelengthSpectrumSchema, label: "On The Dial spectrum" },
   wordshake: { schema: WordShakeWordSchema, label: "Word Shake bonus word" },
   riddles: { schema: RiddleItemSchema, label: "riddle" },
+  lastpeek: { schema: LastPeekArenaItemSchema, label: "Last Peek arena" },
 };
 
 function validatePackItems(gameId: string, items: unknown[]): unknown[] {

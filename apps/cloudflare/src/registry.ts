@@ -3,6 +3,7 @@ import { charadesServerModule, CHARADES_BUILTIN_PACKS } from "@raucous/game-char
 import { debateServerModule, DEBATE_BUILTIN_PACKS } from "@raucous/game-debate/server";
 import { doordrinkServerModule, DOORDRINK_BUILTIN_PACKS } from "@raucous/game-doordrink/server";
 import { imposterServerModule, IMPOSTER_BUILTIN_PACKS } from "@raucous/game-imposter/server";
+import { lastpeekServerModule, LASTPEEK_BUILTIN_PACKS } from "@raucous/game-lastpeek/server";
 import { nawhoServerModule, NAWHO_BUILTIN_PACKS } from "@raucous/game-nawho/server";
 import { npatServerModule, NPAT_BUILTIN_PACKS } from "@raucous/game-npat/server";
 import { riddlesServerModule, RIDDLES_BUILTIN_PACKS } from "@raucous/game-riddles/server";
@@ -29,7 +30,8 @@ export function getServerRegistry(): ServerGameRegistry {
       .register(doordrinkServerModule)
       .register(wavelengthServerModule)
       .register(wordshakeServerModule)
-      .register(riddlesServerModule);
+      .register(riddlesServerModule)
+      .register(lastpeekServerModule);
   }
   return cachedRegistry;
 }
@@ -47,6 +49,7 @@ export const DEFAULT_BUILTIN_PACKS: ContentPackFull[] = [
   ...WAVELENGTH_BUILTIN_PACKS,
   ...WORDSHAKE_BUILTIN_PACKS,
   ...RIDDLES_BUILTIN_PACKS,
+  ...LASTPEEK_BUILTIN_PACKS,
 ];
 
 export const BUILTIN_PACKS_BY_ID: ReadonlyMap<string, ContentPackFull> = new Map(

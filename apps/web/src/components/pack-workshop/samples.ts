@@ -6,13 +6,14 @@ import type {
   NaWhoSpice,
 } from "@raucous/shared";
 
-import { makeId } from "./types";
+import { makeId, parseLastPeekPalette } from "./types";
 import type {
   BanterDraft,
   CharadesDraft,
   DebateDraft,
   DoOrDrinkDraft,
   ImposterDraft,
+  LastPeekArenaDraft,
   NaWhoDraft,
   NpatDraft,
   RiddleDraft,
@@ -306,6 +307,27 @@ export const SAMPLE_PACK_JSON: Record<WorkshopGameId, string> = {
     }
   ]
 }`,
+  lastpeek: `{
+  "title": "Lagos Rooftop Showdown Arenas",
+  "description": "Tactical cover windows across rooftops, markets and neon alleys.",
+  "category": "Night Ops",
+  "items": [
+    {
+      "name": "Ikeja Rooftop",
+      "location": "Ikeja, Lagos",
+      "flavor": "AC units and a billboard glow turn every window into a silhouette.",
+      "windowLabels": ["Water Tank", "Billboard", "AC Unit"],
+      "paletteKey": "rooftop"
+    },
+    {
+      "name": "Balogun Market Aisle",
+      "location": "Lagos Island",
+      "flavor": "Traders' canopies and stacked crates make every aisle a shooting gallery.",
+      "windowLabels": ["Left Stall", "Center Aisle", "Right Stall"],
+      "paletteKey": "market"
+    }
+  ]
+}`,
 };
 
 
@@ -513,6 +535,38 @@ export function parseBulkRiddles(
       explanation,
       category,
       difficulty,
+    });
+  }
+  return result;
+}
+
+export function parseBulkLastPeekArenas(raw: string): LastPeekArenaDraft[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const result: LastPeekArenaDraft[] = [];
+  for (const line of lines) {
+    const parts = line.split("|").map((part) => part.trim());
+    const name = parts[0] ?? "";
+    const location = parts[1] ?? "";
+    const labelsPart = parts[2] ?? "";
+    if (!name || !location || !labelsPart) continue;
+    const labels = labelsPart.split(",").map((label) => label.trim());
+    const windowLabels: [string, string, string] = [
+      labels[0] || "Left",
+      labels[1] || "Center",
+      labels[2] || "Right",
+    ];
+    const flavor = parts[3] ?? "";
+    if (!flavor) continue;
+    result.push({
+      id: makeId("lp"),
+      name,
+      location,
+      flavor,
+      windowLabels,
+      paletteKey: parseLastPeekPalette(parts[4]),
     });
   }
   return result;

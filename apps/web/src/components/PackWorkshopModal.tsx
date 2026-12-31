@@ -23,6 +23,7 @@ import {
   normalizeDebateImportItems,
   normalizeDoOrDrinkImportItems,
   normalizeImposterImportItems,
+  normalizeLastPeekImportItems,
   normalizeNaWhoImportItems,
   normalizeNpatImportItems,
   normalizeRiddlesImportItems,
@@ -460,6 +461,15 @@ export function PackWorkshopModal({
         return;
       }
       items = normalized;
+    } else if (gameId === "lastpeek") {
+      const normalized = normalizeLastPeekImportItems(meta.items);
+      if (normalized.length === 0) {
+        setImportError(
+          "Each Last Peek arena needs a name, a location, three windowLabels, and a flavor line (plus optional paletteKey: rooftop, courtyard, arcade, harbor, neon, or market).",
+        );
+        return;
+      }
+      items = normalized;
     }
 
     setImporting(true);
@@ -510,7 +520,7 @@ export function PackWorkshopModal({
 
   const modalSubtitle =
     view === "browse"
-      ? "Build packs & custom regional editions for all 12 games, or remix a built-in one."
+      ? "Build packs & custom regional editions for all 13 games, or remix a built-in one."
       : view === "edit"
         ? "Changes go live for this game room as soon as you save."
         : "Paste pack JSON or upload a .json file exported from another game night.";

@@ -3,6 +3,7 @@ import type { CharadesView } from "@raucous/game-charades/shared";
 import type { DebateView } from "@raucous/game-debate/shared";
 import type { DoOrDrinkView } from "@raucous/game-doordrink/shared";
 import type { ImposterView } from "@raucous/game-imposter/shared";
+import type { LastPeekView } from "@raucous/game-lastpeek/shared";
 import type { NaWhoView } from "@raucous/game-nawho/shared";
 import type { NpatView } from "@raucous/game-npat/shared";
 import type {
@@ -138,7 +139,7 @@ async function waitForAllGameUpdates<TView>(
   );
 }
 
-describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () => {
+describe("Full Game Night Integration (All 13 Games + 3-Tier Leaderboards)", () => {
   let instance: CreateAppResult | null = null;
   const openSockets: TestSocket[] = [];
 
@@ -164,7 +165,7 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     const wsBase = address.replace(/^http/, "ws");
 
     // 1. Verify games & built-in packs seeded
-    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 3 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial + 4 Word Shake + 6 Riddle Me This = 59)
+    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 5 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial + 4 Word Shake + 6 Riddle Me This + 2 Last Peek = 63)
     const gamesRes = await fetchJson<{ games: GameManifest[] }>(`${address}/api/games`);
     expect(gamesRes.games.map((g) => g.id)).toEqual([
       "trivia",
@@ -179,10 +180,11 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
       "wavelength",
       "wordshake",
       "riddles",
+      "lastpeek",
     ]);
 
     const packsRes = await fetchJson<{ packs: ContentPackMeta[] }>(`${address}/api/packs`);
-    expect(packsRes.packs).toHaveLength(61);
+    expect(packsRes.packs).toHaveLength(63);
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-nigeria")?.category).toBe(
       "Nigerian Trivia",
     );
@@ -228,6 +230,9 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     expect(packsRes.packs.filter((p) => p.gameId === "riddles")).toHaveLength(6);
     expect(packsRes.packs.find((p) => p.id === "riddles-classic-global")?.itemCount).toBe(35);
     expect(packsRes.packs.find((p) => p.id === "riddles-naija-folktale")?.itemCount).toBe(32);
+    expect(packsRes.packs.filter((p) => p.gameId === "lastpeek")).toHaveLength(2);
+    expect(packsRes.packs.find((p) => p.id === "lastpeek-naija-arenas")?.itemCount).toBe(6);
+    expect(packsRes.packs.find((p) => p.id === "lastpeek-global-arenas")?.itemCount).toBe(6);
 
     // 2. Claim Club Profiles for Alice & Bob
     const aliceClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
@@ -6090,5 +6095,620 @@ describe("Full Game Night Integration (All 12 Games + 3-Tier Leaderboards)", () 
     expect(boEntry?.wins).toBe(1);
     expect(boEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["riddles"]);
     expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(boTotalScore);
+  });
+
+  it("runs a full secret-safe Last Peek shootout over WebSockets (briefing -> aiming -> simultaneous reveal -> podium & 3-tier leaderboards)", async () => {
+    instance = await createApp({
+      dbPath: ":memory:",
+      secret: "test-secret-lastpeek-shootout",
+      registry: createDefaultServerRegistry(),
+      builtinPacks: DEFAULT_BUILTIN_PACKS,
+    });
+
+    const address = await instance.app.listen({ port: 0, host: "127.0.0.1" });
+    const wsBase = address.replace(/^http/, "ws");
+
+    const adaClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "ada_lastpeek",
+        displayName: "Ada",
+        pin: "1111",
+        avatarColor: "terracotta",
+        avatarIcon: "op_shade",
+      }),
+    });
+
+    const boClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "bo_lastpeek",
+        displayName: "Bo",
+        pin: "2222",
+        avatarColor: "sage",
+        avatarIcon: "op_spark",
+      }),
+    });
+
+    const created = await fetchJson<CreateRoomResponse>(`${address}/api/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        roomName: "Last Peek Showdown",
+        nickname: "Ada",
+        clubProfileToken: adaClub.token,
+      }),
+    });
+    const code = created.roomCode;
+
+    const boJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Bo", clubProfileToken: boClub.token }),
+    });
+    const chidiJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Chidi" }),
+    });
+
+    const adaWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${created.deviceToken}`);
+    const boWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${boJoined.deviceToken}`);
+    const chidiWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${chidiJoined.deviceToken}`);
+    const stageWs = await connectWs(`${wsBase}/ws/rooms/${code}?mode=stage`);
+    openSockets.push(adaWs, boWs, chidiWs, stageWs);
+    const allSockets = [adaWs, boWs, chidiWs, stageWs];
+
+    await Promise.all(
+      allSockets.map((sock) =>
+        sock.waitFor(
+          (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+            m.type === "room:snapshot",
+        ),
+      ),
+    );
+
+    const adaId = created.participantId;
+    const boId = boJoined.participantId;
+    const chidiId = chidiJoined.participantId;
+    const socketByPlayerId = new Map<string, TestSocket>([
+      [adaId, adaWs],
+      [boId, boWs],
+      [chidiId, chidiWs],
+    ]);
+
+    const clearInboxes = () => {
+      for (const sock of allSockets) sock.messages.length = 0;
+    };
+
+    const awaitSnapshots = (
+      predicate: (snap: Extract<ServerMessage, { type: "room:snapshot" }>) => boolean,
+    ) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+              m.type === "room:snapshot" && predicate(m),
+          ),
+        ),
+      );
+
+    const awaitViews = (predicate: (view: LastPeekView) => boolean) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "game:update" }> =>
+              m.type === "game:update" && predicate(m.view as LastPeekView),
+          ),
+        ),
+      ).then((msgs) => msgs.map((msg) => msg.view as LastPeekView));
+
+    const actAndAwaitViews = async (
+      sender: TestSocket,
+      action: Record<string, unknown>,
+      predicate: (view: LastPeekView) => boolean,
+    ): Promise<LastPeekView[]> => {
+      clearInboxes();
+      sender.send({ type: "game:action", action });
+      return awaitViews(predicate);
+    };
+
+    type FourViews = [LastPeekView, LastPeekView, LastPeekView, LastPeekView];
+    const asFour = (views: LastPeekView[]): FourViews =>
+      views as FourViews;
+
+    clearInboxes();
+    adaWs.send({
+      type: "room:start_game",
+      gameId: "lastpeek",
+      config: {
+        mode: "solo",
+        exchangeCount: 4,
+        aimSeconds: 25,
+        revealSeconds: 3,
+        hotWindowEnabled: true,
+        overchargeEnabled: true,
+        autoAdvance: false,
+        packIds: ["lastpeek-naija-arenas"],
+        useRoomTeams: false,
+      },
+    });
+    const startSnaps = await awaitSnapshots((m) => m.activeGame?.gameId === "lastpeek");
+    const [adaIntro, boIntro, chidiIntro, stageIntro] = asFour(
+      startSnaps.map((snap) => snap.activeGame?.view as LastPeekView),
+    );
+
+    // Briefing: nobody has locked, nothing resolved, arena comes from the Naija pack.
+    for (const view of [adaIntro, boIntro, chidiIntro, stageIntro]) {
+      expect(view.gameId).toBe("lastpeek");
+      expect(view.phase).toBe("briefing");
+      expect(view.exchangeNumber).toBe(0);
+      expect(view.totalExchanges).toBe(4);
+      expect(view.mode).toBe("solo");
+      expect(view.formatLabel).toBe("Free-for-All");
+      expect(view.paused).toBe(false);
+      expect(view.lastResolution).toBeNull();
+      expect(view.myChoice).toBeNull();
+      expect(view.awards).toEqual([]);
+      expect(view.canSubmit).toBe(false);
+      expect(view.arena.id.startsWith("naija-")).toBe(true);
+      expect(view.arena.windowLabels).toHaveLength(3);
+      expect(view.players).toHaveLength(3);
+      expect(view.players.map((p) => p.nickname).sort()).toEqual(["Ada", "Bo", "Chidi"]);
+      expect(view.players.every((p) => p.hasLocked === false)).toBe(true);
+      expect(view.players.every((p) => p.score === 0 && p.hits === 0)).toBe(true);
+      expect(view.standings).toHaveLength(3);
+      expect(view.teamStandings).toEqual([]);
+      expect(view.sightlineTargetIds).toEqual([]);
+      expect(view.lockedCount).toBe(0);
+      expect(view.activeCount).toBe(3);
+      expect(view.moderatorIntel).toBeNull();
+      expect(view.myHotWindow).toBeNull();
+      expect(view.myOverheatedWindow).toBeNull();
+    }
+    expect(adaIntro.canActAsGm).toBe(true);
+    expect(boIntro.canActAsGm).toBe(false);
+    expect(chidiIntro.canActAsGm).toBe(false);
+    expect(stageIntro.canActAsGm).toBe(false);
+    expect(adaIntro.isCompeting).toBe(true);
+    expect(stageIntro.isCompeting).toBe(false);
+    expect(adaIntro.myId).toBe(adaId);
+    expect(stageIntro.myId).toBeNull();
+    expect(adaIntro.myOverchargeAvailable).toBe(true);
+
+    // gm_start -> aiming, exchange 1 of 4.
+    const aiming1 = asFour(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "gm_start" },
+        (view) => view.phase === "aiming" && view.exchangeNumber === 1,
+      ),
+    );
+    const [adaAim1, boAim1, chidiAim1, stageAim1] = aiming1;
+    for (const view of aiming1) {
+      expect(view.phase).toBe("aiming");
+      expect(view.exchangeNumber).toBe(1);
+      expect(view.totalExchanges).toBe(4);
+      expect(view.paused).toBe(false);
+      expect(view.lastResolution).toBeNull();
+      expect(view.myChoice).toBeNull();
+      expect(view.lockedCount).toBe(0);
+      expect(view.activeCount).toBe(3);
+      expect(view.players).toHaveLength(3);
+      expect(view.players.every((p) => p.hasLocked === false)).toBe(true);
+      expect(view.players.every((p) => p.score === 0 && p.hits === 0)).toBe(true);
+      expect(view.moderatorIntel).toBeNull();
+    }
+    expect(adaAim1.canSubmit).toBe(true);
+    expect(boAim1.canSubmit).toBe(true);
+    expect(chidiAim1.canSubmit).toBe(true);
+    expect(stageAim1.canSubmit).toBe(false);
+    expect(adaAim1.myHotWindow).not.toBeNull();
+    expect(adaAim1.myOverheatedWindow).toBeNull();
+    expect(stageAim1.myHotWindow).toBeNull();
+    // 3-way Free-for-All: every rival sits in the sightline, and the TV Stage sees none.
+    expect([...adaAim1.sightlineTargetIds].sort()).toEqual([boId, chidiId].sort());
+    expect([...boAim1.sightlineTargetIds].sort()).toEqual([adaId, chidiId].sort());
+    expect([...chidiAim1.sightlineTargetIds].sort()).toEqual([adaId, boId].sort());
+    expect(stageAim1.sightlineTargetIds).toEqual([]);
+
+    // Ada locks a charged shot: peek Window 0, aim Window 1 at Bo, with Overcharge.
+    const lockedByAda = asFour(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "submit_shot", peekWindow: 0, targetId: boId, aimWindow: 1, overcharge: true },
+        (view) => view.phase === "aiming" && view.lockedCount === 1,
+      ),
+    );
+    const [adaLocked1, boLocked1, chidiLocked1, stageLocked1] = lockedByAda;
+
+    // Only Ada ever sees her own pending shot.
+    expect(adaLocked1.myChoice).toMatchObject({
+      peekWindow: 0,
+      targetId: boId,
+      aimWindow: 1,
+      overcharge: true,
+    });
+    expect(typeof adaLocked1.myChoice?.lockedAt).toBe("number");
+    for (const view of lockedByAda) {
+      expect(view.phase).toBe("aiming");
+      expect(view.exchangeNumber).toBe(1);
+      expect(view.lockedCount).toBe(1);
+      expect(view.lastResolution).toBeNull();
+      const adaPublic = view.players.find((p) => p.id === adaId);
+      expect(adaPublic?.hasLocked).toBe(true);
+      // Nothing about the pending shot leaks into the public player record.
+      expect(adaPublic?.lastPeekWindow).toBeNull();
+      expect(adaPublic?.overheatedWindow).toBeNull();
+      expect(adaPublic?.recentPeeks).toEqual([]);
+      expect(view.players.find((p) => p.id === boId)?.hasLocked).toBe(false);
+      expect(view.players.find((p) => p.id === chidiId)?.hasLocked).toBe(false);
+    }
+
+    // Bo, Chidi and the TV Stage only learn that Ada locked — never how or where.
+    for (const view of [boLocked1, chidiLocked1, stageLocked1]) {
+      expect(view.myChoice).toBeNull();
+      const serialized = JSON.stringify(view);
+      expect(serialized).not.toContain('"pendingChoices"');
+      expect(serialized).not.toContain('"peekWindow"');
+      expect(serialized).not.toContain('"aimWindow"');
+      expect(serialized).not.toContain('"targetId"');
+      expect(serialized).not.toContain('"overcharge"');
+    }
+    expect(stageLocked1.myId).toBeNull();
+
+    // Bo locks: peek Window 1, aiming Window 1 back at Ada (who peeks Window 0 -> a whiff).
+    const lockedByBo = asFour(
+      await actAndAwaitViews(
+        boWs,
+        { type: "submit_shot", peekWindow: 1, targetId: adaId, aimWindow: 1, overcharge: false },
+        (view) => view.phase === "aiming" && view.lockedCount === 2,
+      ),
+    );
+    const [adaLocked2, boLocked2, chidiLocked2, stageLocked2] = lockedByBo;
+    expect(boLocked2.myChoice).toMatchObject({
+      peekWindow: 1,
+      targetId: adaId,
+      aimWindow: 1,
+      overcharge: false,
+    });
+    expect(adaLocked2.myChoice).toMatchObject({ overcharge: true, targetId: boId });
+    for (const view of lockedByBo) {
+      expect(view.phase).toBe("aiming");
+      expect(view.lockedCount).toBe(2);
+      expect(view.players.find((p) => p.id === adaId)?.hasLocked).toBe(true);
+      expect(view.players.find((p) => p.id === boId)?.hasLocked).toBe(true);
+      expect(view.players.find((p) => p.id === chidiId)?.hasLocked).toBe(false);
+    }
+    for (const view of [chidiLocked2, stageLocked2]) {
+      expect(view.myChoice).toBeNull();
+      const serialized = JSON.stringify(view);
+      expect(serialized).not.toContain('"pendingChoices"');
+      expect(serialized).not.toContain('"peekWindow"');
+      expect(serialized).not.toContain('"aimWindow"');
+      expect(serialized).not.toContain('"targetId"');
+      expect(serialized).not.toContain('"overcharge"');
+    }
+
+    // Chidi locks the final shot (peek Window 2, aiming Window 1 at Bo) -> instant simultaneous reveal.
+    const reveal1 = asFour(
+      await actAndAwaitViews(
+        chidiWs,
+        { type: "submit_shot", peekWindow: 2, targetId: boId, aimWindow: 1, overcharge: false },
+        (view) => view.phase === "reveal" && view.exchangeNumber === 1,
+      ),
+    );
+    const [adaRev1, boRev1, chidiRev1, stageRev1] = reveal1;
+    for (const view of reveal1) {
+      expect(view.phase).toBe("reveal");
+      expect(view.exchangeNumber).toBe(1);
+      expect(view.myChoice).toBeNull();
+      expect(view.lockedCount).toBe(0);
+      expect(view.players.every((p) => p.hasLocked === false)).toBe(true);
+      expect(view.lastResolution).not.toBeNull();
+      expect(view.lastResolution?.exchangeNumber).toBe(1);
+      expect(view.lastResolution?.highlight.kind).toBe("overcharge_hit");
+    }
+
+    const resolution1 = adaRev1.lastResolution!;
+    expect(boRev1.lastResolution).toEqual(resolution1);
+    expect(chidiRev1.lastResolution).toEqual(resolution1);
+    expect(stageRev1.lastResolution).toEqual(resolution1);
+    expect(resolution1.shots).toHaveLength(3);
+    expect(resolution1.escapes).toHaveLength(3);
+    expect(resolution1.highlight).toMatchObject({
+      kind: "overcharge_hit",
+      focusParticipantId: adaId,
+      involvedIds: [adaId, boId],
+    });
+
+    const shotByAttacker = new Map(
+      resolution1.shots.map((shot) => [shot.attackerId, shot] as const),
+    );
+    expect(shotByAttacker.get(adaId)).toMatchObject({
+      attackerName: "Ada",
+      targetId: boId,
+      targetName: "Bo",
+      attackerPeekWindow: 0,
+      aimWindow: 1,
+      targetActualWindow: 1,
+      hit: true,
+      overcharged: true,
+      pointsAwarded: 4,
+      streakBonus: 0,
+      mutualCrossfire: false,
+    });
+    expect(shotByAttacker.get(boId)).toMatchObject({
+      attackerName: "Bo",
+      targetId: adaId,
+      targetName: "Ada",
+      attackerPeekWindow: 1,
+      aimWindow: 1,
+      targetActualWindow: 0,
+      hit: false,
+      overcharged: false,
+      pointsAwarded: 0,
+      streakBonus: 0,
+    });
+    expect(shotByAttacker.get(chidiId)).toMatchObject({
+      attackerName: "Chidi",
+      targetId: boId,
+      targetName: "Bo",
+      attackerPeekWindow: 2,
+      aimWindow: 1,
+      targetActualWindow: 1,
+      hit: true,
+      overcharged: false,
+      pointsAwarded: 2,
+      streakBonus: 0,
+    });
+
+    const escapeById = new Map(
+      resolution1.escapes.map((escape) => [escape.participantId, escape] as const),
+    );
+    const adaEscape1 = escapeById.get(adaId)!;
+    expect(adaEscape1.peekWindow).toBe(0);
+    expect(adaEscape1.incomingShots).toBe(1);
+    expect(adaEscape1.cleanEscape).toBe(adaEscape1.hotWindow);
+    expect(adaEscape1.bonusPoints).toBe(adaEscape1.hotWindow ? 2 : 0);
+    const boEscape1 = escapeById.get(boId)!;
+    expect(boEscape1.peekWindow).toBe(1);
+    expect(boEscape1.incomingShots).toBe(2);
+    expect(boEscape1.cleanEscape).toBe(false);
+    expect(boEscape1.bonusPoints).toBe(0);
+    const chidiEscape1 = escapeById.get(chidiId)!;
+    expect(chidiEscape1.peekWindow).toBe(2);
+    expect(chidiEscape1.incomingShots).toBe(0);
+    expect(chidiEscape1.cleanEscape).toBe(false);
+
+    expect(resolution1.scoreDeltas[adaId]).toBe(4 + adaEscape1.bonusPoints);
+    expect(resolution1.scoreDeltas[boId]).toBe(0);
+    expect(resolution1.scoreDeltas[chidiId]).toBe(2 + chidiEscape1.bonusPoints);
+    expect(resolution1.teamScoreDeltas).toEqual({});
+
+    // Public records after exchange 1: windows, hits and Overcharge usage only.
+    expect(adaRev1.players.find((p) => p.id === adaId)).toMatchObject({
+      score: resolution1.scoreDeltas[adaId],
+      hits: 1,
+      misses: 0,
+      dodges: 1,
+      overchargeUsed: true,
+      overchargeHits: 1,
+      lastPeekWindow: 0,
+      overheatedWindow: 0,
+      recentPeeks: [0],
+    });
+    expect(adaRev1.myOverchargeAvailable).toBe(false);
+    expect(boRev1.players.find((p) => p.id === boId)).toMatchObject({
+      score: 0,
+      hits: 0,
+      misses: 1,
+      dodges: 0,
+      overchargeUsed: false,
+      lastPeekWindow: 1,
+      overheatedWindow: 1,
+      recentPeeks: [1],
+    });
+    expect(chidiRev1.players.find((p) => p.id === chidiId)).toMatchObject({
+      score: resolution1.scoreDeltas[chidiId],
+      hits: 1,
+      misses: 0,
+      dodges: 0,
+      lastPeekWindow: 2,
+      overheatedWindow: 2,
+      recentPeeks: [2],
+    });
+
+    // Exchanges 2-4: everyone picks a fresh (non-overheated) window and lands a clean hit.
+    let revealViews: LastPeekView[] = reveal1;
+    for (let exchange = 2; exchange <= 4; exchange += 1) {
+      const aimingViews = asFour(
+        await actAndAwaitViews(
+          adaWs,
+          { type: "gm_next_exchange", expectedExchange: exchange - 1 },
+          (view) => view.phase === "aiming" && view.exchangeNumber === exchange,
+        ),
+      );
+      const [adaAimN, boAimN, chidiAimN, stageAimN] = aimingViews;
+      expect(adaAimN.previousHighlight?.kind).toBe(
+        exchange === 2 ? "overcharge_hit" : "crossfire",
+      );
+      expect(stageAimN.sightlineTargetIds).toEqual([]);
+      expect(stageAimN.myChoice).toBeNull();
+      expect(stageAimN.canSubmit).toBe(false);
+      for (const view of aimingViews) {
+        expect(view.phase).toBe("aiming");
+        expect(view.exchangeNumber).toBe(exchange);
+        expect(view.lastResolution).toBeNull();
+        expect(view.lockedCount).toBe(0);
+        expect(view.players.every((p) => p.hasLocked === false)).toBe(true);
+        expect(view.players.every((p) => p.connected)).toBe(true);
+      }
+
+      const playerIds = [adaId, boId, chidiId] as const;
+      const playerViews = [adaAimN, boAimN, chidiAimN] as const;
+      const peekByPlayer = new Map<string, 0 | 1 | 2>();
+      const targetByPlayer = new Map<string, string>();
+      for (let i = 0; i < playerIds.length; i += 1) {
+        const playerId = playerIds[i]!;
+        const playerView = playerViews[i]!;
+        expect(playerView.canSubmit).toBe(true);
+        const overheated = playerView.myOverheatedWindow;
+        // Step one window past the overheated one so the shot is always legal.
+        const peekWindow = (((overheated ?? 0) + 1) % 3) as 0 | 1 | 2;
+        peekByPlayer.set(playerId, peekWindow);
+        expect(playerView.sightlineTargetIds).toHaveLength(2);
+        const firstRival = playerView.sightlineTargetIds[0];
+        expect(firstRival).toBeDefined();
+        targetByPlayer.set(playerId, firstRival!);
+      }
+
+      for (let step = 0; step < playerIds.length; step += 1) {
+        const playerId = playerIds[step]!;
+        const sock = socketByPlayerId.get(playerId)!;
+        const peekWindow = peekByPlayer.get(playerId)!;
+        const targetId = targetByPlayer.get(playerId)!;
+        const aimWindow = peekByPlayer.get(targetId)!;
+        const finalLock = step === playerIds.length - 1;
+        const msgs = await actAndAwaitViews(
+          sock,
+          { type: "submit_shot", peekWindow, targetId, aimWindow, overcharge: false },
+          (view) =>
+            finalLock
+              ? view.phase === "reveal" && view.exchangeNumber === exchange
+              : view.phase === "aiming" &&
+                view.exchangeNumber === exchange &&
+                view.lockedCount === step + 1,
+        );
+        if (finalLock) revealViews = msgs;
+      }
+
+      for (const view of revealViews) {
+        expect(view.phase).toBe("reveal");
+        expect(view.exchangeNumber).toBe(exchange);
+        expect(view.myChoice).toBeNull();
+      }
+      const resolutionN = revealViews[0]!.lastResolution!;
+      expect(resolutionN.exchangeNumber).toBe(exchange);
+      expect(resolutionN.shots).toHaveLength(3);
+      expect(resolutionN.highlight.kind).toBe("crossfire");
+      for (const view of revealViews) {
+        expect(view.lastResolution).toEqual(resolutionN);
+      }
+      for (const shot of resolutionN.shots) {
+        expect(shot.hit).toBe(true);
+        expect(shot.overcharged).toBe(false);
+        expect(shot.pointsAwarded).toBe(2 + shot.streakBonus);
+        // Ada and Bo trade fire; Chidi piles onto Ada.
+        expect(shot.mutualCrossfire).toBe(shot.attackerId !== chidiId);
+      }
+      if (exchange === 2) {
+        expect(resolutionN.shots.every((shot) => shot.streakBonus === 0)).toBe(true);
+      }
+      if (exchange === 4) {
+        expect(resolutionN.shots.every((shot) => shot.streakBonus === 1)).toBe(true);
+        expect(resolutionN.shots.every((shot) => shot.pointsAwarded === 3)).toBe(true);
+      }
+    }
+
+    // Final gm_next_exchange resolves exchange 4 into the podium and commits the result.
+    clearInboxes();
+    adaWs.send({
+      type: "game:action",
+      action: { type: "gm_next_exchange", expectedExchange: 4 },
+    });
+    const podiumSnaps = await awaitSnapshots((m) => m.room.gameHistoryCount === 1);
+    const podiumSnap = podiumSnaps[0]!;
+    expect(podiumSnap.activeGame?.isFinished).toBe(true);
+    expect(podiumSnap.activeGame?.gameId).toBe("lastpeek");
+    const [adaPodium, boPodium, chidiPodium, stagePodium] = asFour(
+      podiumSnaps.map((snap) => snap.activeGame?.view as LastPeekView),
+    );
+
+    for (const view of [adaPodium, boPodium, chidiPodium, stagePodium]) {
+      expect(view.phase).toBe("podium");
+      expect(view.exchangeNumber).toBe(4);
+      expect(view.totalExchanges).toBe(4);
+      expect(view.myChoice).toBeNull();
+      expect(view.canSubmit).toBe(false);
+      expect(view.lockedCount).toBe(0);
+      expect(view.sightlineTargetIds).toEqual([]);
+      expect(view.lastResolution?.exchangeNumber).toBe(4);
+      expect(view.lastResolution?.shots.every((shot) => shot.hit)).toBe(true);
+      expect(view.standings.map((row) => row.rank)).toEqual([1, 2, 3]);
+      expect(view.awards.map((award) => award.id).sort()).toEqual([
+        "clutch-shot",
+        "daredevil",
+        "deadeye",
+        "ghost",
+      ]);
+      for (const award of view.awards) {
+        expect([adaId, boId, chidiId]).toContain(award.participantId);
+        expect(award.nickname.length).toBeGreaterThan(0);
+      }
+    }
+    expect(stagePodium.awards).toEqual(adaPodium.awards);
+    expect(stagePodium.standings).toEqual(adaPodium.standings);
+    expect(adaPodium.awards.find((award) => award.id === "daredevil")).toBeDefined();
+    expect(adaPodium.awards.find((award) => award.id === "ghost")).toMatchObject({
+      participantId: adaId,
+      nickname: "Ada",
+      stat: "1 dodge",
+    });
+
+    // This Game standings: every player scored, ranked by score, and Ada's Overcharge is spent.
+    const rankedStandings = adaPodium.standings;
+    const championId = rankedStandings[0]!.id;
+    expect(rankedStandings.every((row) => row.score > 0)).toBe(true);
+    expect(rankedStandings.find((row) => row.id === adaId)).toMatchObject({
+      nickname: "Ada",
+      hits: 4,
+      overchargeUsed: true,
+      overchargeHits: 1,
+    });
+    for (let i = 1; i < rankedStandings.length; i += 1) {
+      expect(rankedStandings[i - 1]!.score).toBeGreaterThanOrEqual(rankedStandings[i]!.score);
+    }
+
+    // Tonight's Session leaderboard uses placement points from the final ranks.
+    const expectedPlacement = computePlacementPoints(
+      rankedStandings.map((row) => ({ id: row.id, rank: row.rank })),
+    );
+    expect(podiumSnap.sessionLeaderboard).toHaveLength(3);
+    const sessionById = new Map(
+      podiumSnap.sessionLeaderboard.map((entry) => [entry.participantId, entry] as const),
+    );
+    for (const row of rankedStandings) {
+      expect(sessionById.get(row.id)).toMatchObject({
+        nickname: row.nickname,
+        sessionPoints: expectedPlacement[row.id],
+        gamesPlayed: 1,
+        wins: row.rank === 1 ? 1 : 0,
+        winStreak: row.rank === 1 ? 1 : 0,
+        lastGameDelta: expectedPlacement[row.id],
+      });
+    }
+
+    // All-Time Club Leaderboard records the Last Peek result for both club profiles.
+    const clubLb = await fetchJson<{ leaderboard: ClubLeaderboardEntry[] }>(
+      `${address}/api/club/leaderboard`,
+    );
+    const adaEntry = clubLb.leaderboard.find((entry) => entry.handle === "ada_lastpeek");
+    const boEntry = clubLb.leaderboard.find((entry) => entry.handle === "bo_lastpeek");
+    expect(adaEntry).toBeDefined();
+    expect(boEntry).toBeDefined();
+    expect(adaEntry?.gamesPlayed).toBe(1);
+    expect(boEntry?.gamesPlayed).toBe(1);
+    expect(adaEntry?.wins).toBe(championId === adaId ? 1 : 0);
+    expect(boEntry?.wins).toBe(championId === boId ? 1 : 0);
+    const adaFinal = rankedStandings.find((row) => row.id === adaId)!;
+    const boFinal = rankedStandings.find((row) => row.id === boId)!;
+    expect(adaEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["lastpeek"]);
+    expect(boEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["lastpeek"]);
+    expect(adaEntry?.gameBreakdown[0]?.bestScore).toBe(adaFinal.score);
+    expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(boFinal.score);
+    expect(chidiPodium.isCompeting).toBe(true);
   });
 });

@@ -153,7 +153,7 @@ jobs:
           done
 
           # Verify health payload, HTML title, favicon, reaction audio, and non-root UID
-          curl -fsS http://127.0.0.1:3001/api/health | grep -q '"games":12'
+          curl -fsS http://127.0.0.1:3001/api/health | grep -q '"games":13'
           curl -fsS http://127.0.0.1:3001/ | grep -q '<title>Raucous — Play Loud</title>'
           curl -fsS -o /dev/null http://127.0.0.1:3001/icons/favicon.svg
           curl -fsS -o /dev/null http://127.0.0.1:3001/sounds/reaction-clap.mp3

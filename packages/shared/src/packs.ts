@@ -192,6 +192,34 @@ export const RiddleItemSchema = z.object({
 export type RiddleItem = z.infer<typeof RiddleItemSchema>;
 
 /* -------------------------------------------------------------------------- */
+/* Last Peek (Arenas)                                                         */
+/* -------------------------------------------------------------------------- */
+
+export const LastPeekPaletteKeySchema = z.enum([
+  "rooftop",
+  "courtyard",
+  "arcade",
+  "harbor",
+  "neon",
+  "market",
+]);
+export type LastPeekPaletteKey = z.infer<typeof LastPeekPaletteKeySchema>;
+
+export const LastPeekArenaItemSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(60),
+  location: z.string().trim().min(1).max(80),
+  flavor: z.string().trim().min(1).max(160),
+  windowLabels: z.tuple([
+    z.string().trim().min(1).max(20),
+    z.string().trim().min(1).max(20),
+    z.string().trim().min(1).max(20),
+  ]),
+  paletteKey: LastPeekPaletteKeySchema.default("rooftop"),
+});
+export type LastPeekArenaItem = z.infer<typeof LastPeekArenaItemSchema>;
+
+/* -------------------------------------------------------------------------- */
 /* Content packs                                                              */
 /* -------------------------------------------------------------------------- */
 

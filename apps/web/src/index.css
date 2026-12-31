@@ -885,6 +885,50 @@ html[data-theme="riso"] .rdl-stage {
   background-size: 14px 14px, 100% 100% !important;
 }
 
+/* Last Peek — crosshair zine print in rooftop terracotta & halftone ink */
+html[data-theme="riso"] .lp-card {
+  border-radius: 12px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .lp-btn {
+  border-radius: 10px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 3px 3px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .lp-btn:active:not(:disabled) {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 1px 1px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .lp-chip {
+  border: 1.5px solid #111111 !important;
+  font-weight: 800 !important;
+}
+
+html[data-theme="riso"] .lp-felt {
+  background-color: #121212 !important;
+  background-image:
+    radial-gradient(rgba(246, 241, 227, 0.11) 1px, transparent 0),
+    radial-gradient(circle at 86% 8%, rgba(255, 92, 43, 0.24), transparent 45%) !important;
+  background-size: 14px 14px, 100% 100% !important;
+}
+
+html[data-theme="riso"] .lp-felt-card {
+  border-radius: 14px !important;
+  border: 2.5px solid #F6F1E3 !important;
+  background: #1B1B1B !important;
+  box-shadow: 5px 5px 0 #FF5C2B !important;
+}
+
+/* Cover windows keep their game-owned active / overcharge colors in Riso:
+   only the corner radius is themed here, with no !important on color or shadow. */
+html[data-theme="riso"] .lp-window-btn {
+  border-radius: 12px;
+}
+
 /* ========================================================================== */
 /* Safe areas & Motion                                                        */
 /* ========================================================================== */
@@ -977,7 +1021,8 @@ html[data-theme="riso"] .rdl-stage {
 .doordrink-btn,
 .wl-btn,
 .wsh-btn,
-.rdl-btn {
+.rdl-btn,
+.lp-btn {
   max-width: 100%;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -998,7 +1043,8 @@ html[data-theme="riso"] .rdl-stage {
 .taboo-chip,
 .wl-chip,
 .rdl-chip,
-.rdl-pill {
+.rdl-pill,
+.lp-chip {
   max-width: 100%;
   white-space: normal !important;
   overflow-wrap: anywhere;

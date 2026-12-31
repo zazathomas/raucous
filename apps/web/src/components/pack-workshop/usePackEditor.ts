@@ -13,6 +13,7 @@ import {
   DEFAULT_DEBATE_CATEGORY,
   DEFAULT_TRIVIA_SUBCATEGORY,
   parseBulkBanter,
+  parseBulkLastPeekArenas,
   parseBulkDoOrDrink,
   parseBulkNaWho,
   parseBulkNpat,
@@ -33,6 +34,7 @@ import {
   createBlankDebate,
   createBlankDoOrDrink,
   createBlankImposter,
+  createBlankLastPeekArena,
   createBlankNaWho,
   createBlankNpat,
   createBlankRiddle,
@@ -43,6 +45,7 @@ import {
   debateDraftToPayload,
   doOrDrinkDraftToPayload,
   imposterDraftToPayload,
+  lastpeekArenaDraftToPayload,
   naWhoDraftToPayload,
   npatDraftToPayload,
   riddleDraftToPayload,
@@ -57,6 +60,7 @@ import type {
   DebateDraft,
   DoOrDrinkDraft,
   ImposterDraft,
+  LastPeekArenaDraft,
   NaWhoDraft,
   NpatDraft,
   RiddleDraft,
@@ -113,6 +117,7 @@ export interface PackEditorHandle {
   draftWavelength: SpectrumDraft[];
   draftWordShake: WordShakeDraft[];
   draftRiddles: RiddleDraft[];
+  draftLastPeekArenas: LastPeekArenaDraft[];
 
   /* Bulk paste state */
   bulkText: string;
@@ -173,6 +178,9 @@ export interface PackEditorHandle {
   updateRiddleItem: (index: number, patch: Partial<RiddleDraft>) => void;
   removeRiddleItem: (index: number) => void;
   addRiddleItem: () => void;
+  updateLastPeekArenaItem: (index: number, patch: Partial<LastPeekArenaDraft>) => void;
+  removeLastPeekArenaItem: (index: number) => void;
+  addLastPeekArenaItem: () => void;
 
   /* Bulk paste appends */
   addBulkNpat: () => void;
@@ -183,6 +191,7 @@ export interface PackEditorHandle {
   addBulkSpectra: () => void;
   addBulkWordShake: () => void;
   addBulkRiddles: () => void;
+  addBulkLastPeekArenas: () => void;
   addBulkTopics: () => void;
   addBulkWords: () => void;
   addBulkPrompts: () => void;
@@ -226,6 +235,7 @@ export function usePackEditor(): PackEditorHandle {
   const [draftWavelength, setDraftWavelength] = useState<SpectrumDraft[]>([]);
   const [draftWordShake, setDraftWordShake] = useState<WordShakeDraft[]>([]);
   const [draftRiddles, setDraftRiddles] = useState<RiddleDraft[]>([]);
+  const [draftLastPeekArenas, setDraftLastPeekArenas] = useState<LastPeekArenaDraft[]>([]);
 
   const [bulkText, setBulkText] = useState("");
   const [bulkCategory, setBulkCategory] = useState("");
@@ -380,6 +390,19 @@ export function usePackEditor(): PackEditorHandle {
     setDraftRiddles((prev) => [...prev, createBlankRiddle(fallbackCategory)]);
   }, [draftCategory, bulkCategory]);
 
+  const updateLastPeekArenaItem = useCallback(
+    (index: number, patch: Partial<LastPeekArenaDraft>) => {
+      setDraftLastPeekArenas((prev) => patchItem(prev, index, patch));
+    },
+    [],
+  );
+  const removeLastPeekArenaItem = useCallback((index: number) => {
+    setDraftLastPeekArenas((prev) => dropItem(prev, index));
+  }, []);
+  const addLastPeekArenaItem = useCallback(() => {
+    setDraftLastPeekArenas((prev) => [...prev, createBlankLastPeekArena()]);
+  }, []);
+
   /* ---------------------------------------------------------------- */
   /* Bulk paste appends                                                */
   /* ---------------------------------------------------------------- */
@@ -498,6 +521,19 @@ export function usePackEditor(): PackEditorHandle {
     setBulkText("");
   }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
 
+  const addBulkLastPeekArenas = useCallback(() => {
+    const parsed = parseBulkLastPeekArenas(bulkText);
+    if (parsed.length === 0) {
+      setEditorError(
+        "Paste at least one arena as Name | Location | Left, Center, Right | Flavor before adding.",
+      );
+      return;
+    }
+    setEditorError(null);
+    setDraftLastPeekArenas((prev) => [...prev, ...parsed]);
+    setBulkText("");
+  }, [bulkText]);
+
   const addBulkTopics = useCallback(() => {
     const fallbackCategory =
       bulkCategory.trim() || draftCategory.trim() || DEFAULT_DEBATE_CATEGORY;
@@ -562,6 +598,7 @@ export function usePackEditor(): PackEditorHandle {
         gameId === "wordshake" ? [createBlankWordShake(meta.defaultCategory)] : [],
       );
       setDraftRiddles(gameId === "riddles" ? [createBlankRiddle(meta.defaultCategory)] : []);
+      setDraftLastPeekArenas(gameId === "lastpeek" ? [createBlankLastPeekArena()] : []);
       setBulkText("");
       setBulkCategory("");
       setBulkDifficulty("medium");
@@ -590,6 +627,7 @@ export function usePackEditor(): PackEditorHandle {
     setDraftWavelength(drafts.wavelength);
     setDraftWordShake(drafts.wordshake);
     setDraftRiddles(drafts.riddles);
+    setDraftLastPeekArenas(drafts.lastpeek);
     setBulkText("");
     setBulkDifficulty("medium");
     setBulkSpice("chaos");
@@ -712,6 +750,15 @@ export function usePackEditor(): PackEditorHandle {
             (draft, index) => riddleDraftToPayload(draft, index, category),
             category.trim() || GAME_META.riddles.defaultCategory,
           );
+        case "lastpeek":
+          if (draftLastPeekArenas.length === 0) {
+            return { ok: false, error: "Add at least one arena to the pack." };
+          }
+          return collectItems(
+            draftLastPeekArenas,
+            (draft, index) => lastpeekArenaDraftToPayload(draft, index),
+            category.trim() || GAME_META.lastpeek.defaultCategory,
+          );
       }
     },
     [
@@ -728,6 +775,7 @@ export function usePackEditor(): PackEditorHandle {
       draftWavelength,
       draftWordShake,
       draftRiddles,
+      draftLastPeekArenas,
     ],
   );
 
@@ -751,6 +799,7 @@ export function usePackEditor(): PackEditorHandle {
     draftWavelength,
     draftWordShake,
     draftRiddles,
+    draftLastPeekArenas,
     bulkText,
     setBulkText,
     bulkCategory,
@@ -805,6 +854,9 @@ export function usePackEditor(): PackEditorHandle {
     updateRiddleItem,
     removeRiddleItem,
     addRiddleItem,
+    updateLastPeekArenaItem,
+    removeLastPeekArenaItem,
+    addLastPeekArenaItem,
     addBulkNpat,
     addBulkTaboo,
     addBulkNaWho,
@@ -813,6 +865,7 @@ export function usePackEditor(): PackEditorHandle {
     addBulkSpectra,
     addBulkWordShake,
     addBulkRiddles,
+    addBulkLastPeekArenas,
     addBulkTopics,
     addBulkWords,
     addBulkPrompts,

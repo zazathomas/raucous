@@ -13,6 +13,7 @@ import {
   CircleAlert,
   CircleCheck,
   Copy,
+  Crosshair,
   Dices,
   Download,
   Flame,
@@ -100,6 +101,7 @@ export const GAME_ICON_COMPONENTS: Record<
   glass: Wine,
   gauge: Gauge,
   joker: JokerIcon,
+  crosshair: Crosshair,
 };
 
 export function GameIcon({

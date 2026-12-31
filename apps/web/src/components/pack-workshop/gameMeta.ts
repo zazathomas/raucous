@@ -2,6 +2,7 @@ import type {
   BanterRoundType,
   ContentPackMeta,
   DoOrDrinkCardType,
+  LastPeekPaletteKey,
   NaWhoSpice,
 } from "@raucous/shared";
 
@@ -9,7 +10,7 @@ import { BUILTIN_TRIVIA_SUBCATEGORIES, DEFAULT_TRIVIA_SUBCATEGORY } from "./samp
 import type { WorkshopGameId } from "./types";
 
 /* -------------------------------------------------------------------------- */
-/* Game metadata for the 12 Workshop families                                 */
+/* Game metadata for the 13 Workshop families                                 */
 /* -------------------------------------------------------------------------- */
 
 export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
@@ -25,6 +26,7 @@ export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
   "wavelength",
   "wordshake",
   "riddles",
+  "lastpeek",
 ];
 
 export interface GameMeta {
@@ -162,6 +164,16 @@ export const GAME_META: Record<WorkshopGameId, GameMeta> = {
     titlePlaceholder: "Friday Night Riddles",
     tone: "plum",
   },
+  lastpeek: {
+    label: "Last Peek",
+    packNoun: "pack",
+    packNounCap: "Pack",
+    itemNoun: "arena",
+    itemNounPlural: "arenas",
+    defaultCategory: "Night Ops",
+    titlePlaceholder: "Rooftop Showdown Arenas",
+    tone: "terracotta",
+  },
 };
 
 export const DOORDRINK_TYPE_OPTIONS: ReadonlyArray<{ value: DoOrDrinkCardType; label: string }> = [
@@ -184,6 +196,18 @@ export const SPICE_OPTIONS: ReadonlyArray<{ value: NaWhoSpice; label: string }> 
 export const ROUND_TYPE_OPTIONS: ReadonlyArray<{ value: BanterRoundType; label: string }> = [
   { value: "standard", label: "Standard" },
   { value: "final", label: "Final Round" },
+];
+
+export const LASTPEEK_PALETTE_OPTIONS: ReadonlyArray<{
+  value: LastPeekPaletteKey;
+  label: string;
+}> = [
+  { value: "rooftop", label: "Rooftop" },
+  { value: "courtyard", label: "Courtyard" },
+  { value: "arcade", label: "Arcade" },
+  { value: "harbor", label: "Harbor" },
+  { value: "neon", label: "Neon" },
+  { value: "market", label: "Market" },
 ];
 
 export function subcategoryKey(value: string): string {

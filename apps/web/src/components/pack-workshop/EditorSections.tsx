@@ -11,6 +11,7 @@ import {
 import {
   BanterPromptCard,
   DoOrDrinkCardEditor,
+  LastPeekArenaCard,
   NaWhoPromptCard,
   NpatCategoryCard,
   RiddleCardEditor,
@@ -750,6 +751,47 @@ export function RiddleEditorSection({ editor }: { editor: PackEditorHandle }): J
         </div>
       )}
       <AddAnotherButton label="Add Riddle" onClick={editor.addRiddleItem} />
+    </section>
+  );
+}
+
+export function LastPeekEditorSection({ editor }: { editor: PackEditorHandle }): JSX.Element {
+  return (
+    <section className="space-y-3">
+      <EditorSectionHeader
+        title="Arenas"
+        count={editor.draftLastPeekArenas.length}
+        actionLabel="Add Arena"
+        onAction={editor.addLastPeekArenaItem}
+      />
+      <BulkPastePanel
+        title="Bulk paste arenas"
+        text={editor.bulkText}
+        onTextChange={editor.setBulkText}
+        placeholder={
+          "One arena per line. Pipe format:\nIkeja Rooftop | Ikeja, Lagos | Water Tank, Billboard, AC Unit | AC units hum under the billboard glow"
+        }
+        ariaLabel="Bulk Last Peek arenas"
+        onAdd={editor.addBulkLastPeekArenas}
+      />
+      {editor.draftLastPeekArenas.length === 0 ? (
+        <EmptyDraftNotice>
+          No arenas yet. Paste a list above or tap “Add Arena”.
+        </EmptyDraftNotice>
+      ) : (
+        <div className="space-y-3">
+          {editor.draftLastPeekArenas.map((item, index) => (
+            <LastPeekArenaCard
+              key={item.id}
+              index={index}
+              item={item}
+              onChange={(patch) => editor.updateLastPeekArenaItem(index, patch)}
+              onRemove={() => editor.removeLastPeekArenaItem(index)}
+            />
+          ))}
+        </div>
+      )}
+      <AddAnotherButton label="Add Arena" onClick={editor.addLastPeekArenaItem} />
     </section>
   );
 }

@@ -1,0 +1,2377 @@
+import {
+  LastPeekArenaItemSchema,
+  TEAM_PRESETS,
+  type AvatarColorId,
+  type AvatarIconId,
+  type ContentPackFull,
+  type LastPeekArenaItem,
+  type LeaderboardEntry,
+  type LeaderboardSnapshot,
+  type SoundCue,
+} from "@raucous/shared";
+import {
+  defineServerGameModule,
+  isCompetingParticipant,
+  isModeratingGm,
+  shuffleArray,
+  type GameActor,
+  type GameContext,
+  type GameEffect,
+  type GameFinalResult,
+  type GameParticipant,
+  type GameStandingResult,
+  type ParticipantEvent,
+  type StateViewer,
+  type TransitionResult,
+} from "@raucous/game-sdk";
+import type { ZodType } from "zod";
+
+import {
+  LASTPEEK_AIM_TIMER_ID,
+  LASTPEEK_DEFAULT_CONFIG,
+  LASTPEEK_GAME_ID,
+  LASTPEEK_MANIFEST,
+  LASTPEEK_REVEAL_TIMER_ID,
+  LASTPEEK_SCORING,
+  LastPeekActionSchema,
+  LastPeekConfigSchema,
+  type LastPeekAction,
+  type LastPeekAward,
+  type LastPeekConfig,
+  type LastPeekEscapeOutcome,
+  type LastPeekExchangeResolution,
+  type LastPeekFormatLabel,
+  type LastPeekHighlight,
+  type LastPeekModeratorIntel,
+  type LastPeekMode,
+  type LastPeekMyChoice,
+  type LastPeekPhase,
+  type LastPeekPlayerPublic,
+  type LastPeekShotOutcome,
+  type LastPeekTeamStanding,
+  type LastPeekView,
+  type WindowIndex,
+} from "../shared";
+import { DEFAULT_FALLBACK_ARENA, LASTPEEK_BUILTIN_PACKS } from "./packs";
+
+/* -------------------------------------------------------------------------- */
+/* Constants & internal state                                                 */
+/* -------------------------------------------------------------------------- */
+
+export const LASTPEEK_MAX_ARENA_POOL = 32;
+
+/** Sound cue requested by the game brief; kept typed via a narrow cast. */
+const CUE_ROUND_START = "round_start" as unknown as SoundCue;
+
+export type LastPeekSideIndex = 0 | 1;
+
+export interface LastPeekPlayerRecord {
+  id: string;
+  nickname: string;
+  avatarColor: AvatarColorId;
+  avatarIcon: AvatarIconId;
+  connected: boolean;
+  teamId: string | null;
+  score: number;
+  hits: number;
+  misses: number;
+  dodges: number;
+  hotSurvivals: number;
+  overchargeUsed: boolean;
+  overchargeHits: number;
+  hitStreak: number;
+  bestStreak: number;
+  lastPeekWindow: WindowIndex | null;
+  overheatedWindow: WindowIndex | null;
+  hotWindow: WindowIndex | null;
+  recentPeeks: WindowIndex[];
+  /** True when a player permanently left/kicked but is kept for final standings. */
+  departed: boolean;
+}
+
+export interface LastPeekTeamRecord {
+  teamId: string;
+  sideIndex: LastPeekSideIndex;
+  name: string;
+  color: string;
+  colorId: AvatarColorId;
+  /** Normalized score used for standings (raw points scaled for uneven squads). */
+  score: number;
+  rawPoints: number;
+  hits: number;
+  dodges: number;
+  memberIds: string[];
+}
+
+export interface LastPeekState {
+  phase: LastPeekPhase;
+  config: LastPeekConfig;
+  formatLabel: LastPeekFormatLabel;
+  exchangeNumber: number;
+  exchangesCompleted: number;
+  paused: boolean;
+  arenaPool: LastPeekArenaItem[];
+  arenaIndex: number;
+  arena: LastPeekArenaItem;
+  playerOrder: string[];
+  players: Record<string, LastPeekPlayerRecord>;
+  teams: LastPeekTeamRecord[];
+  /** Current room participants, including moderating GMs. */
+  roster: Record<string, GameParticipant>;
+  sightlines: Record<string, string[]>;
+  pendingChoices: Record<string, LastPeekMyChoice>;
+  peekBlockedIds: string[];
+  lastResolution: LastPeekExchangeResolution | null;
+  previousHighlight: LastPeekHighlight | null;
+  awards: LastPeekAward[];
+  resultCommitted: boolean;
+}
+
+interface PlannedShot {
+  attackerId: string;
+  targetId: string;
+  peekWindow: WindowIndex;
+  aimWindow: WindowIndex;
+  overcharge: boolean;
+}
+
+interface EvaluatedShot extends PlannedShot {
+  targetActualWindow: WindowIndex;
+  hit: boolean;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Small utilities                                                            */
+/* -------------------------------------------------------------------------- */
+
+function mod(n: number, m: number): number {
+  if (m <= 0) return 0;
+  return ((n % m) + m) % m;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function computeFormatLabel(mode: LastPeekMode, competingCount: number): LastPeekFormatLabel {
+  if (mode === "teams") return "Squad Battle";
+  return competingCount <= 2 ? "1v1 Duel" : "Free-for-All";
+}
+
+function nonCompetingParticipantIds(state: LastPeekState): string[] {
+  return Object.values(state.roster)
+    .filter((participant) => !isCompetingParticipant(participant))
+    .map((participant) => participant.id);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Config normalization                                                       */
+/* -------------------------------------------------------------------------- */
+
+function parseLastPeekConfig(raw: unknown): LastPeekConfig {
+  if (!isRecord(raw)) return LastPeekConfigSchema.parse({});
+  const parsed = LastPeekConfigSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const sanitized: Record<string, unknown> = { ...raw };
+  if (isRecord(raw.teamAssignments)) {
+    const assignments: Record<string, string | number> = {};
+    for (const [participantId, ref] of Object.entries(raw.teamAssignments)) {
+      if (typeof ref === "string") assignments[participantId] = ref;
+      else if (typeof ref === "number" && Number.isInteger(ref)) assignments[participantId] = ref;
+    }
+    sanitized.teamAssignments = assignments;
+  }
+  const retry = LastPeekConfigSchema.safeParse(sanitized);
+  if (retry.success) return retry.data;
+  const fallback = LastPeekConfigSchema.safeParse({ ...sanitized, teamAssignments: {} });
+  if (fallback.success) return fallback.data;
+  return LastPeekConfigSchema.parse({ ...LASTPEEK_DEFAULT_CONFIG });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pack loading (bounded arena pool stored directly in state)                 */
+/* -------------------------------------------------------------------------- */
+
+function collectArenas(packs: readonly ContentPackFull[]): LastPeekArenaItem[] {
+  const arenas: LastPeekArenaItem[] = [];
+  const seen = new Set<string>();
+  for (const pack of packs) {
+    for (const raw of pack.items) {
+      const parsed = LastPeekArenaItemSchema.safeParse(raw);
+      if (!parsed.success) continue;
+      const item = parsed.data;
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      arenas.push(item);
+    }
+  }
+  return arenas;
+}
+
+function loadArenaPool(
+  ctx: GameContext,
+  config: LastPeekConfig,
+): { arenaPool: LastPeekArenaItem[]; usedFallback: boolean } {
+  const resolvedPacks: ContentPackFull[] = [];
+  const seenPackIds = new Set<string>();
+  let requestedResolved = 0;
+  let usedFallback = false;
+
+  const addPack = (pack: ContentPackFull | null | undefined): boolean => {
+    if (!pack) return false;
+    if (pack.gameId && pack.gameId !== LASTPEEK_GAME_ID) return false;
+    if (seenPackIds.has(pack.id)) return false;
+    seenPackIds.add(pack.id);
+    resolvedPacks.push(pack);
+    return true;
+  };
+
+  const builtinById = new Map(
+    LASTPEEK_BUILTIN_PACKS.map((pack) => [pack.id, pack] as const),
+  );
+
+  if (config.packIds.length > 0) {
+    for (const packId of config.packIds) {
+      if (seenPackIds.has(packId)) continue;
+      let fromProvider: ContentPackFull | null = null;
+      try {
+        fromProvider = ctx.packs.getPack(packId);
+      } catch {
+        fromProvider = null;
+      }
+      let added = addPack(fromProvider);
+      if (!added) {
+        const builtin = builtinById.get(packId);
+        if (builtin) added = addPack(builtin);
+      }
+      if (added) requestedResolved += 1;
+    }
+    if (requestedResolved === 0) usedFallback = true;
+  } else {
+    let metas: ReturnType<GameContext["packs"]["listPacks"]> = [];
+    try {
+      metas = ctx.packs.listPacks(LASTPEEK_GAME_ID) ?? [];
+    } catch {
+      metas = [];
+    }
+    for (const meta of metas) {
+      let pack: ContentPackFull | null = null;
+      try {
+        pack = ctx.packs.getPack(meta.id);
+      } catch {
+        pack = null;
+      }
+      addPack(pack);
+    }
+  }
+
+  let arenas = collectArenas(resolvedPacks);
+  if (arenas.length === 0) {
+    if (config.packIds.length > 0) usedFallback = true;
+    arenas = collectArenas(LASTPEEK_BUILTIN_PACKS);
+  }
+  if (arenas.length === 0) {
+    arenas = [DEFAULT_FALLBACK_ARENA];
+    usedFallback = true;
+  }
+
+  const shuffled = shuffleArray(arenas, ctx.random);
+  const arenaPool = shuffled.slice(0, LASTPEEK_MAX_ARENA_POOL);
+  if (arenaPool.length === 0) arenaPool.push(DEFAULT_FALLBACK_ARENA);
+  return { arenaPool, usedFallback };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Team sides (always exactly Team A vs. Team B in teams mode)                */
+/* -------------------------------------------------------------------------- */
+
+interface SideIdentity {
+  teamId: string;
+  name: string;
+  color: string;
+  colorId: AvatarColorId;
+}
+
+function resolveTeamSlotRef(
+  ref: unknown,
+  sourceNames: readonly string[],
+): number | null {
+  if (typeof ref === "number" && Number.isInteger(ref) && ref >= 0 && ref < TEAM_PRESETS.length) {
+    return ref;
+  }
+  if (typeof ref !== "string") return null;
+  const trimmed = ref.trim();
+  if (!trimmed) return null;
+  const teamMatch = /^team-(\d+)$/i.exec(trimmed);
+  if (teamMatch) {
+    const num = Number(teamMatch[1]);
+    if (num === 0) return 0;
+    if (num >= 1 && num <= TEAM_PRESETS.length) return num - 1;
+  }
+  const sideMatch = /^side-(\d+)$/i.exec(trimmed);
+  if (sideMatch) {
+    const num = Number(sideMatch[1]);
+    if (num === 0 || num === 1) return num;
+  }
+  const presetIdx = TEAM_PRESETS.findIndex((preset) => preset.id === trimmed);
+  if (presetIdx >= 0) return presetIdx;
+  const lower = trimmed.toLowerCase();
+  const presetNameIdx = TEAM_PRESETS.findIndex((preset) => preset.name.toLowerCase() === lower);
+  if (presetNameIdx >= 0) return presetNameIdx;
+  const customIdx = sourceNames.findIndex((name) => name.trim().toLowerCase() === lower);
+  if (customIdx >= 0) return customIdx;
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (parsed >= 0 && parsed < TEAM_PRESETS.length) return parsed;
+  }
+  return null;
+}
+
+function resolveSideIdentities(config: LastPeekConfig): {
+  sourceNames: string[];
+  sides: [SideIdentity, SideIdentity];
+} {
+  const rawNames = Array.isArray(config.teamNames) ? config.teamNames : [];
+  const sourceCount = Math.max(
+    2,
+    Math.min(TEAM_PRESETS.length, Math.max(config.teamCount ?? 2, rawNames.length || 2)),
+  );
+  const sourceNames: string[] = [];
+  for (let i = 0; i < sourceCount; i += 1) {
+    const preset = TEAM_PRESETS[i] ?? TEAM_PRESETS[0];
+    const custom = rawNames[i]?.trim();
+    sourceNames.push(
+      custom && custom.length > 0 ? custom : preset ? preset.name : "Team",
+    );
+  }
+  const makeSide = (side: LastPeekSideIndex): SideIdentity => {
+    const preset = TEAM_PRESETS[side] ?? TEAM_PRESETS[0];
+    const slots: number[] = [];
+    for (let slot = side; slot < sourceCount; slot += 2) slots.push(slot);
+    const names: string[] = [];
+    for (const slot of slots) {
+      const name = sourceNames[slot];
+      if (name && !names.includes(name)) names.push(name);
+    }
+    const joined = names.length > 0 ? names.join(" + ") : preset ? preset.name : "Team";
+    return {
+      teamId: preset ? preset.id : `side-${side}`,
+      name: joined,
+      color: preset ? preset.hex : "#E05A3A",
+      colorId: preset ? (preset.colorId as AvatarColorId) : "terracotta",
+    };
+  };
+  return { sourceNames, sides: [makeSide(0), makeSide(1)] };
+}
+
+function makeTeamRecord(side: SideIdentity, sideIndex: LastPeekSideIndex): LastPeekTeamRecord {
+  return {
+    teamId: side.teamId,
+    sideIndex,
+    name: side.name,
+    color: side.color,
+    colorId: side.colorId,
+    score: 0,
+    rawPoints: 0,
+    hits: 0,
+    dodges: 0,
+    memberIds: [],
+  };
+}
+
+function buildTeamSides(
+  config: LastPeekConfig,
+  competingIds: readonly string[],
+): { teams: LastPeekTeamRecord[]; sideByPlayer: Record<string, string> } {
+  if (config.mode !== "teams") return { teams: [], sideByPlayer: {} };
+  const { sourceNames, sides } = resolveSideIdentities(config);
+  const teams: LastPeekTeamRecord[] = [
+    makeTeamRecord(sides[0], 0),
+    makeTeamRecord(sides[1], 1),
+  ];
+  const assigned = new Set<string>();
+
+  for (const participantId of competingIds) {
+    const ref = config.teamAssignments?.[participantId];
+    const slot = resolveTeamSlotRef(ref, sourceNames);
+    if (slot === null) continue;
+    const sideIdx = (slot % 2) as LastPeekSideIndex;
+    const team = teams[sideIdx];
+    if (!team) continue;
+    if (!team.memberIds.includes(participantId)) team.memberIds.push(participantId);
+    assigned.add(participantId);
+  }
+
+  for (const participantId of competingIds) {
+    if (assigned.has(participantId)) continue;
+    let target = teams[0]!;
+    for (const team of teams) {
+      if (team.memberIds.length < target.memberIds.length) target = team;
+    }
+    target.memberIds.push(participantId);
+    assigned.add(participantId);
+  }
+
+  // Never leave a side empty when a real Team A vs. Team B match is possible.
+  if (competingIds.length >= 2) {
+    const [a, b] = teams;
+    if (a && b) {
+      if (a.memberIds.length === 0 && b.memberIds.length > 1) {
+        const moved = b.memberIds.pop();
+        if (moved) a.memberIds.push(moved);
+      } else if (b.memberIds.length === 0 && a.memberIds.length > 1) {
+        const moved = a.memberIds.pop();
+        if (moved) b.memberIds.push(moved);
+      }
+    }
+  }
+
+  const sideByPlayer: Record<string, string> = {};
+  for (const team of teams) {
+    for (const participantId of team.memberIds) {
+      sideByPlayer[participantId] = team.teamId;
+    }
+  }
+  return { teams, sideByPlayer };
+}
+
+function addPlayerToTeams(
+  teams: readonly LastPeekTeamRecord[],
+  participantId: string,
+  config: LastPeekConfig,
+): { teams: LastPeekTeamRecord[]; teamId: string | null } {
+  const cloned = teams.map((team) => ({ ...team, memberIds: [...team.memberIds] }));
+  if (cloned.length === 0) return { teams: cloned, teamId: null };
+  const existing = cloned.find((team) => team.memberIds.includes(participantId));
+  if (existing) return { teams: cloned, teamId: existing.teamId };
+
+  const { sourceNames } = resolveSideIdentities(config);
+  const slot = resolveTeamSlotRef(config.teamAssignments?.[participantId], sourceNames);
+  const sideIdx: LastPeekSideIndex | null =
+    slot === null ? null : ((slot % 2) as LastPeekSideIndex);
+  let target =
+    sideIdx !== null ? cloned.find((team) => team.sideIndex === sideIdx) : undefined;
+  if (!target) {
+    target = cloned[0]!;
+    for (const team of cloned) {
+      if (team.memberIds.length < target.memberIds.length) target = team;
+    }
+  }
+  target.memberIds.push(participantId);
+  return { teams: cloned, teamId: target.teamId };
+}
+
+function removePlayerFromTeams(
+  teams: readonly LastPeekTeamRecord[],
+  participantId: string,
+): LastPeekTeamRecord[] {
+  let changed = false;
+  const next = teams.map((team) => {
+    if (!team.memberIds.includes(participantId)) return team;
+    changed = true;
+    return { ...team, memberIds: team.memberIds.filter((id) => id !== participantId) };
+  });
+  return changed ? next : teams.map((team) => ({ ...team, memberIds: [...team.memberIds] }));
+}
+
+function findTeamForPlayer(
+  teams: readonly LastPeekTeamRecord[],
+  player: LastPeekPlayerRecord,
+): LastPeekTeamRecord | undefined {
+  if (player.teamId) {
+    const byId = teams.find((team) => team.teamId === player.teamId);
+    if (byId) return byId;
+  }
+  return teams.find((team) => team.memberIds.includes(player.id));
+}
+
+function effectiveTeamSize(
+  team: LastPeekTeamRecord,
+  players: Record<string, LastPeekPlayerRecord>,
+  roster: Record<string, GameParticipant>,
+): number {
+  let size = 0;
+  for (const id of team.memberIds) {
+    const player = players[id];
+    const participant = roster[id];
+    if (
+      player !== undefined &&
+      !player.departed &&
+      participant !== undefined &&
+      isCompetingParticipant(participant)
+    ) {
+      size += 1;
+    }
+  }
+  return size;
+}
+
+function recomputeTeamScores(
+  teams: readonly LastPeekTeamRecord[],
+  players: Record<string, LastPeekPlayerRecord>,
+  roster: Record<string, GameParticipant>,
+): LastPeekTeamRecord[] {
+  if (teams.length === 0) return [];
+  const sizes = teams.map((team) => effectiveTeamSize(team, players, roster));
+  const minSize = Math.min(...sizes);
+  const maxSize = Math.max(...sizes);
+  const equalSizes = minSize === maxSize;
+  return teams.map((team, index) => {
+    const size = sizes[index] ?? 0;
+    const score =
+      !equalSizes && minSize > 0 && size > 0
+        ? Math.round(team.rawPoints * (minSize / size))
+        : team.rawPoints;
+    return { ...team, score };
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Player helpers                                                             */
+/* -------------------------------------------------------------------------- */
+
+function makePlayerRecord(
+  participant: GameParticipant,
+  teamId: string | null,
+): LastPeekPlayerRecord {
+  return {
+    id: participant.id,
+    nickname: participant.nickname,
+    avatarColor: participant.avatarColor,
+    avatarIcon: participant.avatarIcon,
+    connected: participant.connected,
+    teamId,
+    score: 0,
+    hits: 0,
+    misses: 0,
+    dodges: 0,
+    hotSurvivals: 0,
+    overchargeUsed: false,
+    overchargeHits: 0,
+    hitStreak: 0,
+    bestStreak: 0,
+    lastPeekWindow: null,
+    overheatedWindow: null,
+    hotWindow: null,
+    recentPeeks: [],
+    departed: false,
+  };
+}
+
+function playerHasPlayed(player: LastPeekPlayerRecord): boolean {
+  return (
+    player.score > 0 ||
+    player.hits > 0 ||
+    player.misses > 0 ||
+    player.dodges > 0 ||
+    player.hotSurvivals > 0 ||
+    player.overchargeUsed ||
+    player.overchargeHits > 0
+  );
+}
+
+function isActiveCompetitor(state: LastPeekState, participantId: string): boolean {
+  const player = state.players[participantId];
+  if (!player || player.departed) return false;
+  const participant = state.roster[participantId];
+  return participant !== undefined && isCompetingParticipant(participant);
+}
+
+function activeCompetingIds(state: LastPeekState): string[] {
+  return state.playerOrder.filter((id) => isActiveCompetitor(state, id));
+}
+
+function isPlayerConnected(state: LastPeekState, participantId: string): boolean {
+  const player = state.players[participantId];
+  if (!player || player.departed) return false;
+  const participant = state.roster[participantId];
+  if (!participant) return false;
+  return player.connected && participant.connected;
+}
+
+function connectedCompetingIds(state: LastPeekState): string[] {
+  return activeCompetingIds(state).filter((id) => isPlayerConnected(state, id));
+}
+
+function eligibleShooterIds(state: LastPeekState): string[] {
+  return connectedCompetingIds(state).filter(
+    (id) => !state.peekBlockedIds.includes(id),
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Window & sightline computation                                             */
+/* -------------------------------------------------------------------------- */
+
+function pickRandomNonOverheatedWindow(
+  overheated: WindowIndex | null,
+  random: () => number,
+): WindowIndex {
+  const available = ([0, 1, 2] as WindowIndex[]).filter((window) => window !== overheated);
+  if (available.length === 0) return 0;
+  const raw = Math.floor(random() * available.length);
+  const index = Math.max(0, Math.min(available.length - 1, raw));
+  return available[index] ?? 0;
+}
+
+function pickDeterministicNonOverheatedWindow(
+  overheated: WindowIndex | null,
+  seed: number,
+): WindowIndex {
+  const available = ([0, 1, 2] as WindowIndex[]).filter((window) => window !== overheated);
+  if (available.length === 0) return 0;
+  return available[mod(seed, available.length)] ?? 0;
+}
+
+function applyHotWindows(state: LastPeekState, random: () => number): LastPeekState {
+  const active = new Set(activeCompetingIds(state));
+  const nextPlayers: Record<string, LastPeekPlayerRecord> = {};
+  for (const [id, player] of Object.entries(state.players)) {
+    if (!active.has(id) || !state.config.hotWindowEnabled) {
+      nextPlayers[id] = { ...player, hotWindow: null };
+      continue;
+    }
+    nextPlayers[id] = {
+      ...player,
+      hotWindow: pickRandomNonOverheatedWindow(player.overheatedWindow, random),
+    };
+  }
+  return { ...state, players: nextPlayers };
+}
+
+function computeSightlines(
+  state: LastPeekState,
+  exchangeNumber: number,
+): Record<string, string[]> {
+  const active = activeCompetingIds(state);
+  const result: Record<string, string[]> = {};
+  if (active.length < 2) {
+    for (const id of active) result[id] = [];
+    return result;
+  }
+
+  if (state.config.mode === "teams") {
+    for (const id of active) {
+      const player = state.players[id];
+      if (!player) {
+        result[id] = [];
+        continue;
+      }
+      const myTeam = findTeamForPlayer(state.teams, player);
+      const opponentsAll = active.filter((other) => {
+        if (other === id) return false;
+        const otherPlayer = state.players[other];
+        if (!otherPlayer) return false;
+        const otherTeam = findTeamForPlayer(state.teams, otherPlayer);
+        return (
+          (myTeam !== undefined && otherTeam !== undefined && otherTeam.teamId !== myTeam.teamId) ||
+          (myTeam === undefined && otherTeam !== undefined)
+        );
+      });
+      let targets: string[];
+      if (opponentsAll.length <= 3) {
+        targets = [...opponentsAll];
+      } else {
+        const connectedOpponents = opponentsAll.filter((other) =>
+          isPlayerConnected(state, other),
+        );
+        const pool = connectedOpponents.length > 0 ? connectedOpponents : opponentsAll;
+        const playerIndex = state.playerOrder.indexOf(id);
+        const start = mod(playerIndex + exchangeNumber, pool.length);
+        const take = Math.min(3, pool.length);
+        targets = [];
+        for (let step = 0; step < take; step += 1) {
+          const candidate = pool[mod(start + step, pool.length)];
+          if (candidate && candidate !== id && !targets.includes(candidate)) {
+            targets.push(candidate);
+          }
+        }
+      }
+      result[id] = targets.filter((target) => target !== id);
+    }
+    return result;
+  }
+
+  if (active.length === 2) {
+    const first = active[0];
+    const second = active[1];
+    if (first && second) {
+      result[first] = [second];
+      result[second] = [first];
+    }
+    return result;
+  }
+
+  if (active.length === 3) {
+    for (const id of active) {
+      result[id] = active.filter((other) => other !== id);
+    }
+    return result;
+  }
+
+  // 4-12 FFA: rotate two rivals each exchange, prioritizing connected players.
+  for (const id of active) {
+    const allRivals = active.filter((other) => other !== id);
+    const connectedRivals = allRivals
+      .filter((other) => isPlayerConnected(state, other))
+      .sort((a, b) => state.playerOrder.indexOf(a) - state.playerOrder.indexOf(b));
+    let targets: string[] = [];
+
+    if (connectedRivals.length >= 2) {
+      const playerIndex = state.playerOrder.indexOf(id);
+      const shift = mod(playerIndex + exchangeNumber, connectedRivals.length);
+      const first = connectedRivals[shift];
+      const second = connectedRivals[(shift + 1) % connectedRivals.length];
+      if (first) targets.push(first);
+      if (second && second !== first) targets.push(second);
+    } else {
+      targets = [...connectedRivals];
+      const disconnectedRivals = allRivals
+        .filter((other) => !isPlayerConnected(state, other))
+        .sort((a, b) => state.playerOrder.indexOf(a) - state.playerOrder.indexOf(b));
+      let cursor = mod(
+        state.playerOrder.indexOf(id) + exchangeNumber,
+        Math.max(1, disconnectedRivals.length),
+      );
+      let guard = 0;
+      while (
+        targets.length < 2 &&
+        disconnectedRivals.length > 0 &&
+        guard < disconnectedRivals.length * 2 + 2
+      ) {
+        const candidate = disconnectedRivals[cursor % disconnectedRivals.length];
+        if (candidate && candidate !== id && !targets.includes(candidate)) {
+          targets.push(candidate);
+        }
+        cursor += 1;
+        guard += 1;
+      }
+    }
+
+    result[id] = targets.filter((target) => target !== id).slice(0, 2);
+  }
+  return result;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Standings, awards & final result                                           */
+/* -------------------------------------------------------------------------- */
+
+interface RankedPlayerRow {
+  player: LastPeekPlayerRecord;
+  rank: number;
+}
+
+function rankedPlayers(state: LastPeekState): RankedPlayerRow[] {
+  const rows: LastPeekPlayerRecord[] = [];
+  const seen = new Set<string>();
+  for (const id of state.playerOrder) {
+    const player = state.players[id];
+    if (player && !seen.has(id)) {
+      rows.push(player);
+      seen.add(id);
+    }
+  }
+  for (const [id, player] of Object.entries(state.players)) {
+    if (!seen.has(id)) {
+      rows.push(player);
+      seen.add(id);
+    }
+  }
+  rows.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.hits - a.hits ||
+      b.dodges - a.dodges ||
+      a.nickname.localeCompare(b.nickname),
+  );
+  return rows.map((player, index) => ({ player, rank: index + 1 }));
+}
+
+function computeAwards(state: LastPeekState): LastPeekAward[] {
+  const entries = Object.values(state.players);
+  if (entries.length === 0) return [];
+  const awards: LastPeekAward[] = [];
+
+  const deadeye = [...entries].sort(
+    (a, b) =>
+      b.hits - a.hits ||
+      b.score - a.score ||
+      b.overchargeHits - a.overchargeHits ||
+      a.nickname.localeCompare(b.nickname),
+  )[0];
+  if (deadeye && deadeye.hits > 0) {
+    awards.push({
+      id: "deadeye",
+      title: "Deadeye",
+      subtitle: "Most shots landed",
+      participantId: deadeye.id,
+      nickname: deadeye.nickname,
+      stat: `${deadeye.hits} hit${deadeye.hits === 1 ? "" : "s"}`,
+    });
+  }
+
+  const ghost = [...entries].sort(
+    (a, b) =>
+      b.dodges - a.dodges ||
+      b.score - a.score ||
+      a.nickname.localeCompare(b.nickname),
+  )[0];
+  if (ghost && ghost.dodges > 0) {
+    awards.push({
+      id: "ghost",
+      title: "Ghost",
+      subtitle: "Slipped every incoming shot",
+      participantId: ghost.id,
+      nickname: ghost.nickname,
+      stat: `${ghost.dodges} dodge${ghost.dodges === 1 ? "" : "s"}`,
+    });
+  }
+
+  const daredevil = [...entries].sort(
+    (a, b) =>
+      b.hotSurvivals * 2 + b.overchargeHits - (a.hotSurvivals * 2 + a.overchargeHits) ||
+      b.score - a.score ||
+      a.nickname.localeCompare(b.nickname),
+  )[0];
+  if (daredevil && (daredevil.hotSurvivals > 0 || daredevil.overchargeHits > 0)) {
+    const parts: string[] = [];
+    if (daredevil.hotSurvivals > 0) {
+      parts.push(
+        `${daredevil.hotSurvivals} hot survive${daredevil.hotSurvivals === 1 ? "" : "s"}`,
+      );
+    }
+    if (daredevil.overchargeHits > 0) {
+      parts.push(
+        `${daredevil.overchargeHits} overcharge hit${daredevil.overchargeHits === 1 ? "" : "s"}`,
+      );
+    }
+    awards.push({
+      id: "daredevil",
+      title: "Daredevil",
+      subtitle: "Lived dangerously on the Hot Window",
+      participantId: daredevil.id,
+      nickname: daredevil.nickname,
+      stat: parts.join(" · "),
+    });
+  }
+
+  const clutch = [...entries].sort(
+    (a, b) =>
+      b.bestStreak - a.bestStreak ||
+      b.score - a.score ||
+      a.nickname.localeCompare(b.nickname),
+  )[0];
+  if (clutch && clutch.bestStreak >= 2) {
+    awards.push({
+      id: "clutch-shot",
+      title: "Clutch Shot",
+      subtitle: "Longest hit streak",
+      participantId: clutch.id,
+      nickname: clutch.nickname,
+      stat: `${clutch.bestStreak} in a row`,
+    });
+  }
+
+  return awards;
+}
+
+function buildSummaryText(
+  state: LastPeekState,
+  ranked: readonly RankedPlayerRow[],
+): string {
+  if (state.config.mode === "teams" && state.teams.length > 0) {
+    const sortedTeams = [...state.teams].sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.rawPoints - a.rawPoints ||
+        a.name.localeCompare(b.name),
+    );
+    const top = sortedTeams[0];
+    if (top) {
+      const tied = sortedTeams.filter((team) => team.score === top.score);
+      if (tied.length > 1) {
+        return `${tied.map((team) => team.name).join(" & ")} share the Last Peek crown at ${top.score} points!`;
+      }
+      return `${top.name} claim the Last Peek crown with ${top.score} points!`;
+    }
+  }
+  const first = ranked[0];
+  if (!first) return "Last Peek complete!";
+  const tied = ranked.filter((row) => row.player.score === first.player.score);
+  if (tied.length > 1) {
+    return `${tied.map((row) => row.player.nickname).join(" & ")} share the Last Peek crown with ${first.player.score} points!`;
+  }
+  return `${first.player.nickname} takes the Last Peek crown with ${first.player.score} points!`;
+}
+
+function buildFinalResult(
+  state: LastPeekState,
+  awards: readonly LastPeekAward[],
+): GameFinalResult {
+  const ranked = rankedPlayers(state);
+  const standings: GameStandingResult[] = ranked.map(({ player, rank }) => {
+    const team =
+      state.config.mode === "teams" ? findTeamForPlayer(state.teams, player) : undefined;
+    const row: GameStandingResult = {
+      participantId: player.id,
+      rawScore: player.score,
+      rank,
+    };
+    if (team) {
+      row.teamId = team.teamId;
+      row.teamName = team.name;
+    } else if (player.teamId) {
+      row.teamId = player.teamId;
+    }
+    return row;
+  });
+
+  const highlights: Array<{ label: string; value: string }> = [];
+  const topTeam =
+    state.config.mode === "teams" && state.teams.length > 0
+      ? [...state.teams].sort(
+          (a, b) =>
+            b.score - a.score ||
+            b.rawPoints - a.rawPoints ||
+            a.name.localeCompare(b.name),
+        )[0]
+      : undefined;
+  const topPlayerRow = ranked[0];
+  if (topTeam) {
+    highlights.push({
+      label: "Winning squad",
+      value: `${topTeam.name} · ${topTeam.score} pts`,
+    });
+  } else if (topPlayerRow) {
+    highlights.push({
+      label: "Champion",
+      value: `${topPlayerRow.player.nickname} · ${topPlayerRow.player.score} pts`,
+    });
+  }
+  for (const award of awards) {
+    highlights.push({ label: award.title, value: `${award.nickname} · ${award.stat}` });
+  }
+  highlights.push({ label: "Arena", value: `${state.arena.name} · ${state.arena.location}` });
+  highlights.push({ label: "Exchanges", value: String(state.exchangesCompleted) });
+
+  return {
+    gameId: LASTPEEK_GAME_ID,
+    standings,
+    summary: buildSummaryText(state, ranked),
+    highlights,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Highlight selection                                                        */
+/* -------------------------------------------------------------------------- */
+
+function buildHighlight(
+  shots: readonly LastPeekShotOutcome[],
+  escapes: readonly LastPeekEscapeOutcome[],
+): LastPeekHighlight {
+  const overchargeHit = shots.find((shot) => shot.hit && shot.overcharged);
+  if (overchargeHit) {
+    return {
+      kind: "overcharge_hit",
+      headline: `${overchargeHit.attackerName} GOES OVERCHARGE!`,
+      subline: `Direct hit on ${overchargeHit.targetName} for +${overchargeHit.pointsAwarded}.`,
+      focusParticipantId: overchargeHit.attackerId,
+      involvedIds: [overchargeHit.attackerId, overchargeHit.targetId],
+    };
+  }
+
+  const crossfire = shots.find((shot) => shot.mutualCrossfire);
+  if (crossfire) {
+    return {
+      kind: "crossfire",
+      headline: "MUTUAL CROSSFIRE!",
+      subline: `${crossfire.attackerName} and ${crossfire.targetName} traded hits in the same instant!`,
+      focusParticipantId: crossfire.attackerId,
+      involvedIds: [crossfire.attackerId, crossfire.targetId],
+    };
+  }
+
+  const cleanEscape = escapes.find((escape) => escape.cleanEscape);
+  if (cleanEscape) {
+    return {
+      kind: "clean_escape",
+      headline: "CLEAN ESCAPE!",
+      subline: `${cleanEscape.nickname} dodged ${cleanEscape.incomingShots} shot${cleanEscape.incomingShots === 1 ? "" : "s"} on a Hot Window!`,
+      focusParticipantId: cleanEscape.participantId,
+      involvedIds: [cleanEscape.participantId],
+    };
+  }
+
+  const streakShot = shots.find((shot) => shot.streakBonus > 0);
+  if (streakShot) {
+    return {
+      kind: "streak",
+      headline: `${streakShot.attackerName} IS ON FIRE!`,
+      subline: `Streak hit on ${streakShot.targetName} for +${streakShot.pointsAwarded}.`,
+      focusParticipantId: streakShot.attackerId,
+      involvedIds: [streakShot.attackerId, streakShot.targetId],
+    };
+  }
+
+  const hits = shots.filter((shot) => shot.hit);
+  if (hits.length >= 2) {
+    const firstHit = hits[0]!;
+    const involved: string[] = [];
+    for (const shot of hits) {
+      if (!involved.includes(shot.attackerId)) involved.push(shot.attackerId);
+      if (!involved.includes(shot.targetId)) involved.push(shot.targetId);
+    }
+    return {
+      kind: "multi_hit",
+      headline: "MULTI-HIT MAYHEM!",
+      subline: `${hits.length} shots landed in one exchange!`,
+      focusParticipantId: firstHit.attackerId,
+      involvedIds: involved,
+    };
+  }
+
+  const whiff = shots.find((shot) => shot.overcharged && !shot.hit);
+  if (whiff) {
+    return {
+      kind: "whiff",
+      headline: "OVERCHARGE WHIFF!",
+      subline: `${whiff.attackerName} burned Overcharge and missed ${whiff.targetName}.`,
+      focusParticipantId: whiff.attackerId,
+      involvedIds: [whiff.attackerId, whiff.targetId],
+    };
+  }
+
+  return {
+    kind: "standoff",
+    headline: "STANDOFF!",
+    subline: "Everyone kept their heads down.",
+    focusParticipantId: null,
+    involvedIds: [],
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Exchange resolution                                                        */
+/* -------------------------------------------------------------------------- */
+
+function resolveExchange(
+  ctx: GameContext,
+  state: LastPeekState,
+): TransitionResult<LastPeekState> {
+  void ctx;
+  const activeIds = activeCompetingIds(state);
+  const activeIndex = new Map<string, number>();
+  activeIds.forEach((id, index) => activeIndex.set(id, index));
+  const eligibleSet = new Set(eligibleShooterIds(state));
+
+  const nextPlayers: Record<string, LastPeekPlayerRecord> = {};
+  for (const [id, player] of Object.entries(state.players)) {
+    nextPlayers[id] = { ...player, recentPeeks: [...player.recentPeeks] };
+  }
+
+  // Actual peek window for every active competitor (defensive window if blocked/disconnected).
+  const actualPeek: Record<string, WindowIndex> = {};
+  for (const id of activeIds) {
+    const player = nextPlayers[id];
+    if (!player) continue;
+    const pending = eligibleSet.has(id) ? state.pendingChoices[id] : undefined;
+    if (pending) {
+      actualPeek[id] = pending.peekWindow;
+    } else {
+      const seed =
+        state.exchangeNumber + (activeIndex.get(id) ?? 0) * 3 + player.recentPeeks.length;
+      actualPeek[id] = pickDeterministicNonOverheatedWindow(player.overheatedWindow, seed);
+    }
+  }
+
+  const getActualWindow = (id: string): WindowIndex => {
+    const known = actualPeek[id];
+    if (known !== undefined) return known;
+    const record = nextPlayers[id];
+    return pickDeterministicNonOverheatedWindow(
+      record?.overheatedWindow ?? null,
+      state.exchangeNumber,
+    );
+  };
+
+  const planned: PlannedShot[] = [];
+  for (const attackerId of eligibleShooterIds(state)) {
+    const attacker = nextPlayers[attackerId];
+    if (!attacker) continue;
+    const pending = state.pendingChoices[attackerId];
+    const playerIndex = activeIndex.get(attackerId) ?? 0;
+
+    if (pending) {
+      planned.push({
+        attackerId,
+        targetId: pending.targetId,
+        peekWindow: actualPeek[attackerId] ?? pending.peekWindow,
+        aimWindow: pending.aimWindow,
+        overcharge:
+          pending.overcharge && state.config.overchargeEnabled && !attacker.overchargeUsed,
+      });
+      continue;
+    }
+
+    const sightline = state.sightlines[attackerId] ?? [];
+    const validTarget =
+      sightline.find(
+        (targetId) =>
+          targetId !== attackerId &&
+          nextPlayers[targetId] !== undefined &&
+          !nextPlayers[targetId]!.departed,
+      ) ?? activeIds.find((targetId) => targetId !== attackerId);
+    if (!validTarget) continue;
+
+    const targetOverheated = nextPlayers[validTarget]?.overheatedWindow ?? null;
+    const aimWindow = pickDeterministicNonOverheatedWindow(
+      targetOverheated,
+      state.exchangeNumber + playerIndex * 5 + 1,
+    );
+    planned.push({
+      attackerId,
+      targetId: validTarget,
+      peekWindow:
+        actualPeek[attackerId] ??
+        pickDeterministicNonOverheatedWindow(attacker.overheatedWindow, playerIndex),
+      aimWindow,
+      overcharge: false,
+    });
+  }
+
+  const evaluated: EvaluatedShot[] = planned.map((shot) => {
+    const targetActualWindow = getActualWindow(shot.targetId);
+    return {
+      ...shot,
+      targetActualWindow,
+      hit: shot.aimWindow === targetActualWindow,
+    };
+  });
+
+  const hitPairs = new Set<string>();
+  for (const shot of evaluated) {
+    if (shot.hit) hitPairs.add(`${shot.attackerId}->${shot.targetId}`);
+  }
+
+  const scoreDeltas: Record<string, number> = {};
+  for (const id of activeIds) scoreDeltas[id] = 0;
+
+  const shotsOut: LastPeekShotOutcome[] = [];
+  const teamHits: Record<string, number> = {};
+  let anyHit = false;
+
+  for (const shot of evaluated) {
+    const attacker = nextPlayers[shot.attackerId];
+    const target = nextPlayers[shot.targetId];
+    const overcharged = shot.overcharge;
+    const hit = shot.hit;
+
+    if (overcharged && attacker) attacker.overchargeUsed = true;
+
+    const basePoints = hit
+      ? overcharged
+        ? LASTPEEK_SCORING.OVERCHARGE_HIT
+        : LASTPEEK_SCORING.HIT
+      : 0;
+    let streakBonus = 0;
+
+    if (attacker) {
+      if (hit) {
+        attacker.hits += 1;
+        attacker.hitStreak += 1;
+        attacker.bestStreak = Math.max(attacker.bestStreak, attacker.hitStreak);
+        if (attacker.hitStreak >= LASTPEEK_SCORING.STREAK_THRESHOLD) {
+          streakBonus = LASTPEEK_SCORING.STREAK_BONUS;
+        }
+        if (overcharged) attacker.overchargeHits += 1;
+      } else {
+        attacker.misses += 1;
+        attacker.hitStreak = 0;
+      }
+    }
+
+    const pointsAwarded = basePoints + streakBonus;
+    scoreDeltas[shot.attackerId] = (scoreDeltas[shot.attackerId] ?? 0) + pointsAwarded;
+    if (hit) {
+      anyHit = true;
+      if (attacker) {
+        const team = findTeamForPlayer(state.teams, attacker);
+        if (team) teamHits[team.teamId] = (teamHits[team.teamId] ?? 0) + 1;
+      }
+    }
+
+    const mutualCrossfire =
+      hit &&
+      shot.targetId !== shot.attackerId &&
+      hitPairs.has(`${shot.targetId}->${shot.attackerId}`);
+
+    shotsOut.push({
+      attackerId: shot.attackerId,
+      attackerName: attacker?.nickname ?? "Player",
+      targetId: shot.targetId,
+      targetName: target?.nickname ?? "Rival",
+      attackerPeekWindow: shot.peekWindow,
+      aimWindow: shot.aimWindow,
+      targetActualWindow: shot.targetActualWindow,
+      hit,
+      overcharged,
+      pointsAwarded,
+      streakBonus,
+      mutualCrossfire,
+    });
+  }
+
+  const escapesOut: LastPeekEscapeOutcome[] = [];
+  const teamDodges: Record<string, number> = {};
+  let anyCleanEscape = false;
+
+  for (const id of activeIds) {
+    const player = nextPlayers[id];
+    if (!player) continue;
+    const actualWindow = actualPeek[id] ?? 0;
+    const incoming = evaluated.filter((shot) => shot.targetId === id);
+    const incomingShots = incoming.length;
+    const wasHit = incoming.some((shot) => shot.hit);
+
+    if (incomingShots > 0 && !wasHit) {
+      player.dodges += incomingShots;
+      const team = findTeamForPlayer(state.teams, player);
+      if (team) {
+        teamDodges[team.teamId] = (teamDodges[team.teamId] ?? 0) + incomingShots;
+      }
+    }
+
+    const onHot =
+      state.config.hotWindowEnabled &&
+      player.hotWindow !== null &&
+      player.hotWindow === actualWindow;
+    const cleanEscape = onHot && incomingShots > 0 && !wasHit;
+    const bonusPoints = !wasHit
+      ? cleanEscape
+        ? LASTPEEK_SCORING.CLEAN_ESCAPE
+        : onHot
+          ? LASTPEEK_SCORING.HOT_SURVIVE
+          : 0
+      : 0;
+    if (onHot && !wasHit) player.hotSurvivals += 1;
+    if (cleanEscape) anyCleanEscape = true;
+    scoreDeltas[id] = (scoreDeltas[id] ?? 0) + bonusPoints;
+
+    escapesOut.push({
+      participantId: id,
+      nickname: player.nickname,
+      peekWindow: actualWindow,
+      hotWindow: onHot,
+      incomingShots,
+      cleanEscape,
+      bonusPoints,
+    });
+
+    player.lastPeekWindow = actualWindow;
+    player.overheatedWindow = actualWindow;
+    player.recentPeeks = [...player.recentPeeks, actualWindow].slice(-4);
+  }
+
+  for (const [participantId, delta] of Object.entries(scoreDeltas)) {
+    const record = nextPlayers[participantId];
+    if (record && delta !== 0) record.score += delta;
+  }
+
+  let nextTeams = state.teams.map((team) => ({ ...team, memberIds: [...team.memberIds] }));
+  const teamScoreDeltas: Record<string, number> = {};
+  if (state.config.mode === "teams" && nextTeams.length > 0) {
+    const previousScores: Record<string, number> = {};
+    const rawDeltas: Record<string, number> = {};
+    for (const team of nextTeams) {
+      previousScores[team.teamId] = team.score;
+      rawDeltas[team.teamId] = 0;
+    }
+    for (const [participantId, delta] of Object.entries(scoreDeltas)) {
+      if (delta === 0) continue;
+      const record = nextPlayers[participantId];
+      if (!record) continue;
+      const team = findTeamForPlayer(nextTeams, record);
+      if (team) rawDeltas[team.teamId] = (rawDeltas[team.teamId] ?? 0) + delta;
+    }
+    for (const team of nextTeams) {
+      team.rawPoints += rawDeltas[team.teamId] ?? 0;
+      team.hits += teamHits[team.teamId] ?? 0;
+      team.dodges += teamDodges[team.teamId] ?? 0;
+    }
+    nextTeams = recomputeTeamScores(nextTeams, nextPlayers, state.roster);
+    for (const team of nextTeams) {
+      teamScoreDeltas[team.teamId] = team.score - (previousScores[team.teamId] ?? 0);
+    }
+  }
+
+  const highlight = buildHighlight(shotsOut, escapesOut);
+  const resolution: LastPeekExchangeResolution = {
+    exchangeNumber: state.exchangeNumber,
+    shots: shotsOut,
+    escapes: escapesOut,
+    highlight,
+    scoreDeltas,
+    teamScoreDeltas,
+  };
+
+  const nextState: LastPeekState = {
+    ...state,
+    phase: "reveal",
+    paused: false,
+    exchangesCompleted: Math.max(state.exchangesCompleted, state.exchangeNumber),
+    players: nextPlayers,
+    teams: nextTeams,
+    lastResolution: resolution,
+    pendingChoices: {},
+    peekBlockedIds: [],
+  };
+
+  const effects: GameEffect[] = [
+    { type: "clear_timer", timerId: LASTPEEK_AIM_TIMER_ID },
+  ];
+  if (state.config.autoAdvance) {
+    effects.push({
+      type: "schedule_timer",
+      timerId: LASTPEEK_REVEAL_TIMER_ID,
+      durationMs: state.config.revealSeconds * 1000,
+    });
+  }
+  effects.push({
+    type: "cue_sound",
+    cue: anyHit || anyCleanEscape ? "correct" : "buzz",
+    audience: "all",
+  });
+
+  return { state: nextState, effects };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Finish / advance / rematch helpers                                         */
+/* -------------------------------------------------------------------------- */
+
+function finishMatch(
+  ctx: GameContext,
+  state: LastPeekState,
+  extraEffects: GameEffect[] = [],
+): TransitionResult<LastPeekState> {
+  void ctx;
+  const awards = computeAwards(state);
+  const effects: GameEffect[] = [...extraEffects, { type: "clear_all_timers" }];
+  let resultCommitted = state.resultCommitted;
+
+  if (state.exchangesCompleted > 0) {
+    effects.push({ type: "cue_sound", cue: "fanfare", audience: "all" });
+  }
+  if (!resultCommitted && state.exchangesCompleted > 0) {
+    effects.push({ type: "commit_result", result: buildFinalResult(state, awards) });
+    resultCommitted = true;
+  }
+
+  const nextState: LastPeekState = {
+    ...state,
+    phase: "podium",
+    paused: false,
+    pendingChoices: {},
+    peekBlockedIds: [],
+    sightlines: {},
+    awards,
+    resultCommitted,
+  };
+  return { state: nextState, effects };
+}
+
+function advanceFromReveal(
+  ctx: GameContext,
+  state: LastPeekState,
+): TransitionResult<LastPeekState> {
+  const connected = connectedCompetingIds(state);
+  if (state.exchangeNumber >= state.config.exchangeCount || connected.length < 2) {
+    return finishMatch(ctx, state);
+  }
+
+  const nextExchange = state.exchangeNumber + 1;
+  const previousHighlight =
+    state.lastResolution?.highlight ?? state.previousHighlight ?? null;
+  let nextState: LastPeekState = {
+    ...state,
+    phase: "aiming",
+    exchangeNumber: nextExchange,
+    paused: false,
+    previousHighlight,
+    pendingChoices: {},
+    peekBlockedIds: nonCompetingParticipantIds(state),
+  };
+  nextState = {
+    ...nextState,
+    sightlines: computeSightlines(nextState, nextExchange),
+  };
+  nextState = applyHotWindows(nextState, ctx.random);
+
+  const effects: GameEffect[] = [
+    { type: "clear_timer", timerId: LASTPEEK_REVEAL_TIMER_ID },
+    {
+      type: "schedule_timer",
+      timerId: LASTPEEK_AIM_TIMER_ID,
+      durationMs: state.config.aimSeconds * 1000,
+    },
+  ];
+  return { state: nextState, effects };
+}
+
+function maybeAimingContinuity(
+  ctx: GameContext,
+  state: LastPeekState,
+): TransitionResult<LastPeekState> | null {
+  if (state.phase !== "aiming" || state.paused) return null;
+  const connected = connectedCompetingIds(state);
+  if (state.exchangesCompleted > 0 && connected.length < 2) {
+    return finishMatch(ctx, state);
+  }
+  const shooters = eligibleShooterIds(state);
+  if (
+    shooters.length > 0 &&
+    shooters.every((id) => state.pendingChoices[id] !== undefined)
+  ) {
+    return resolveExchange(ctx, state);
+  }
+  return null;
+}
+
+function prepareAimingExchange(
+  state: LastPeekState,
+  random: () => number,
+  exchangeNumber: number,
+): LastPeekState {
+  let nextState: LastPeekState = {
+    ...state,
+    sightlines: computeSightlines(state, exchangeNumber),
+  };
+  nextState = applyHotWindows(nextState, random);
+  return nextState;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Projection helpers                                                         */
+/* -------------------------------------------------------------------------- */
+
+function buildPublicPlayer(
+  state: LastPeekState,
+  player: LastPeekPlayerRecord,
+): LastPeekPlayerPublic {
+  const team =
+    state.config.mode === "teams" ? findTeamForPlayer(state.teams, player) : undefined;
+  return {
+    id: player.id,
+    nickname: player.nickname,
+    avatarColor: player.avatarColor,
+    avatarIcon: player.avatarIcon,
+    connected: player.connected,
+    teamId: team ? team.teamId : null,
+    teamName: team ? team.name : null,
+    teamColor: team ? team.color : null,
+    score: player.score,
+    hits: player.hits,
+    misses: player.misses,
+    dodges: player.dodges,
+    hotSurvivals: player.hotSurvivals,
+    overchargeUsed: player.overchargeUsed,
+    overchargeHits: player.overchargeHits,
+    hitStreak: player.hitStreak,
+    bestStreak: player.bestStreak,
+    lastPeekWindow: player.lastPeekWindow,
+    overheatedWindow: player.overheatedWindow,
+    hotWindow: player.hotWindow,
+    recentPeeks: [...player.recentPeeks],
+    hasLocked: state.phase === "aiming" && state.pendingChoices[player.id] !== undefined,
+  };
+}
+
+function buildTeamStandings(state: LastPeekState): LastPeekTeamStanding[] {
+  if (state.config.mode !== "teams" || state.teams.length === 0) return [];
+  const rows = state.teams.map((team) => ({
+    teamId: team.teamId,
+    name: team.name,
+    color: team.color,
+    score: team.score,
+    rawPoints: team.rawPoints,
+    hits: team.hits,
+    dodges: team.dodges,
+    memberIds: team.memberIds.filter((id) => {
+      const player = state.players[id];
+      const participant = state.roster[id];
+      return (
+        player !== undefined &&
+        !player.departed &&
+        participant !== undefined &&
+        isCompetingParticipant(participant)
+      );
+    }),
+    rank: 1,
+  }));
+  rows.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.rawPoints - a.rawPoints ||
+      b.hits - a.hits ||
+      a.name.localeCompare(b.name),
+  );
+  return rows.map((row, index) => ({ ...row, rank: index + 1 }));
+}
+
+function buildModeratorIntel(state: LastPeekState): LastPeekModeratorIntel {
+  const eligible = connectedCompetingIds(state).filter(
+    (id) => !state.peekBlockedIds.includes(id),
+  );
+  const lockedNames: string[] = [];
+  const waitingNames: string[] = [];
+  for (const id of eligible) {
+    const name = state.players[id]?.nickname ?? state.roster[id]?.nickname ?? "Player";
+    if (state.pendingChoices[id] !== undefined) lockedNames.push(name);
+    else waitingNames.push(name);
+  }
+  const exchangeSightlines = activeCompetingIds(state).map((id) => ({
+    shooterName: state.players[id]?.nickname ?? "Player",
+    targetNames: (state.sightlines[id] ?? [])
+      .map(
+        (targetId) =>
+          state.players[targetId]?.nickname ?? state.roster[targetId]?.nickname,
+      )
+      .filter((name): name is string => typeof name === "string" && name.length > 0),
+  }));
+  return { lockedNames, waitingNames, exchangeSightlines };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Server module                                                              */
+/* -------------------------------------------------------------------------- */
+
+export const lastpeekServerModule = defineServerGameModule<
+  LastPeekConfig,
+  LastPeekState,
+  LastPeekAction,
+  LastPeekView
+>({
+  manifest: LASTPEEK_MANIFEST,
+  configSchema: LastPeekConfigSchema as unknown as ZodType<LastPeekConfig>,
+  defaultConfig: LASTPEEK_DEFAULT_CONFIG,
+  actionSchema: LastPeekActionSchema as unknown as ZodType<LastPeekAction>,
+
+  createInitialState(ctx, rawConfig) {
+    const config = parseLastPeekConfig(rawConfig ?? {});
+    const { arenaPool, usedFallback } = loadArenaPool(ctx, config);
+    const arenaIndex = 0;
+    const arena = arenaPool[arenaIndex] ?? DEFAULT_FALLBACK_ARENA;
+
+    const roster: Record<string, GameParticipant> = {};
+    for (const participant of ctx.participants) {
+      roster[participant.id] = { ...participant };
+    }
+    const competing = ctx.participants.filter((participant) =>
+      isCompetingParticipant(participant),
+    );
+    const playerOrder = competing.map((participant) => participant.id);
+    const { teams, sideByPlayer } = buildTeamSides(config, playerOrder);
+
+    const players: Record<string, LastPeekPlayerRecord> = {};
+    for (const participant of competing) {
+      const teamId = config.mode === "teams" ? (sideByPlayer[participant.id] ?? null) : null;
+      players[participant.id] = makePlayerRecord(participant, teamId);
+    }
+
+    const state: LastPeekState = {
+      phase: "briefing",
+      config,
+      formatLabel: computeFormatLabel(config.mode, competing.length),
+      exchangeNumber: 0,
+      exchangesCompleted: 0,
+      paused: false,
+      arenaPool,
+      arenaIndex,
+      arena,
+      playerOrder,
+      players,
+      teams,
+      roster,
+      sightlines: {},
+      pendingChoices: {},
+      peekBlockedIds: [],
+      lastResolution: null,
+      previousHighlight: null,
+      awards: [],
+      resultCommitted: false,
+    };
+
+    if (usedFallback) {
+      return {
+        state,
+        effects: [
+          {
+            type: "toast",
+            message: "Selected pack unavailable — using built-in Last Peek arenas instead.",
+            level: "warning",
+            audience: "all",
+          },
+        ],
+      };
+    }
+    return { state };
+  },
+
+  handleAction(ctx, state, actor: GameActor, action) {
+    if (action.type === "submit_shot") {
+      if (state.phase !== "aiming") {
+        return { state, error: "Shots can only be fired during the aiming phase." };
+      }
+      if (state.paused) {
+        return { state, error: "Game is paused — resume first." };
+      }
+      const player = state.players[actor.participantId];
+      const participant = state.roster[actor.participantId];
+      if (!player || player.departed) {
+        return { state, error: "Only competing players can shoot." };
+      }
+      if (actor.isGm && actor.gmMode === "moderating") {
+        return { state, error: "Moderating hosts can't fire shots." };
+      }
+      if (!participant || !isCompetingParticipant(participant)) {
+        return { state, error: "Only competing players can shoot." };
+      }
+      if (!player.connected || !participant.connected) {
+        return { state, error: "Reconnect before firing." };
+      }
+      if (state.peekBlockedIds.includes(actor.participantId)) {
+        return {
+          state,
+          error: "You peeked at moderator intel — sit out this exchange.",
+        };
+      }
+      if (
+        player.overheatedWindow !== null &&
+        action.peekWindow === player.overheatedWindow
+      ) {
+        return {
+          state,
+          error: "That window is overheated — pick another window.",
+        };
+      }
+      const sightline = state.sightlines[actor.participantId] ?? [];
+      if (
+        action.targetId === actor.participantId ||
+        !sightline.includes(action.targetId)
+      ) {
+        return {
+          state,
+          error: "That rival isn't in your sightline this exchange.",
+        };
+      }
+      const wantsOvercharge = Boolean(action.overcharge);
+      if (wantsOvercharge) {
+        if (!state.config.overchargeEnabled) {
+          return { state, error: "Overcharge is disabled for this match." };
+        }
+        if (player.overchargeUsed) {
+          return { state, error: "Overcharge already used this match." };
+        }
+      }
+
+      const choice: LastPeekMyChoice = {
+        peekWindow: action.peekWindow,
+        targetId: action.targetId,
+        aimWindow: action.aimWindow,
+        overcharge: wantsOvercharge,
+        lockedAt: ctx.now,
+      };
+      const nextState: LastPeekState = {
+        ...state,
+        pendingChoices: {
+          ...state.pendingChoices,
+          [actor.participantId]: choice,
+        },
+      };
+
+      const shooters = eligibleShooterIds(nextState);
+      if (
+        shooters.length > 0 &&
+        shooters.every((id) => nextState.pendingChoices[id] !== undefined)
+      ) {
+        return resolveExchange(ctx, nextState);
+      }
+      return { state: nextState };
+    }
+
+    if (!actor.isGm) {
+      return { state, error: "Only the game master can do that." };
+    }
+
+    switch (action.type) {
+      case "gm_start": {
+        if (state.paused) {
+          return { state, error: "Game is paused — resume first." };
+        }
+        if (state.phase === "podium") {
+          return { state, error: "The match has ended — start a rematch." };
+        }
+        if (state.phase !== "briefing") {
+          return { state, error: "The match has already started." };
+        }
+        const connected = connectedCompetingIds(state);
+        if (connected.length < 2) {
+          return { state, error: "Need at least 2 connected players to start." };
+        }
+
+        let nextState: LastPeekState = {
+          ...state,
+          phase: "aiming",
+          exchangeNumber: 1,
+          exchangesCompleted: 0,
+          paused: false,
+          lastResolution: null,
+          previousHighlight: null,
+          pendingChoices: {},
+          peekBlockedIds: nonCompetingParticipantIds(state),
+          awards: [],
+          sightlines: {},
+        };
+        nextState = prepareAimingExchange(nextState, ctx.random, 1);
+        const effects: GameEffect[] = [
+          {
+            type: "schedule_timer",
+            timerId: LASTPEEK_AIM_TIMER_ID,
+            durationMs: state.config.aimSeconds * 1000,
+          },
+          { type: "cue_sound", cue: CUE_ROUND_START, audience: "all" },
+        ];
+        return { state: nextState, effects };
+      }
+
+      case "gm_force_fire": {
+        if (state.phase !== "aiming") {
+          return {
+            state,
+            error:
+              state.phase === "reveal"
+                ? "This exchange is already resolved."
+                : "There is no exchange to resolve right now.",
+          };
+        }
+        if (
+          action.expectedExchange !== undefined &&
+          action.expectedExchange !== state.exchangeNumber
+        ) {
+          return { state, error: "Exchange changed — please try again." };
+        }
+        if (state.paused) {
+          return { state, error: "Game is paused — resume first." };
+        }
+        return resolveExchange(ctx, state);
+      }
+
+      case "gm_next_exchange": {
+        if (
+          action.expectedExchange !== undefined &&
+          action.expectedExchange !== state.exchangeNumber
+        ) {
+          return { state, error: "Exchange changed — please try again." };
+        }
+        if (state.phase !== "reveal") {
+          return {
+            state,
+            error:
+              state.phase === "podium"
+                ? "The match has already ended."
+                : "Wait for the reveal before advancing.",
+          };
+        }
+        if (state.paused) {
+          return { state, error: "Game is paused — resume first." };
+        }
+        return advanceFromReveal(ctx, state);
+      }
+
+      case "gm_pause_toggle": {
+        if (state.phase !== "aiming" && state.phase !== "reveal") {
+          return { state, error: "Pause is only available during an exchange." };
+        }
+        const timerId =
+          state.phase === "aiming" ? LASTPEEK_AIM_TIMER_ID : LASTPEEK_REVEAL_TIMER_ID;
+        if (!state.paused) {
+          return {
+            state: { ...state, paused: true },
+            effects: [{ type: "pause_timer", timerId }],
+          };
+        }
+        const resumed: LastPeekState = { ...state, paused: false };
+        if (resumed.phase === "aiming") {
+          const cont = maybeAimingContinuity(ctx, resumed);
+          if (cont) return cont;
+        }
+        return {
+          state: resumed,
+          effects: [{ type: "resume_timer", timerId }],
+        };
+      }
+
+      case "gm_end_match": {
+        if (state.phase === "podium") {
+          return { state, error: "The match has already ended." };
+        }
+        return finishMatch(ctx, state);
+      }
+
+      case "gm_rematch": {
+        if (state.phase !== "podium") {
+          return { state, error: "A rematch is only available after the match ends." };
+        }
+        const rosterCompeting = Object.values(state.roster).filter((participant) =>
+          isCompetingParticipant(participant),
+        );
+        const connectedCount = rosterCompeting.filter(
+          (participant) => participant.connected,
+        ).length;
+        if (connectedCount < 2) {
+          return { state, error: "Need at least 2 connected players for a rematch." };
+        }
+
+        const competingIds = rosterCompeting.map((participant) => participant.id);
+        const orderedIds = [
+          ...state.playerOrder.filter((id) => competingIds.includes(id)),
+          ...competingIds.filter((id) => !state.playerOrder.includes(id)),
+        ];
+        const { teams, sideByPlayer } = buildTeamSides(state.config, orderedIds);
+        const players: Record<string, LastPeekPlayerRecord> = {};
+        const playerOrder: string[] = [];
+        for (const id of orderedIds) {
+          const participant = state.roster[id];
+          if (!participant) continue;
+          const teamId =
+            state.config.mode === "teams" ? (sideByPlayer[id] ?? null) : null;
+          players[id] = makePlayerRecord(participant, teamId);
+          playerOrder.push(id);
+        }
+
+        const nextArenaIndex =
+          state.arenaPool.length > 0
+            ? (state.arenaIndex + 1) % state.arenaPool.length
+            : 0;
+        const arena = state.arenaPool[nextArenaIndex] ?? DEFAULT_FALLBACK_ARENA;
+
+        let nextState: LastPeekState = {
+          ...state,
+          phase: "aiming",
+          exchangeNumber: 1,
+          exchangesCompleted: 0,
+          paused: false,
+          arenaIndex: nextArenaIndex,
+          arena,
+          playerOrder,
+          players,
+          teams,
+          sightlines: {},
+          pendingChoices: {},
+          peekBlockedIds: nonCompetingParticipantIds(state),
+          lastResolution: null,
+          previousHighlight: null,
+          awards: [],
+          resultCommitted: false,
+          formatLabel: computeFormatLabel(state.config.mode, playerOrder.length),
+        };
+        nextState = prepareAimingExchange(nextState, ctx.random, 1);
+        const effects: GameEffect[] = [
+          { type: "clear_all_timers" },
+          {
+            type: "schedule_timer",
+            timerId: LASTPEEK_AIM_TIMER_ID,
+            durationMs: state.config.aimSeconds * 1000,
+          },
+          { type: "cue_sound", cue: CUE_ROUND_START, audience: "all" },
+        ];
+        return { state: nextState, effects };
+      }
+
+      default:
+        return { state, error: "Unknown action." };
+    }
+  },
+
+  handleTimer(ctx, state, timerId) {
+    if (timerId === LASTPEEK_AIM_TIMER_ID) {
+      if (state.phase !== "aiming" || state.paused) return { state };
+      return resolveExchange(ctx, state);
+    }
+    if (timerId === LASTPEEK_REVEAL_TIMER_ID) {
+      if (state.phase !== "reveal" || state.paused) return { state };
+      return advanceFromReveal(ctx, state);
+    }
+    return { state };
+  },
+
+  handleParticipantChange(ctx, state, event: ParticipantEvent) {
+    const isTeams = state.config.mode === "teams";
+    let roster: Record<string, GameParticipant> = { ...state.roster };
+    let players: Record<string, LastPeekPlayerRecord> = { ...state.players };
+    let playerOrder = [...state.playerOrder];
+    let teams = state.teams.map((team) => ({ ...team, memberIds: [...team.memberIds] }));
+    let sightlines: Record<string, string[]> = { ...state.sightlines };
+    let pendingChoices: Record<string, LastPeekMyChoice> = { ...state.pendingChoices };
+    let peekBlockedIds = [...state.peekBlockedIds];
+
+    const removePendingChoice = (id: string): void => {
+      if (pendingChoices[id] === undefined) return;
+      const { [id]: _removedChoice, ...rest } = pendingChoices;
+      void _removedChoice;
+      pendingChoices = rest;
+    };
+
+    const removeFromMatch = (id: string): void => {
+      const { [id]: _removedPlayer, ...restPlayers } = players;
+      void _removedPlayer;
+      players = restPlayers;
+      playerOrder = playerOrder.filter((entry) => entry !== id);
+      teams = teams.map((team) => ({
+        ...team,
+        memberIds: team.memberIds.filter((entry) => entry !== id),
+      }));
+      const nextSightlines: Record<string, string[]> = {};
+      for (const [key, targets] of Object.entries(sightlines)) {
+        if (key === id) continue;
+        nextSightlines[key] = targets.filter((target) => target !== id);
+      }
+      sightlines = nextSightlines;
+      removePendingChoice(id);
+      peekBlockedIds = peekBlockedIds.filter((entry) => entry !== id);
+    };
+
+    const upsertCompetingPlayer = (participant: GameParticipant): void => {
+      const existing = players[participant.id];
+      if (existing) {
+        players[participant.id] = {
+          ...existing,
+          nickname: participant.nickname,
+          avatarColor: participant.avatarColor,
+          avatarIcon: participant.avatarIcon,
+          connected: participant.connected,
+          departed: false,
+        };
+      } else {
+        let teamId: string | null = null;
+        if (isTeams) {
+          const added = addPlayerToTeams(teams, participant.id, state.config);
+          teams = added.teams;
+          teamId = added.teamId;
+        }
+        players[participant.id] = makePlayerRecord(participant, teamId);
+        if (!playerOrder.includes(participant.id)) playerOrder.push(participant.id);
+      }
+
+      if (isTeams) {
+        const record = players[participant.id];
+        if (record) {
+          const memberTeam = teams.find((team) => team.memberIds.includes(participant.id));
+          if (!memberTeam) {
+            const added = addPlayerToTeams(teams, participant.id, state.config);
+            teams = added.teams;
+            players[participant.id] = { ...record, teamId: added.teamId };
+          } else if (record.teamId !== memberTeam.teamId) {
+            players[participant.id] = { ...record, teamId: memberTeam.teamId };
+          }
+        }
+      }
+    };
+
+    const ensureAimingSetup = (participantId: string): void => {
+      if (state.phase !== "aiming") return;
+      if (sightlines[participantId] === undefined) {
+        const temp: LastPeekState = {
+          ...state,
+          roster,
+          players,
+          playerOrder,
+          teams,
+        };
+        const computed = computeSightlines(temp, state.exchangeNumber);
+        sightlines = {
+          ...sightlines,
+          [participantId]: computed[participantId] ?? [],
+        };
+      }
+      const record = players[participantId];
+      if (!record) return;
+      if (!state.config.hotWindowEnabled) {
+        if (record.hotWindow !== null) {
+          players[participantId] = { ...record, hotWindow: null };
+        }
+        return;
+      }
+      if (record.hotWindow === null || record.hotWindow === record.overheatedWindow) {
+        players[participantId] = {
+          ...record,
+          hotWindow: pickRandomNonOverheatedWindow(record.overheatedWindow, ctx.random),
+        };
+      }
+    };
+
+    switch (event.type) {
+      case "joined": {
+        roster = { ...roster, [event.participant.id]: { ...event.participant } };
+        if (isCompetingParticipant(event.participant)) {
+          upsertCompetingPlayer(event.participant);
+          ensureAimingSetup(event.participant.id);
+        } else if (
+          state.phase === "aiming" &&
+          !peekBlockedIds.includes(event.participant.id)
+        ) {
+          peekBlockedIds = [...peekBlockedIds, event.participant.id];
+        }
+        break;
+      }
+
+      case "profile_updated": {
+        roster = { ...roster, [event.participant.id]: { ...event.participant } };
+        if (isCompetingParticipant(event.participant)) {
+          upsertCompetingPlayer(event.participant);
+          ensureAimingSetup(event.participant.id);
+        }
+        break;
+      }
+
+      case "reconnected": {
+        const existingRoster = roster[event.participantId];
+        if (existingRoster) {
+          roster = {
+            ...roster,
+            [event.participantId]: { ...existingRoster, connected: true },
+          };
+        }
+        const existingPlayer = players[event.participantId];
+        if (existingPlayer) {
+          players[event.participantId] = { ...existingPlayer, connected: true };
+        }
+        if (
+          existingRoster &&
+          isCompetingParticipant(existingRoster) &&
+          players[event.participantId]
+        ) {
+          ensureAimingSetup(event.participantId);
+        }
+        break;
+      }
+
+      case "disconnected": {
+        const existingRoster = roster[event.participantId];
+        if (existingRoster) {
+          roster = {
+            ...roster,
+            [event.participantId]: { ...existingRoster, connected: false },
+          };
+        }
+        const existingPlayer = players[event.participantId];
+        if (existingPlayer) {
+          players[event.participantId] = { ...existingPlayer, connected: false };
+        }
+        removePendingChoice(event.participantId);
+        break;
+      }
+
+      case "left": {
+        const existingPlayer = players[event.participantId];
+        const { [event.participantId]: _removedRoster, ...restRoster } = roster;
+        void _removedRoster;
+        roster = restRoster;
+        removePendingChoice(event.participantId);
+        peekBlockedIds = peekBlockedIds.filter((id) => id !== event.participantId);
+        const nextSightlines: Record<string, string[]> = {};
+        for (const [key, targets] of Object.entries(sightlines)) {
+          if (key === event.participantId) continue;
+          nextSightlines[key] = targets.filter(
+            (target) => target !== event.participantId && players[target] !== undefined,
+          );
+        }
+        sightlines = nextSightlines;
+        if (existingPlayer) {
+          if (playerHasPlayed(existingPlayer)) {
+            players[event.participantId] = {
+              ...existingPlayer,
+              connected: false,
+              departed: true,
+            };
+          } else {
+            removeFromMatch(event.participantId);
+          }
+          teams = removePlayerFromTeams(teams, event.participantId).map((team) => ({
+            ...team,
+            score: team.score,
+          }));
+        }
+        break;
+      }
+
+      case "gm_changed": {
+        const existingRoster = roster[event.participantId];
+        if (existingRoster) {
+          const updated: GameParticipant = {
+            ...existingRoster,
+            isGm: event.isGm,
+            gmMode: event.gmMode,
+          };
+          roster = { ...roster, [event.participantId]: updated };
+          if (isCompetingParticipant(updated)) {
+            upsertCompetingPlayer(updated);
+            ensureAimingSetup(event.participantId);
+          } else {
+            const record = players[event.participantId];
+            if (
+              record &&
+              !playerHasPlayed(record) &&
+              (state.phase === "briefing" || state.phase === "aiming")
+            ) {
+              removeFromMatch(event.participantId);
+            }
+            if (state.phase === "aiming") {
+              removePendingChoice(event.participantId);
+              if (!peekBlockedIds.includes(event.participantId)) {
+                peekBlockedIds = [...peekBlockedIds, event.participantId];
+              }
+            }
+          }
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+
+    const baseState: LastPeekState = {
+      ...state,
+      roster,
+      players,
+      playerOrder,
+      teams,
+      sightlines,
+      pendingChoices,
+      peekBlockedIds,
+    };
+    let nextState: LastPeekState = {
+      ...baseState,
+      formatLabel: computeFormatLabel(
+        state.config.mode,
+        activeCompetingIds(baseState).length,
+      ),
+    };
+    if (isTeams && nextState.teams.length > 0) {
+      nextState = {
+        ...nextState,
+        teams: recomputeTeamScores(nextState.teams, players, roster),
+      };
+    }
+
+    if (nextState.phase === "aiming") {
+      const continuity = maybeAimingContinuity(ctx, nextState);
+      if (continuity) return continuity;
+    }
+    return { state: nextState };
+  },
+
+  projectState(state, viewer: StateViewer): LastPeekView {
+    const moderating = isModeratingGm(viewer);
+    const viewerId = viewer.kind === "participant" ? viewer.participantId : null;
+    const myPlayer = viewerId ? state.players[viewerId] : undefined;
+    const myRoster = viewerId ? state.roster[viewerId] : undefined;
+    const isCompetingNow =
+      viewer.kind === "participant" &&
+      !moderating &&
+      myPlayer !== undefined &&
+      !myPlayer.departed &&
+      myRoster !== undefined &&
+      isCompetingParticipant(myRoster);
+    const peekBlocked =
+      viewer.kind === "participant" &&
+      state.peekBlockedIds.includes(viewer.participantId);
+
+    const ranked = rankedPlayers(state);
+    const publicById = new Map<string, LastPeekPlayerPublic>();
+    for (const row of ranked) {
+      publicById.set(row.player.id, buildPublicPlayer(state, row.player));
+    }
+
+    const orderedPublic: LastPeekPlayerPublic[] = [];
+    if (state.phase === "podium") {
+      for (const row of ranked) {
+        const pub = publicById.get(row.player.id);
+        if (pub) orderedPublic.push(pub);
+      }
+    } else {
+      for (const id of state.playerOrder) {
+        const pub = publicById.get(id);
+        if (pub) orderedPublic.push(pub);
+      }
+      for (const [id, pub] of publicById) {
+        if (!state.playerOrder.includes(id)) orderedPublic.push(pub);
+      }
+    }
+
+    const standings = ranked
+      .map((row) => {
+        const pub = publicById.get(row.player.id);
+        return pub ? { ...pub, rank: row.rank } : null;
+      })
+      .filter((row): row is LastPeekPlayerPublic & { rank: number } => row !== null);
+
+    const teamStandings = buildTeamStandings(state);
+    const activeShooterIds = eligibleShooterIds(state);
+    const activeCount = activeShooterIds.length;
+    const lockedCount =
+      state.phase === "aiming"
+        ? activeShooterIds.filter((id) => state.pendingChoices[id] !== undefined).length
+        : 0;
+
+    let sightlineTargetIds: string[] = [];
+    if (
+      viewer.kind === "participant" &&
+      !moderating &&
+      (state.phase === "aiming" || state.phase === "reveal")
+    ) {
+      sightlineTargetIds = (state.sightlines[viewer.participantId] ?? []).filter(
+        (targetId) =>
+          targetId !== viewer.participantId &&
+          state.players[targetId] !== undefined &&
+          !state.players[targetId]!.departed,
+      );
+    }
+
+    let myChoice: LastPeekMyChoice | null = null;
+    if (
+      viewer.kind === "participant" &&
+      !moderating &&
+      state.phase === "aiming"
+    ) {
+      const choice = state.pendingChoices[viewer.participantId];
+      myChoice = choice ? { ...choice } : null;
+    }
+
+    const canSubmit =
+      state.phase === "aiming" &&
+      !state.paused &&
+      isCompetingNow &&
+      myPlayer !== undefined &&
+      myPlayer.connected &&
+      !peekBlocked;
+
+    const moderatorIntel =
+      state.phase === "aiming" &&
+      viewer.kind === "participant" &&
+      viewer.isGm &&
+      viewer.gmMode === "moderating"
+        ? buildModeratorIntel(state)
+        : null;
+
+    const view: LastPeekView = {
+      gameId: LASTPEEK_GAME_ID,
+      phase: state.phase,
+      formatLabel: computeFormatLabel(
+        state.config.mode,
+        activeCompetingIds(state).length,
+      ),
+      mode: state.config.mode,
+      exchangeNumber: state.exchangeNumber,
+      totalExchanges: state.config.exchangeCount,
+      paused: state.paused,
+      arena: state.arena,
+      config: state.config,
+      players: orderedPublic,
+      standings,
+      teamStandings,
+      lockedCount,
+      activeCount,
+      sightlineTargetIds,
+      myId: viewerId,
+      myChoice,
+      myOverheatedWindow:
+        viewer.kind === "participant" && myPlayer
+          ? myPlayer.overheatedWindow
+          : null,
+      myHotWindow:
+        viewer.kind === "participant" &&
+        myPlayer &&
+        (state.phase === "aiming" || state.phase === "reveal")
+          ? myPlayer.hotWindow
+          : null,
+      myOverchargeAvailable:
+        isCompetingNow &&
+        myPlayer !== undefined &&
+        state.config.overchargeEnabled &&
+        !myPlayer.overchargeUsed,
+      canSubmit,
+      peekBlocked,
+      isCompeting: isCompetingNow,
+      canActAsGm: viewer.kind === "participant" && viewer.isGm,
+      isModerating: moderating,
+      lastResolution:
+        state.phase === "reveal" || state.phase === "podium"
+          ? state.lastResolution
+          : null,
+      previousHighlight: state.previousHighlight ?? null,
+      awards: state.awards,
+      moderatorIntel,
+    };
+    return view;
+  },
+
+  getLeaderboard(state): LeaderboardSnapshot | null {
+    const ranked = rankedPlayers(state);
+    const subtitle =
+      state.phase === "podium"
+        ? "Final results"
+        : state.phase === "briefing"
+          ? "Waiting to start"
+          : `Exchange ${Math.min(
+              Math.max(1, state.exchangeNumber),
+              Math.max(1, state.config.exchangeCount),
+            )} of ${state.config.exchangeCount}`;
+
+    const entries: LeaderboardEntry[] = ranked.map(({ player, rank }) => {
+      const team =
+        state.config.mode === "teams" ? findTeamForPlayer(state.teams, player) : undefined;
+      const detail = `${player.hits} ${player.hits === 1 ? "hit" : "hits"} · ${player.dodges} ${player.dodges === 1 ? "dodge" : "dodges"}`;
+      const entry: LeaderboardEntry = {
+        id: player.id,
+        label: player.nickname,
+        avatarColor: player.avatarColor,
+        avatarIcon: player.avatarIcon,
+        score: player.score,
+        delta: 0,
+        rank,
+        streak: player.hitStreak,
+        badge: detail,
+        meta: {
+          detail,
+          hits: player.hits,
+          dodges: player.dodges,
+          misses: player.misses,
+          hotSurvivals: player.hotSurvivals,
+          bestStreak: player.bestStreak,
+        },
+      };
+      if (team) {
+        entry.teamId = team.teamId;
+        entry.teamName = team.name;
+        entry.teamColor = team.color;
+      }
+      return entry;
+    });
+
+    return {
+      title: "Last Peek Standings",
+      subtitle,
+      unit: "pts",
+      mode: "individual",
+      entries,
+    };
+  },
+
+  isFinished(state) {
+    return state.phase === "podium";
+  },
+});
