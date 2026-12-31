@@ -3759,3 +3759,237 @@ describe("Last Peek · adversarial regression fixes", () => {
   });
 });
 
+/* -------------------------------------------------------------------------- */
+/* 11. Novel-QA fixes                                                         */
+/* -------------------------------------------------------------------------- */
+
+describe("Last Peek · novel QA fixes", () => {
+  it("returns a squad-mode leaderboard and ranks all members of the winning squad first", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Squad A", "Squad B"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+
+    // Ada lands the only hit of the exchange for Squad A.
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p3.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p3.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p3, { peekWindow: 0, targetId: p1.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p4, { peekWindow: 1, targetId: p1.id, aimWindow: 2 });
+    expect(step.state.phase).toBe("reveal");
+
+    const squadA = step.state.teams.find((team) => team.name === "Squad A");
+    const squadB = step.state.teams.find((team) => team.name === "Squad B");
+    expect(squadA?.score).toBe(2);
+    expect(squadB?.score).toBe(0);
+
+    const leaderboard = lastpeekServerModule.getLeaderboard(step.state);
+    expect(leaderboard?.mode).toBe("team");
+    expect(leaderboard?.title).toBe("Squad Standings");
+    expect(leaderboard?.entries).toHaveLength(2);
+    expect(leaderboard?.entries[0]).toMatchObject({
+      id: squadA!.teamId,
+      label: "Squad A",
+      teamId: squadA!.teamId,
+      teamName: "Squad A",
+      teamColor: squadA!.color,
+      avatarColor: squadA!.colorId,
+      memberIds: [p1.id, p2.id],
+      score: 2,
+      rank: 1,
+      badge: `${squadA!.hits} hits`,
+    });
+    expect(leaderboard?.entries[1]).toMatchObject({
+      id: squadB!.teamId,
+      label: "Squad B",
+      teamId: squadB!.teamId,
+      teamName: "Squad B",
+      teamColor: squadB!.color,
+      avatarColor: squadB!.colorId,
+      memberIds: [p3.id, p4.id],
+      score: 0,
+      rank: 2,
+      badge: `${squadB!.hits} hits`,
+    });
+
+    const ended = apply(step.state, ctx, actorFor(modGm), { type: "gm_end_match" });
+    const commits = commitResults(ended.effects);
+    expect(commits).toHaveLength(1);
+    const byPlayer = new Map(
+      (commits[0]?.result.standings ?? []).map((row) => [row.participantId, row]),
+    );
+    for (const id of [p1.id, p2.id]) {
+      expect(byPlayer.get(id)).toMatchObject({ rank: 1, teamName: "Squad A" });
+    }
+    for (const id of [p3.id, p4.id]) {
+      expect(byPlayer.get(id)).toMatchObject({ rank: 2, teamName: "Squad B" });
+    }
+  });
+
+  it("shares rank 1 across tied squads in both the leaderboard and final result", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Squad A", "Squad B"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+
+    // Everyone misses deliberately: 0-0 squad tie.
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p3.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p2, { peekWindow: 0, targetId: p3.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p3, { peekWindow: 1, targetId: p1.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p4, { peekWindow: 1, targetId: p1.id, aimWindow: 2 });
+    expect(step.state.phase).toBe("reveal");
+    expect(step.state.teams.every((team) => team.score === 0)).toBe(true);
+
+    const leaderboard = lastpeekServerModule.getLeaderboard(step.state);
+    expect(leaderboard?.mode).toBe("team");
+    expect(leaderboard?.entries.map((entry) => entry.rank)).toEqual([1, 1]);
+
+    const ended = apply(step.state, ctx, actorFor(modGm), { type: "gm_end_match" });
+    const commits = commitResults(ended.effects);
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.result.standings.every((row) => row.rank === 1)).toBe(true);
+  });
+
+  it("shares solo ranks for exact score, hit and dodge ties (1, 1, 3, 3)", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+
+    // Ada hits Tobi, Grace hits Zainab; Tobi and Zainab miss their shots.
+    // Ada & Grace tie at 2 pts / 1 hit / 1 dodge; Tobi & Zainab tie at 0.
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p3.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p2, { peekWindow: 0, targetId: p4.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p3, { peekWindow: 0, targetId: p1.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p4, { peekWindow: 0, targetId: p2.id, aimWindow: 1 });
+    expect(step.state.phase).toBe("reveal");
+
+    const view = pView(step.state, p1);
+    expect(view.standings.map((entry) => entry.id)).toEqual([
+      p1.id,
+      p2.id,
+      p3.id,
+      p4.id,
+    ]);
+    expect(view.standings.map((entry) => entry.rank)).toEqual([1, 1, 3, 3]);
+
+    const leaderboard = lastpeekServerModule.getLeaderboard(step.state);
+    expect(leaderboard?.entries.map((entry) => entry.rank)).toEqual([1, 1, 3, 3]);
+
+    const ended = apply(step.state, ctx, actorFor(modGm), { type: "gm_end_match" });
+    const commits = commitResults(ended.effects);
+    expect(commits).toHaveLength(1);
+    const rankByPlayer = new Map(
+      (commits[0]?.result.standings ?? []).map((row) => [row.participantId, row.rank]),
+    );
+    expect(rankByPlayer.get(p1.id)).toBe(1);
+    expect(rankByPlayer.get(p2.id)).toBe(1);
+    expect(rankByPlayer.get(p3.id)).toBe(3);
+    expect(rankByPlayer.get(p4.id)).toBe(3);
+  });
+
+  it("does not inject a ghost player when an offline moderating GM flips to competing", () => {
+    const offlineModGm = makeParticipant("offgm", "Offline Host", {
+      isGm: true,
+      gmMode: "moderating",
+      connected: false,
+    });
+    const { ctx, state } = startGame({
+      participants: [modGm, offlineModGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Jets"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    expect(state.players[offlineModGm.id]).toBeUndefined();
+
+    const demoted = changeParticipant(state, ctx, {
+      type: "gm_changed",
+      participantId: offlineModGm.id,
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect(demoted.state.phase).toBe("aiming");
+    expect(demoted.state.players[offlineModGm.id]).toBeUndefined();
+    expect(demoted.state.playerOrder).not.toContain(offlineModGm.id);
+    expect(
+      demoted.state.teams.every((team) => !team.memberIds.includes(offlineModGm.id)),
+    ).toBe(true);
+    expect(demoted.state.sightlines[offlineModGm.id]).toBeUndefined();
+    expect(demoted.state.formatLabel).toBe("Squad Battle");
+    const view = pView(demoted.state, p1);
+    expect(view.activeCount).toBe(4);
+    expect(view.players.some((player) => player.id === offlineModGm.id)).toBe(false);
+  });
+
+  it("keeps the 1v1 Duel format label stable while a mid-exchange joiner sits out", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    expect(state.formatLabel).toBe("1v1 Duel");
+
+    const joined = changeParticipant(state, ctx, {
+      type: "joined",
+      participant: p3,
+    });
+    expect(joined.state.phase).toBe("aiming");
+    expect(joined.state.formatLabel).toBe("1v1 Duel");
+    expect(pView(joined.state, p1).formatLabel).toBe("1v1 Duel");
+    expect(pView(joined.state, p3).isCompeting).toBe(true);
+    expect(pView(joined.state, p3).sightlineTargetIds).toEqual([]);
+
+    let step = lock(joined.state, ctx, p1, {
+      peekWindow: 0,
+      targetId: p2.id,
+      aimWindow: 1,
+    });
+    step = lock(step.state, ctx, p2, {
+      peekWindow: 1,
+      targetId: p1.id,
+      aimWindow: 0,
+    });
+    expect(step.state.phase).toBe("reveal");
+
+    const advanced = apply(step.state, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.phase).toBe("aiming");
+    expect(advanced.state.exchangeNumber).toBe(2);
+    expect(advanced.state.formatLabel).toBe("Free-for-All");
+    expect(pView(advanced.state, p1).formatLabel).toBe("Free-for-All");
+  });
+});

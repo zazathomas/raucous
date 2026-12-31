@@ -1555,6 +1555,11 @@ export function LastPeekPlayerView({
     lockedChoice.overcharge !== overchargeArmed;
   const canSubmitNow = canInteractAim && validChoice && selectedTarget !== null;
   const lockedLoaded = Boolean(lockedChoice) && !hasPendingChanges;
+  const isSittingOut =
+    view.isCompeting &&
+    view.sightlineTargetIds.length === 0 &&
+    !view.peekBlocked &&
+    !view.paused;
 
   const handleLockShot = () => {
     if (!canSubmitNow || !validChoice || peekWindow === null || aimWindow === null) return;
@@ -1623,6 +1628,12 @@ export function LastPeekPlayerView({
         targetAvatarIcon: revealTargetPlayer?.avatarIcon ?? "op_shade",
       }
     : null;
+  const satOutExchange =
+    myShot === null &&
+    reveal !== null &&
+    view.myId !== null &&
+    (reveal.scoreDeltas[view.myId] === undefined ||
+      view.sightlineTargetIds.length === 0);
 
   /* -------------------------------- Render -------------------------------- */
 
@@ -1672,20 +1683,34 @@ export function LastPeekPlayerView({
             </div>
           ) : null}
 
-          <RivalSelector
-            rivals={rivals}
-            selectedTarget={selectedTarget}
-            onSelect={(targetId) => {
-              if (targetId === selectedTarget?.id) return;
-              const rival = playerById.get(targetId) ?? null;
-              lastTargetIdRef.current = targetId;
-              setSelectedTargetId(targetId);
-              setAimWindow(suggestAim(rival));
-              setAimWarning(null);
-              playTacticalSfx("snap");
-            }}
-            arena={view.arena}
-          />
+          {isSittingOut ? (
+            <div className="lp-banner lp-banner--gold" role="status">
+              <Hourglass size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 800 }}>
+                  Joining on Exchange {view.exchangeNumber + 1} — watch this exchange play out!
+                </div>
+                <div style={{ fontWeight: 600, fontSize: 11.5, marginTop: 2 }}>
+                  You'll get your sightline and cover window on the next exchange.
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <RivalSelector
+                rivals={rivals}
+                selectedTarget={selectedTarget}
+                onSelect={(targetId) => {
+                  if (targetId === selectedTarget?.id) return;
+                  const rival = playerById.get(targetId) ?? null;
+                  lastTargetIdRef.current = targetId;
+                  setSelectedTargetId(targetId);
+                  setAimWindow(suggestAim(rival));
+                  setAimWarning(null);
+                  playTacticalSfx("snap");
+                }}
+                arena={view.arena}
+              />
 
           <ArenaScene
             arena={view.arena}
@@ -1813,6 +1838,8 @@ export function LastPeekPlayerView({
               </span>
             </button>
           </div>
+            </>
+          )}
 
           {view.canActAsGm && !view.isModerating ? (
             <section className="lp-gm-bar" aria-label="Host controls">
@@ -1897,7 +1924,11 @@ export function LastPeekPlayerView({
               ) : (
                 <div className="lp-banner">
                   <Eye size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-                  <span className="lp-wrap">You didn't submit a shot this exchange.</span>
+                  <span className="lp-wrap">
+                    {satOutExchange
+                      ? "You sat this exchange out — you're locked in for the next one!"
+                      : "You didn't submit a shot this exchange."}
+                  </span>
                 </div>
               )}
 

@@ -417,7 +417,7 @@ function loadPromptPool(
 }
 
 function normalizePromptKey(value: string): string {
-  return value.trim().toLowerCase();
+  return value.trim().toLowerCase().normalize("NFC");
 }
 
 function takeNextPrompt(draw: PromptDrawState, random: () => number): DoodleDriftPromptItem {
@@ -1531,20 +1531,23 @@ function computeAwards(
     );
   if (chaosChain) {
     const interpretEntry = chaosChain.entries.find((entry) => entry.kind === "interpret");
+    const chaosIdentifyEntry = chaosChain.entries.find(
+      (entry) => entry.kind === "identify",
+    );
     const winnerId =
       interpretEntry && !interpretEntry.timedOut
         ? interpretEntry.authorId
         : chaosChain.ownerId;
     const winner = resolveProfile(state, winnerId);
+    const chaosGuessText =
+      chaosIdentifyEntry?.hiddenByMod === true ? null : chaosChain.finalGuessText;
     awards.push({
       key: "chaos_agent",
       title: "Chaos Agent",
       subtitle: "Sent the sketch gloriously off course",
       winnerId,
       winnerName: winner.nickname,
-      stat: chaosChain.finalGuessText
-        ? `Guessed "${chaosChain.finalGuessText}"`
-        : "Totally derailed",
+      stat: chaosGuessText ? `Guessed "${chaosGuessText}"` : "Totally derailed",
     });
   }
 
@@ -1595,16 +1598,35 @@ function buildFinalResult(
 ): GameFinalResult {
   const activeRanked = ranked.filter(({ player }) => !player.departed);
   const standingsRanked = activeRanked.length > 0 ? activeRanked : ranked;
+  const teamRankByIndex = new Map<number, number>();
+  if (state.config.mode === "teams" && teamStandings.length > 0) {
+    let previousTeamScore: number | undefined;
+    let previousTeamRank = 1;
+    teamStandings.forEach((team, index) => {
+      const rank =
+        previousTeamScore !== undefined && team.score === previousTeamScore
+          ? previousTeamRank
+          : index + 1;
+      previousTeamScore = team.score;
+      previousTeamRank = rank;
+      teamRankByIndex.set(team.teamIndex, rank);
+    });
+  }
   const standings: GameStandingResult[] = [];
   let previousScore: number | undefined;
   let previousRank = 1;
   standingsRanked.forEach(({ player }, index) => {
-    const rank =
+    const individualRank =
       previousScore !== undefined && player.score === previousScore
         ? previousRank
         : index + 1;
     previousScore = player.score;
-    previousRank = rank;
+    previousRank = individualRank;
+    const teamRank =
+      state.config.mode === "teams" && player.teamIndex !== null
+        ? teamRankByIndex.get(player.teamIndex)
+        : undefined;
+    const rank = teamRank ?? individualRank;
     const team =
       state.config.mode === "teams" && player.teamIndex !== null
         ? state.teams.find((entry) => entry.teamIndex === player.teamIndex)
@@ -1850,6 +1872,8 @@ function buildPremiereChain(
       ? state.teams.find((entry) => entry.teamIndex === chain.teamIndex)
       : undefined;
   const owner = resolveProfile(state, chain.ownerId);
+  const identifyEntry = chain.entries.find((entry) => entry.kind === "identify");
+  const identifyHidden = identifyEntry?.hiddenByMod === true;
   const identifierId = finalBeat ? chain.identifierId : null;
   const identifier = identifierId ? resolveProfile(state, identifierId) : null;
   const view: DoodleDriftPremiereChain = {
@@ -1868,7 +1892,8 @@ function buildPremiereChain(
     survived: finalBeat ? chain.survived : false,
     identifierId: finalBeat ? identifierId : null,
     identifierName: finalBeat && identifier ? identifier.nickname : null,
-    finalGuessText: finalBeat ? chain.finalGuessText : null,
+    finalGuessText:
+      finalBeat && (moderating || !identifyHidden) ? chain.finalGuessText : null,
     favoriteVoteCount: voteCounts[chain.chainId] ?? 0,
     pointsAwarded: finalBeat ? { ...chain.pointsAwarded } : {},
   };
@@ -2309,6 +2334,12 @@ export const doodleDriftServerModule = defineServerGameModule<
 
       case "gm_advance_step": {
         if (!actor.isGm) return { state, error: "Only the game master can do that." };
+        if (
+          action.expectedStepIndex !== undefined &&
+          action.expectedStepIndex !== state.currentStepIndex
+        ) {
+          return { state };
+        }
         if (!isActiveStepPhase(state.phase)) {
           return { state, error: "There is no active step to advance." };
         }
@@ -2318,6 +2349,14 @@ export const doodleDriftServerModule = defineServerGameModule<
 
       case "gm_next_beat": {
         if (!actor.isGm) return { state, error: "Only the game master can do that." };
+        if (
+          (action.expectedChainIndex !== undefined &&
+            action.expectedChainIndex !== state.premiereChainIndex) ||
+          (action.expectedBeat !== undefined &&
+            action.expectedBeat !== state.premiereRevealStep)
+        ) {
+          return { state };
+        }
         if (state.phase === "podium") {
           return { state, error: "The match has already ended." };
         }
@@ -2330,6 +2369,12 @@ export const doodleDriftServerModule = defineServerGameModule<
 
       case "gm_next_chain": {
         if (!actor.isGm) return { state, error: "Only the game master can do that." };
+        if (
+          action.expectedChainIndex !== undefined &&
+          action.expectedChainIndex !== state.premiereChainIndex
+        ) {
+          return { state };
+        }
         if (state.phase === "podium") {
           return { state, error: "The match has already ended." };
         }
@@ -2792,7 +2837,6 @@ export const doodleDriftServerModule = defineServerGameModule<
   },
 
   getLeaderboard(state): LeaderboardSnapshot | null {
-    const ranked = rankedPlayersFrom(state);
     const votesReceived = countVotesReceivedByOwner(state.chains, state.favoriteVotes);
     const subtitle =
       state.phase === "podium"
@@ -2805,6 +2849,94 @@ export const doodleDriftServerModule = defineServerGameModule<
                 Math.max(1, state.currentStepIndex + 1),
                 Math.max(1, state.relaySteps.length),
               )} of ${state.relaySteps.length}`;
+
+    if (state.config.mode === "teams" && state.teams.length > 0) {
+      const standings = buildTeamStandingsFrom(
+        state.config.mode,
+        state.teams,
+        state.players,
+        state.chains,
+      );
+      const standingByIndex = new Map(
+        standings.map((row) => [row.teamIndex, row] as const),
+      );
+      const allSquadRows: DoodleDriftTeamStanding[] = state.teams
+        .map((team) => {
+          const standing = standingByIndex.get(team.teamIndex);
+          if (standing) return standing;
+          const teamChains = state.chains.filter(
+            (chain) => chain.teamIndex === team.teamIndex,
+          );
+          return {
+            teamIndex: team.teamIndex,
+            name: team.name,
+            colorHex: team.colorHex,
+            memberIds: team.memberIds.filter((id) => {
+              const player = state.players[id];
+              return player !== undefined && !player.departed;
+            }),
+            rawPoints: 0,
+            score: 0,
+            chainsRecovered: teamChains.filter((chain) => chain.survived).length,
+            chainsTotal: teamChains.length,
+          };
+        });
+      const nonEmptySquads = allSquadRows.filter((row) => row.memberIds.length > 0);
+      const squadRows = (nonEmptySquads.length > 0 ? nonEmptySquads : allSquadRows).sort(
+          (a, b) => b.score - a.score || b.rawPoints - a.rawPoints || a.teamIndex - b.teamIndex,
+        );
+      let lastScore: number | undefined;
+      let lastRank = 1;
+      const entries: LeaderboardEntry[] = squadRows.map((team, index) => {
+        const rank =
+          lastScore !== undefined && team.score === lastScore ? lastRank : index + 1;
+        lastScore = team.score;
+        lastRank = rank;
+        const record = state.teams.find((entry) => entry.teamIndex === team.teamIndex);
+        const preset = TEAM_PRESETS[team.teamIndex] ?? TEAM_PRESETS[0];
+        const teamId = record?.teamId ?? preset.id;
+        const badge = `${team.chainsRecovered}/${team.chainsTotal} survived`;
+        return {
+          id: teamId,
+          label: team.name,
+          avatarColor: preset.colorId,
+          teamId,
+          teamName: team.name,
+          teamColor: team.colorHex,
+          memberIds: [...team.memberIds],
+          score: team.score,
+          delta: 0,
+          rank,
+          badge,
+          meta: {
+            detail: badge,
+            chainsRecovered: team.chainsRecovered,
+            chainsTotal: team.chainsTotal,
+            memberCount: team.memberIds.length,
+          },
+        };
+      });
+      return {
+        title: "Squad Standings",
+        subtitle,
+        unit: "pts",
+        mode: "team",
+        entries,
+      };
+    }
+
+    const rankedAll = rankedPlayersFrom(state);
+    const activeRanked = rankedAll.filter(({ player }) => !player.departed);
+    const rankedPool = activeRanked.length > 0 ? activeRanked : rankedAll;
+    let lastScore: number | undefined;
+    let lastRank = 1;
+    const ranked = rankedPool.map(({ player }, index) => {
+      const rank =
+        lastScore !== undefined && player.score === lastScore ? lastRank : index + 1;
+      lastScore = player.score;
+      lastRank = rank;
+      return { player, rank };
+    });
 
     const entries: LeaderboardEntry[] = ranked.map(({ player, rank }) => {
       const team =

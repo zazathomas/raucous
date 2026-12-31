@@ -474,7 +474,32 @@ export function normalizeRiddlesImportItems(
 }
 
 function clampText(value: string, maxLength: number): string {
-  return value.length > maxLength ? value.slice(0, maxLength).trim() : value;
+  const chars = Array.from(value);
+  return chars.length > maxLength
+    ? chars.slice(0, maxLength).join("").trim()
+    : value;
+}
+
+const DEFAULT_WINDOW_LABELS = ["Left", "Center", "Right"] as const;
+
+/** Fills missing window labels from the defaults without repeating any label. */
+function normalizeWindowLabels(labels: string[]): [string, string, string] {
+  const used = new Set<string>();
+  const resolve = (raw: string | undefined, slot: 0 | 1 | 2): string => {
+    const provided = clampText((raw ?? "").trim(), 20);
+    const label =
+      provided ||
+      DEFAULT_WINDOW_LABELS.find(
+        (candidate) => !used.has(candidate.toLowerCase()),
+      ) ||
+      DEFAULT_WINDOW_LABELS[slot];
+    used.add(label.toLowerCase());
+    return label;
+  };
+  const first = resolve(labels[0], 0);
+  const second = resolve(labels[1], 1);
+  const third = resolve(labels[2], 2);
+  return [first, second, third];
 }
 
 export function normalizeLastPeekImportItems(items: unknown[]): LastPeekArenaItem[] {
@@ -488,11 +513,7 @@ export function normalizeLastPeekImportItems(items: unknown[]): LastPeekArenaIte
       const flavor = clampText(parts[3] ?? "", 160);
       if (!name || !location || !labelsPart || !flavor) continue;
       const labels = labelsPart.split(",").map((label) => label.trim());
-      const windowLabels: [string, string, string] = [
-        clampText(labels[0] ?? "", 20) || "Left",
-        clampText(labels[1] ?? "", 20) || "Center",
-        clampText(labels[2] ?? "", 20) || "Right",
-      ];
+      const windowLabels = normalizeWindowLabels(labels);
       out.push({
         id: makeId("lp"),
         name,
@@ -513,11 +534,9 @@ export function normalizeLastPeekImportItems(items: unknown[]): LastPeekArenaIte
       : typeof raw.windowLabels === "string"
         ? raw.windowLabels.split(",")
         : [];
-    const windowLabels: [string, string, string] = [
-      clampText((rawLabels[0] ?? "").trim(), 20) || "Left",
-      clampText((rawLabels[1] ?? "").trim(), 20) || "Center",
-      clampText((rawLabels[2] ?? "").trim(), 20) || "Right",
-    ];
+    const windowLabels = normalizeWindowLabels(
+      rawLabels.map((label) => label.trim()),
+    );
     const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : makeId("lp");
     out.push({
       id,

@@ -157,6 +157,13 @@ function shortId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const INVISIBLE_NICKNAME_CHARS = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+/** Strip zero-width/bidi control characters and trim whitespace. */
+function sanitizeNickname(raw: string): string {
+  return raw.replace(INVISIBLE_NICKNAME_CHARS, "").trim();
+}
+
 function createDefaultRoomTeams(): RoomTeamsRuntime {
   return { enabled: false, teamCount: 2, teamNames: [], assignments: {} };
 }
@@ -205,7 +212,8 @@ export class RoomDO extends DurableObject<Env> {
   private readonly clubService: D1ClubService;
   private readonly gmClaimGraceMs: number;
   private roomCache: PersistedRoomState | null | undefined = undefined;
-  private readonly socketMessageTimestamps = new WeakMap<WebSocket, number[]>();
+  private readonly participantMessageTimestamps = new Map<string, number[]>();
+  private readonly stageMessageTimestamps = new WeakMap<WebSocket, number[]>();
   private readonly reactionTimestamps = new Map<string, number[]>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -499,7 +507,10 @@ export class RoomDO extends DurableObject<Env> {
     const now = Date.now();
     const roomId = generateId();
     const picked = pickRandomAvatar();
-    const nickname = input.nickname.trim();
+    const nickname = sanitizeNickname(input.nickname);
+    if (!nickname) {
+      throw new HttpError(400, "A nickname is required to create a room.", "NICKNAME_REQUIRED");
+    }
     const name = input.roomName?.trim() || `${nickname}'s Room`;
     const sessionScoringMode: SessionScoringMode = input.sessionScoringMode ?? "placement";
     const roomTeams = createDefaultRoomTeams();
@@ -596,13 +607,22 @@ export class RoomDO extends DurableObject<Env> {
     };
   }
 
-  private disambiguateNickname(room: PersistedRoomState, desired: string): string {
-    const taken = new Set(room.participants.map((p) => p.nickname.trim().toLowerCase()));
+  private disambiguateNickname(
+    room: PersistedRoomState,
+    desired: string,
+    excludeParticipantId?: string,
+  ): string {
+    const taken = new Set<string>();
+    for (const p of room.participants) {
+      if (excludeParticipantId && p.id === excludeParticipantId) continue;
+      taken.add(p.nickname.trim().toLowerCase());
+    }
     if (!taken.has(desired.toLowerCase())) return desired;
     let suffixNumber = 2;
     while (true) {
       const suffix = ` (${suffixNumber})`;
-      const base = desired.slice(0, Math.max(1, 24 - suffix.length)).trimEnd();
+      const maxBase = Math.max(1, 24 - suffix.length);
+      const base = Array.from(desired).slice(0, maxBase).join("").trimEnd();
       const candidate = `${base}${suffix}`;
       if (!taken.has(candidate.toLowerCase())) return candidate;
       suffixNumber += 1;
@@ -628,10 +648,13 @@ export class RoomDO extends DurableObject<Env> {
       if (existing) {
         let changed = false;
         if (input.nickname !== undefined) {
-          const nickname = input.nickname.trim();
+          const nickname = sanitizeNickname(input.nickname);
           if (nickname && nickname !== existing.nickname) {
-            existing.nickname = nickname;
-            changed = true;
+            const unique = this.disambiguateNickname(room, nickname, existing.id);
+            if (unique !== existing.nickname) {
+              existing.nickname = unique;
+              changed = true;
+            }
           }
         }
         if (input.avatarColor !== undefined && input.avatarColor !== existing.avatarColor) {
@@ -667,7 +690,8 @@ export class RoomDO extends DurableObject<Env> {
       }
     }
 
-    const rawNickname = (input.nickname?.trim() || profile?.displayName || "").trim();
+    const rawNickname =
+      sanitizeNickname(input.nickname ?? "") || sanitizeNickname(profile?.displayName ?? "");
     if (!rawNickname) {
       throw new HttpError(400, "A nickname is required to join.", "NICKNAME_REQUIRED");
     }
@@ -839,7 +863,9 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (!this.allowSocketMessage(ws)) {
+    const att = ws.deserializeAttachment() as SocketAttachment | null;
+    const participantKey = att?.kind === "participant" ? att.participantId : null;
+    if (!this.allowSocketMessage(participantKey, ws)) {
       this.sendError(ws, "RATE_LIMITED", "You are sending messages too quickly. Slow down.");
       return;
     }
@@ -872,7 +898,6 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
 
-    const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att || att.kind === "stage") {
       this.sendError(ws, "STAGE_READ_ONLY", "Stage connections are read-only.");
       return;
@@ -1261,6 +1286,7 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
     room.participants.splice(targetIdx, 1);
+    this.participantMessageTimestamps.delete(target.id);
 
     let teamsChanged = false;
     if (target.id in room.roomTeams.assignments) {
@@ -1620,6 +1646,7 @@ export class RoomDO extends DurableObject<Env> {
     room.lastActivityAt = now;
     for (const p of room.participants) {
       p.connected = false;
+      this.participantMessageTimestamps.delete(p.id);
     }
     this.saveRoom(room);
     await this.ctx.storage.deleteAlarm();
@@ -1655,10 +1682,13 @@ export class RoomDO extends DurableObject<Env> {
 
     let changed = false;
     if (msg.nickname !== undefined) {
-      const nickname = msg.nickname.trim();
-      if (nickname && nickname !== actor.nickname) {
-        actor.nickname = nickname;
-        changed = true;
+      const desired = sanitizeNickname(msg.nickname);
+      if (desired && desired !== actor.nickname) {
+        const nickname = this.disambiguateNickname(room, desired, actor.id);
+        if (nickname !== actor.nickname) {
+          actor.nickname = nickname;
+          changed = true;
+        }
       }
     }
     if (msg.avatarColor !== undefined && msg.avatarColor !== actor.avatarColor) {
@@ -1776,24 +1806,43 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
 
+    const competing = room.participants.filter((p) =>
+      isCompetingParticipant({ isGm: p.isGm, gmMode: p.gmMode }),
+    );
+    const connectedCompetingCount = competing.filter((p) => p.connected).length;
+    const competingCount = connectedCompetingCount > 0 ? connectedCompetingCount : competing.length;
+    const fitsRoom = (m: AnyServerGameModule): boolean =>
+      competingCount >= m.manifest.minPlayers && competingCount <= m.manifest.maxPlayers;
+
+    const requestedGameIds = msg.gameIds ?? [];
     const seen = new Set<string>();
     const explicitCandidates: string[] = [];
-    for (const gameId of msg.gameIds ?? []) {
+    for (const gameId of requestedGameIds) {
       if (!this.registry.has(gameId) || seen.has(gameId)) continue;
       seen.add(gameId);
+      const mod = this.registry.get(gameId);
+      if (!mod || !fitsRoom(mod)) continue;
       explicitCandidates.push(gameId);
     }
 
     let candidates = explicitCandidates;
     if (candidates.length < 2) {
-      const allModules = this.registry.list();
-      const connectedCount = room.participants.filter((p) => p.connected).length;
-      const eligible = allModules
-        .filter(
-          (m) => connectedCount >= m.manifest.minPlayers && connectedCount <= m.manifest.maxPlayers,
-        )
-        .map((m) => m.manifest.id);
-      candidates = eligible.length >= 2 ? eligible : allModules.map((m) => m.manifest.id);
+      if (requestedGameIds.length > 0 && explicitCandidates.length === 0) {
+        candidates = [];
+      } else {
+        candidates = this.registry
+          .list()
+          .filter((m) => fitsRoom(m))
+          .map((m) => m.manifest.id);
+      }
+    }
+    if (candidates.length === 0) {
+      this.sendError(
+        ws,
+        "NO_ELIGIBLE_GAMES",
+        `No selected game fits ${competingCount} competing player${competingCount === 1 ? "" : "s"}.`,
+      );
+      return;
     }
     if (candidates.length < 2) {
       this.sendError(ws, "NOT_ENOUGH_GAMES", "At least two games are needed to spin the wheel.");
@@ -1814,9 +1863,11 @@ export class RoomDO extends DurableObject<Env> {
           : room.gameConfigsByGameId[winnerGameId];
       if (candidateConfig !== undefined) {
         const parsed = this.parseConfig(winnerModule, candidateConfig, true);
-        config = parsed.ok ? parsed.config : this.normalizeDefaultConfig(winnerModule);
+        config = parsed.ok
+          ? this.normalizeConfigForRoomTeams(room, winnerModule, parsed.config, false)
+          : this.normalizeDefaultConfigWithRoomTeams(room, winnerModule);
       } else {
-        config = this.normalizeDefaultConfig(winnerModule);
+        config = this.normalizeDefaultConfigWithRoomTeams(room, winnerModule);
       }
       room.gameConfigsByGameId[winnerGameId] = config;
     }
@@ -2059,6 +2110,18 @@ export class RoomDO extends DurableObject<Env> {
           ),
         );
       }
+    }
+
+    const standingParticipantIds = new Set(standings.map((s) => s.participantId));
+    for (const p of room.participants) {
+      if (standingParticipantIds.has(p.id)) continue;
+      if (p.lastGameDelta === 0) continue;
+      p.lastGameDelta = 0;
+      statements.push(
+        this.env.DB.prepare("UPDATE room_participants SET last_game_delta = 0 WHERE id = ?").bind(
+          p.id,
+        ),
+      );
     }
 
     statements.push(
@@ -2664,17 +2727,28 @@ export class RoomDO extends DurableObject<Env> {
     safeSend(ws, { type: "error", code, message });
   }
 
-  private allowSocketMessage(ws: WebSocket): boolean {
+  private allowSocketMessage(participantId: string | null, ws: WebSocket): boolean {
     const now = Date.now();
     const windowStart = now - SOCKET_MESSAGE_WINDOW_MS;
-    const history = this.socketMessageTimestamps.get(ws) ?? [];
+    if (participantId) {
+      const history = this.participantMessageTimestamps.get(participantId) ?? [];
+      const recent = history.filter((t) => t >= windowStart);
+      if (recent.length >= SOCKET_MESSAGE_LIMIT) {
+        this.participantMessageTimestamps.set(participantId, recent);
+        return false;
+      }
+      recent.push(now);
+      this.participantMessageTimestamps.set(participantId, recent);
+      return true;
+    }
+    const history = this.stageMessageTimestamps.get(ws) ?? [];
     const recent = history.filter((t) => t >= windowStart);
     if (recent.length >= SOCKET_MESSAGE_LIMIT) {
-      this.socketMessageTimestamps.set(ws, recent);
+      this.stageMessageTimestamps.set(ws, recent);
       return false;
     }
     recent.push(now);
-    this.socketMessageTimestamps.set(ws, recent);
+    this.stageMessageTimestamps.set(ws, recent);
     return true;
   }
 

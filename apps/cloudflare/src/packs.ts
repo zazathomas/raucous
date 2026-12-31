@@ -82,9 +82,15 @@ const PACK_ITEM_VALIDATORS: Record<
 };
 
 function validatePackItems(gameId: string, items: unknown[]): unknown[] {
+  if (!Object.hasOwn(PACK_ITEM_VALIDATORS, gameId)) {
+    throw new HttpError(400, `Unknown gameId: ${gameId}`, "INVALID_GAME_ID");
+  }
   const entry = PACK_ITEM_VALIDATORS[gameId];
-  if (!entry) return items;
+  if (!entry) {
+    throw new HttpError(400, `Unknown gameId: ${gameId}`, "INVALID_GAME_ID");
+  }
   const { schema, label } = entry;
+  const seenIds = new Set<string>();
 
   return items.map((item, index) => {
     let candidate = item;
@@ -104,7 +110,21 @@ function validatePackItems(gameId: string, items: unknown[]): unknown[] {
         "INVALID_ITEMS",
       );
     }
-    return parsed.data;
+    let data = parsed.data;
+    if (isRecord(data)) {
+      let idValue = typeof data.id === "string" ? data.id : "";
+      if (idValue.trim().length === 0) {
+        idValue = generateId();
+        data = { ...data, id: idValue };
+      } else if (seenIds.has(idValue)) {
+        do {
+          idValue = generateId();
+        } while (seenIds.has(idValue));
+        data = { ...data, id: idValue };
+      }
+      seenIds.add(idValue);
+    }
+    return data;
   });
 }
 
@@ -381,7 +401,7 @@ export class D1PackService {
       throw new HttpError(
         403,
         "Only the Club Profile that created this pack can edit or delete it.",
-        "PACK_FORBIDDEN",
+        "FORBIDDEN",
       );
     }
   }

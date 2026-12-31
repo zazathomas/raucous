@@ -356,7 +356,7 @@ export function PackWorkshopModal({
       return;
     }
 
-    const title = (meta.title ?? importTitle).trim();
+    const title = (meta.title?.trim() ? meta.title : importTitle).trim();
     if (!title) {
       setImportError("Add a pack title, or include a \"title\" field in the JSON.");
       return;
@@ -365,9 +365,13 @@ export function PackWorkshopModal({
       setImportError("The JSON needs at least one item in its items list.");
       return;
     }
-    const description = (meta.description ?? importDescription).trim();
+    const description = (
+      meta.description?.trim() ? meta.description : importDescription
+    ).trim();
     const fallbackCategory = GAME_META[gameId].defaultCategory;
-    const category = (meta.category ?? importCategory).trim() || fallbackCategory;
+    const category =
+      (meta.category?.trim() ? meta.category : importCategory).trim() ||
+      fallbackCategory;
 
     let items: unknown[] = meta.items;
     if (gameId === "imposter") {

@@ -123,6 +123,8 @@ export interface GameWheelModalProps {
   manifests: readonly GameManifest[];
   isGm: boolean;
   dark?: boolean;
+  /** Connected competing players (non-moderating). Games needing more are ineligible. */
+  competingCount?: number;
   onSpin: (gameIds: string[]) => void;
   onPlayWinner?: (gameId: string) => void;
   onClose: () => void;
@@ -138,6 +140,7 @@ export function GameWheelModal({
   manifests,
   isGm,
   dark = false,
+  competingCount,
   onSpin,
   onPlayWinner,
   onClose,
@@ -152,14 +155,20 @@ export function GameWheelModal({
   const active = open || spin !== null;
   const effectiveSpin = spin !== null && spin.spinId !== ignoredSpinId ? spin : null;
 
-  const manifestIdsKey = useMemo(
-    () => manifests.map((m) => m.id).join(","),
-    [manifests],
+  const isEligible = (manifest: GameManifest) =>
+    competingCount === undefined || competingCount >= manifest.minPlayers;
+
+  const eligibleIds = useMemo(
+    () => manifests.filter(isEligible).map((m) => m.id),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [manifests, competingCount],
   );
+  const eligibleKey = eligibleIds.join(",");
 
   const idleSelected = useMemo(
-    () => manifests.filter((m) => selectedIds.includes(m.id)),
-    [manifests, selectedIds],
+    () => manifests.filter((m) => isEligible(m) && selectedIds.includes(m.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [manifests, selectedIds, competingCount],
   );
 
   const wheelEntries = useMemo<WheelEntry[]>(() => {
@@ -181,14 +190,14 @@ export function GameWheelModal({
 
   /* ----------------------------- Effects ----------------------------- */
 
-  // Reset the picker to all games whenever the wheel opens idle or returns to idle.
+  // Reset the picker to all eligible games whenever the wheel opens idle or returns to idle.
   const spinKey = effectiveSpin?.spinId ?? null;
   useEffect(() => {
     if (!active) return;
     if (spinKey === null) {
-      setSelectedIds(manifestIdsKey ? manifestIdsKey.split(",") : []);
+      setSelectedIds(eligibleKey ? eligibleKey.split(",") : []);
     }
-  }, [active, spinKey, manifestIdsKey]);
+  }, [active, spinKey, eligibleKey]);
 
   useEffect(() => {
     if (spin === null) setIgnoredSpinId(null);
@@ -291,6 +300,8 @@ export function GameWheelModal({
   /* ----------------------------- Handlers ---------------------------- */
 
   const handleToggle = (gameId: string) => {
+    const manifest = manifests.find((m) => m.id === gameId);
+    if (manifest && !isEligible(manifest)) return;
     hapticTap();
     setSelectedIds((prev) =>
       prev.includes(gameId) ? prev.filter((id) => id !== gameId) : [...prev, gameId],
@@ -301,7 +312,7 @@ export function GameWheelModal({
     if (idleSelected.length < 2) return;
     unlockAudio();
     hapticTap();
-    onSpin(manifests.filter((m) => selectedIds.includes(m.id)).map((m) => m.id));
+    onSpin(idleSelected.map((m) => m.id));
   };
 
   const handleSpinAgain = () => {
@@ -312,7 +323,7 @@ export function GameWheelModal({
     }
     setLanded(false);
     setRotation(0);
-    setSelectedIds(manifests.map((m) => m.id));
+    setSelectedIds(eligibleIds);
   };
 
   const handlePlayWinner = () => {
@@ -532,7 +543,7 @@ export function GameWheelModal({
 
               {/* Top pointer clapper */}
               <path
-                d="M 160 58 L 139 10 L 181 10 Z"
+                d="M 160 39 L 143 8 L 177 8 Z"
                 fill="#E6A23C"
                 stroke={dark ? "#1C1714" : "#FFFFFF"}
                 strokeWidth={3}
@@ -679,12 +690,15 @@ export function GameWheelModal({
               </p>
               <div className="grid max-h-[30dvh] grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
                 {manifests.map((manifest) => {
-                  const checked = selectedIds.includes(manifest.id);
+                  const ineligible = !isEligible(manifest);
+                  const checked = !ineligible && selectedIds.includes(manifest.id);
                   return (
                     <button
                       key={manifest.id}
                       type="button"
                       onClick={() => handleToggle(manifest.id)}
+                      disabled={ineligible}
+                      aria-disabled={ineligible || undefined}
                       aria-pressed={checked}
                       className={cn(
                         "flex min-h-[48px] w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/40",
@@ -693,6 +707,7 @@ export function GameWheelModal({
                           : "border-line bg-card text-ink",
                         checked &&
                           (dark ? "border-[#FAF6EF]" : "border-ink/60 bg-card-alt"),
+                        ineligible && "cursor-not-allowed opacity-45",
                       )}
                       style={checked ? { boxShadow: "0 0 0 2px " + manifest.accentColor + "66" } : undefined}
                     >
@@ -709,10 +724,18 @@ export function GameWheelModal({
                         <span
                           className={cn(
                             "block truncate text-xs leading-tight",
-                            dark ? "text-[#B8AEA3]" : "text-stone",
+                            ineligible
+                              ? dark
+                                ? "font-bold text-[#E7B44E]"
+                                : "font-bold text-terracotta"
+                              : dark
+                                ? "text-[#B8AEA3]"
+                                : "text-stone",
                           )}
                         >
-                          {manifest.tagline}
+                          {ineligible
+                            ? `${manifest.minPlayers}+ players`
+                            : manifest.tagline}
                         </span>
                       </span>
                       <span

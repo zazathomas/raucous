@@ -58,11 +58,15 @@ const PACK_ITEM_VALIDATORS: Record<string, { schema: { safeParse: (v: unknown) =
 };
 
 function validatePackItems(gameId: string, items: unknown[]): unknown[] {
+  if (!Object.hasOwn(PACK_ITEM_VALIDATORS, gameId)) {
+    throw new HttpError(400, `Unknown gameId: ${gameId}`, "INVALID_GAME_ID");
+  }
   const entry = PACK_ITEM_VALIDATORS[gameId];
   if (!entry) {
-    return items;
+    throw new HttpError(400, `Unknown gameId: ${gameId}`, "INVALID_GAME_ID");
   }
   const { schema, label } = entry;
+  const seenIds = new Set<string>();
 
   return items.map((item, index) => {
     let candidate = item;
@@ -82,7 +86,21 @@ function validatePackItems(gameId: string, items: unknown[]): unknown[] {
         "INVALID_ITEMS",
       );
     }
-    return parsed.data;
+    let data = parsed.data;
+    if (isRecord(data)) {
+      let idValue = typeof data.id === "string" ? data.id : "";
+      if (idValue.trim().length === 0) {
+        idValue = generateId();
+        data = { ...data, id: idValue };
+      } else if (seenIds.has(idValue)) {
+        do {
+          idValue = generateId();
+        } while (seenIds.has(idValue));
+        data = { ...data, id: idValue };
+      }
+      seenIds.add(idValue);
+    }
+    return data;
   });
 }
 

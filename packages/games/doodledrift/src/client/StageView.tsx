@@ -112,9 +112,9 @@ function StandingRow({ rank, name, score, detail, colorHex, avatar, large }: { r
 function TrailRow({ icon: Icon, tone, title, author, text, current }: { icon: LucideIcon; tone: Tone; title: string; author: string; text: string; current: boolean }) {
   const t = TONES[tone];
   return (
-    <div className={current ? "dd-tv-pop" : undefined} style={{ ...ROW, gap: 9, padding: "6px 10px", borderRadius: 12, background: current ? t.bg : STAGE.cardAlt, border: `1.5px solid ${current ? t.border : STAGE.border}`, flexShrink: 0 }}>
-      <span aria-hidden="true" className="dd-tv-hit" style={{ width: 30, height: 30, borderRadius: 9, background: t.bg, border: `1px solid ${t.border}`, color: t.text }}><Icon size={16} /></span>
-      <div style={{ ...COL, flex: 1, gap: 1 }}><div style={{ ...ROW, gap: 6 }}><span className="dd-tv-meta" style={{ letterSpacing: "0.08em", color: t.text }}>{title}</span><span style={{ ...ELL, fontSize: 12, fontWeight: 800, color: STAGE.muted }}>{author}</span></div><span style={{ ...ELL, fontSize: 14, fontWeight: 700, color: current ? STAGE.text : STAGE.muted }}>{text}</span></div>
+    <div className={current ? "dd-tv-pop" : undefined} style={{ ...ROW, gap: 7, padding: "4px 8px", borderRadius: 10, lineHeight: 1.2, background: current ? t.bg : STAGE.cardAlt, border: `1.5px solid ${current ? t.border : STAGE.border}`, flexShrink: 0 }}>
+      <span aria-hidden="true" className="dd-tv-hit" style={{ width: 24, height: 24, borderRadius: 7, background: t.bg, border: `1px solid ${t.border}`, color: t.text }}><Icon size={13} /></span>
+      <div style={{ ...COL, flex: 1, gap: 1, minWidth: 0 }}><div style={{ ...ROW, gap: 5, lineHeight: 1.2 }}><span className="dd-tv-meta" style={{ fontSize: 11, lineHeight: 1.2, letterSpacing: "0.08em", color: t.text }}>{title}</span><span style={{ ...ELL, fontSize: 11, lineHeight: 1.2, fontWeight: 800, color: STAGE.muted }}>{author}</span></div><span style={{ ...ELL, fontSize: 13, lineHeight: 1.2, fontWeight: 700, color: current ? STAGE.text : STAGE.muted }}>{text}</span></div>
     </div>
   );
 }
@@ -359,9 +359,9 @@ function PremiereSidebar({ view, chain }: { view: DoodleDriftView; chain: Doodle
   const total = Math.max(0, chain.totalBeats - 1);
   return (
     <aside style={{ ...COL, gap: 10, minHeight: 0 }}>
-      <Card style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+      <Card style={{ flex: 1, minHeight: 0, overflow: "hidden", gap: 6, padding: "10px 14px" }}>
         <CardHead icon={Layers} title="Chain Trail" right={<Pill style={TAB}>{Math.min(chain.entries.length, total)} / {total} beats</Pill>} />
-        <div style={{ ...COL, gap: 6, minHeight: 0, overflow: "hidden" }}>
+        <div style={{ ...COL, gap: 4, minHeight: 0, overflow: "hidden" }}>
           <TrailRow icon={Lightbulb} tone="coral" title="Prompt" author={chain.ownerName} text={chain.originalPrompt} current={chain.revealedBeat === 0} />
           {chain.entries.map((e, i) => {
             const m = STEPS[e.kind];

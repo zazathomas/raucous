@@ -452,13 +452,6 @@ function ActiveStepModPanel({
         </div>
       </section>
 
-      <ModPreviewGrid
-        previews={previews}
-        dispatch={dispatch}
-        title="Moderation Preview"
-        emptyText="Live sketches and captions appear here the moment doodlers seal them."
-      />
-
       {canModerate ? (
         <div className="dd-stack" style={{ gap: 6 }}>
           <div
@@ -473,8 +466,13 @@ function ActiveStepModPanel({
             <button
               type="button"
               className="dd-btn dd-btn-primary"
-              disabled={view.paused}
-              onClick={() => dispatch({ type: "gm_advance_step" })}
+              disabled={view.paused || view.currentStepIndex < 0}
+              onClick={() =>
+                dispatch({
+                  type: "gm_advance_step",
+                  expectedStepIndex: view.currentStepIndex,
+                })
+              }
               style={{ minHeight: 46, fontSize: 13, padding: "8px 10px" }}
             >
               <FastForward size={15} aria-hidden="true" /> Advance Step
@@ -498,6 +496,13 @@ function ActiveStepModPanel({
           </div>
         </div>
       ) : null}
+
+      <ModPreviewGrid
+        previews={previews}
+        dispatch={dispatch}
+        title="Moderation Preview"
+        emptyText="Live sketches and captions appear here the moment doodlers seal them."
+      />
     </div>
   );
 }
@@ -653,7 +658,13 @@ function PremiereModPanel({
               type="button"
               className="dd-btn dd-btn-primary"
               disabled={view.paused}
-              onClick={() => dispatch({ type: "gm_next_beat" })}
+              onClick={() =>
+                dispatch({
+                  type: "gm_next_beat",
+                  expectedChainIndex: premiere.chainNumber - 1,
+                  expectedBeat: premiere.revealedBeat,
+                })
+              }
               style={{ minHeight: 46, fontSize: 13, padding: "8px 10px" }}
             >
               <Play size={15} aria-hidden="true" /> Next Beat
@@ -662,7 +673,12 @@ function PremiereModPanel({
               type="button"
               className="dd-btn dd-btn-ghost"
               disabled={view.paused}
-              onClick={() => dispatch({ type: "gm_next_chain" })}
+              onClick={() =>
+                dispatch({
+                  type: "gm_next_chain",
+                  expectedChainIndex: premiere.chainNumber - 1,
+                })
+              }
               style={{ minHeight: 46, fontSize: 13, padding: "8px 10px" }}
             >
               <FastForward size={15} aria-hidden="true" /> Next Chain

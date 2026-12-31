@@ -214,6 +214,8 @@ html[data-theme="riso"] .dd-canvas-shell {
   font-weight: 700;
   line-height: 1.15;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
 .dd-hud-chip--accent {

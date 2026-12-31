@@ -1252,7 +1252,7 @@ export function DoodleDriftSetupPanel({
                       onBlur={() => commitTeamName(index)}
                       style={{
                         fontFamily: "inherit",
-                        fontSize: 15,
+                        fontSize: 16,
                         fontWeight: 700,
                         color: "var(--dd-ink)",
                         background: "var(--dd-card)",

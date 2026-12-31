@@ -271,28 +271,28 @@ export function contentPackFullSchema<TItem extends z.ZodTypeAny>(itemSchema: TI
 
 export const CreatePackRequestSchema = z.object({
   gameId: z.string().min(1),
-  title: z.string().min(1),
-  description: z.string(),
-  category: z.string(),
-  items: z.array(z.unknown()).min(1),
+  title: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(320),
+  category: z.string().trim().max(80),
+  items: z.array(z.unknown()).min(1).max(250),
   clubProfileToken: z.string().optional(),
 });
 export type CreatePackRequest = z.infer<typeof CreatePackRequestSchema>;
 
 export const UpdatePackRequestSchema = z.object({
-  title: z.string().min(1).optional(),
-  description: z.string().optional(),
-  category: z.string().optional(),
-  items: z.array(z.unknown()).min(1).optional(),
+  title: z.string().trim().min(1).max(120).optional(),
+  description: z.string().trim().max(320).optional(),
+  category: z.string().trim().max(80).optional(),
+  items: z.array(z.unknown()).min(1).max(250).optional(),
 });
 export type UpdatePackRequest = z.infer<typeof UpdatePackRequestSchema>;
 
 export const ImportPackRequestSchema = z.object({
   gameId: z.string().min(1),
-  title: z.string().min(1),
-  description: z.string().optional(),
-  category: z.string().optional(),
-  items: z.array(z.unknown()).min(1),
+  title: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(320).optional(),
+  category: z.string().trim().max(80).optional(),
+  items: z.array(z.unknown()).min(1).max(250),
   clubProfileToken: z.string().optional(),
 });
 export type ImportPackRequest = z.infer<typeof ImportPackRequestSchema>;

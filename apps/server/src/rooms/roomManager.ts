@@ -275,6 +275,13 @@ function shortId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const INVISIBLE_NICKNAME_CHARS = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+/** Strip zero-width/bidi control characters and trim whitespace. */
+function sanitizeNickname(raw: string): string {
+  return raw.replace(INVISIBLE_NICKNAME_CHARS, "").trim();
+}
+
 export class RoomManager {
   private readonly db: Database;
   private readonly registry: ServerGameRegistry;
@@ -284,7 +291,8 @@ export class RoomManager {
   private readonly gmClaimGraceMs: number;
   private readonly idleRoomEvictMs: number;
   private sweepTimer: NodeJS.Timeout | null = null;
-  private readonly socketMessageTimestamps = new Map<SocketLike, number[]>();
+  private readonly participantMessageTimestamps = new Map<string, number[]>();
+  private readonly stageMessageTimestamps = new WeakMap<SocketLike, number[]>();
   private readonly reactionTimestamps = new Map<string, number[]>();
   private readonly random: () => number = Math.random;
 
@@ -309,16 +317,22 @@ export class RoomManager {
    * already uses the same name (case-insensitive), appends " (2)", " (3)", …
    * while keeping the final nickname within 24 characters.
    */
-  private disambiguateNickname(room: RoomRuntime, desired: string): string {
+  private disambiguateNickname(
+    room: RoomRuntime,
+    desired: string,
+    excludeParticipantId?: string,
+  ): string {
     const taken = new Set<string>();
     for (const participant of room.participants.values()) {
+      if (excludeParticipantId && participant.id === excludeParticipantId) continue;
       taken.add(participant.nickname.trim().toLowerCase());
     }
     if (!taken.has(desired.toLowerCase())) return desired;
     let suffixNumber = 2;
     while (true) {
       const suffix = ` (${suffixNumber})`;
-      const base = desired.slice(0, Math.max(1, 24 - suffix.length)).trimEnd();
+      const maxBase = Math.max(1, 24 - suffix.length);
+      const base = Array.from(desired).slice(0, maxBase).join("").trimEnd();
       const candidate = `${base}${suffix}`;
       if (!taken.has(candidate.toLowerCase())) return candidate;
       suffixNumber += 1;
@@ -339,7 +353,10 @@ export class RoomManager {
       ? this.clubService.getProfileByToken(input.clubProfileToken)
       : null;
     const picked = pickRandomAvatar();
-    const nickname = input.nickname.trim();
+    const nickname = sanitizeNickname(input.nickname);
+    if (!nickname) {
+      throw new HttpError(400, "A nickname is required to create a room.", "NICKNAME_REQUIRED");
+    }
     const name = input.roomName?.trim() || `${nickname}'s Room`;
     const sessionScoringMode: SessionScoringMode = input.sessionScoringMode ?? "placement";
 
@@ -449,10 +466,13 @@ export class RoomManager {
       if (existing) {
         let changed = false;
         if (input.nickname !== undefined) {
-          const nickname = input.nickname.trim();
+          const nickname = sanitizeNickname(input.nickname);
           if (nickname && nickname !== existing.nickname) {
-            existing.nickname = nickname;
-            changed = true;
+            const unique = this.disambiguateNickname(room, nickname, existing.id);
+            if (unique !== existing.nickname) {
+              existing.nickname = unique;
+              changed = true;
+            }
           }
         }
         if (input.avatarColor !== undefined && input.avatarColor !== existing.avatarColor) {
@@ -486,7 +506,8 @@ export class RoomManager {
       }
     }
 
-    const rawNickname = (input.nickname?.trim() || profile?.displayName || "").trim();
+    const rawNickname =
+      sanitizeNickname(input.nickname ?? "") || sanitizeNickname(profile?.displayName ?? "");
     if (!rawNickname) {
       throw new HttpError(400, "A nickname is required to join.", "NICKNAME_REQUIRED");
     }
@@ -612,7 +633,6 @@ export class RoomManager {
   }
 
   detachSocket(code: string, socket: SocketLike): void {
-    this.socketMessageTimestamps.delete(socket);
     const room = this.roomsByCode.get(normalizeRoomCode(code));
     if (!room) return;
     room.lastActivityAt = Date.now();
@@ -662,6 +682,9 @@ export class RoomManager {
         this.clearGameTimers(room.activeGame);
         room.activeGame = null;
       }
+      for (const participant of room.participants.values()) {
+        this.participantMessageTimestamps.delete(participant.id);
+      }
       this.roomsByCode.delete(code);
       removed += 1;
     }
@@ -673,7 +696,7 @@ export class RoomManager {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
     }
-    this.socketMessageTimestamps.clear();
+    this.participantMessageTimestamps.clear();
     this.reactionTimestamps.clear();
     for (const room of this.roomsByCode.values()) {
       if (room.activeGame) {
@@ -697,7 +720,7 @@ export class RoomManager {
   /* ------------------------------------------------------------------ */
 
   handleClientMessage(code: string, conn: ClientConnection, rawData: unknown): void {
-    if (!this.allowSocketMessage(conn.socket)) {
+    if (!this.allowSocketMessage(conn)) {
       this.sendError(conn.socket, "RATE_LIMITED", "You are sending messages too quickly. Slow down.");
       return;
     }
@@ -1077,6 +1100,7 @@ export class RoomManager {
     }
 
     room.participants.delete(target.id);
+    this.participantMessageTimestamps.delete(target.id);
     this.db.delete(roomParticipants).where(eq(roomParticipants.id, target.id)).run();
     if (target.id in room.roomTeams.assignments) {
       delete room.roomTeams.assignments[target.id];
@@ -1440,11 +1464,11 @@ export class RoomManager {
     room.stageSockets.clear();
     for (const participant of room.participants.values()) {
       participant.connected = false;
+      this.participantMessageTimestamps.delete(participant.id);
     }
     this.roomsByCode.delete(room.code);
 
     for (const s of socketsToClose) {
-      this.socketMessageTimestamps.delete(s);
       this.sendError(s, "ROOM_CLOSED", message);
       try {
         s.close(4010, "ROOM_CLOSED");
@@ -1474,10 +1498,13 @@ export class RoomManager {
 
     let changed = false;
     if (msg.nickname !== undefined) {
-      const nickname = msg.nickname.trim();
-      if (nickname && nickname !== actor.nickname) {
-        actor.nickname = nickname;
-        changed = true;
+      const desired = sanitizeNickname(msg.nickname);
+      if (desired && desired !== actor.nickname) {
+        const nickname = this.disambiguateNickname(room, desired, actor.id);
+        if (nickname !== actor.nickname) {
+          actor.nickname = nickname;
+          changed = true;
+        }
       }
     }
     if (msg.avatarColor !== undefined && msg.avatarColor !== actor.avatarColor) {
@@ -1595,29 +1622,45 @@ export class RoomManager {
       return;
     }
 
+    const competing = [...room.participants.values()].filter((p) =>
+      isCompetingParticipant({ isGm: p.isGm, gmMode: p.gmMode }),
+    );
+    const connectedCompetingCount = competing.filter((p) => p.connected).length;
+    const competingCount = connectedCompetingCount > 0 ? connectedCompetingCount : competing.length;
+    const fitsRoom = (mod: AnyServerGameModule): boolean =>
+      competingCount >= mod.manifest.minPlayers && competingCount <= mod.manifest.maxPlayers;
+
+    const requestedGameIds = msg.gameIds ?? [];
     const seen = new Set<string>();
     const explicitCandidates: string[] = [];
-    for (const gameId of msg.gameIds ?? []) {
+    for (const gameId of requestedGameIds) {
       if (!this.registry.has(gameId) || seen.has(gameId)) continue;
       seen.add(gameId);
+      const mod = this.registry.get(gameId);
+      if (!mod || !fitsRoom(mod)) continue;
       explicitCandidates.push(gameId);
     }
 
     let candidates = explicitCandidates;
     if (candidates.length < 2) {
-      const allModules = this.registry.list();
-      const connectedCount = [...room.participants.values()].filter((p) => p.connected).length;
-      const eligible = allModules
-        .filter(
-          (mod) =>
-            connectedCount >= mod.manifest.minPlayers &&
-            connectedCount <= mod.manifest.maxPlayers,
-        )
-        .map((mod) => mod.manifest.id);
-      candidates =
-        eligible.length >= 2 ? eligible : allModules.map((mod) => mod.manifest.id);
+      if (requestedGameIds.length > 0 && explicitCandidates.length === 0) {
+        candidates = [];
+      } else {
+        candidates = this.registry
+          .list()
+          .filter((mod) => fitsRoom(mod))
+          .map((mod) => mod.manifest.id);
+      }
     }
 
+    if (candidates.length === 0) {
+      this.sendError(
+        socket,
+        "NO_ELIGIBLE_GAMES",
+        `No selected game fits ${competingCount} competing player${competingCount === 1 ? "" : "s"}.`,
+      );
+      return;
+    }
     if (candidates.length < 2) {
       this.sendError(socket, "NOT_ENOUGH_GAMES", "At least two games are needed to spin the wheel.");
       return;
@@ -1638,9 +1681,11 @@ export class RoomManager {
           : room.gameConfigsByGameId.get(winnerGameId);
       if (candidateConfig !== undefined) {
         const parsed = this.parseConfig(winnerModule, candidateConfig, true);
-        config = parsed.ok ? parsed.config : this.normalizeDefaultConfig(winnerModule);
+        config = parsed.ok
+          ? this.normalizeConfigForRoomTeams(room, winnerModule, parsed.config, false)
+          : this.normalizeDefaultConfigWithRoomTeams(room, winnerModule);
       } else {
-        config = this.normalizeDefaultConfig(winnerModule);
+        config = this.normalizeDefaultConfigWithRoomTeams(room, winnerModule);
       }
       room.gameConfigsByGameId.set(winnerGameId, config);
     }
@@ -1975,6 +2020,18 @@ export class RoomManager {
           .where(eq(roomParticipants.id, participant.id))
           .run();
       }
+    }
+
+    const standingParticipantIds = new Set(standings.map((s) => s.participantId));
+    for (const participant of room.participants.values()) {
+      if (standingParticipantIds.has(participant.id)) continue;
+      if (participant.lastGameDelta === 0) continue;
+      participant.lastGameDelta = 0;
+      this.db
+        .update(roomParticipants)
+        .set({ lastGameDelta: 0 })
+        .where(eq(roomParticipants.id, participant.id))
+        .run();
     }
 
     this.db
@@ -2623,21 +2680,37 @@ export class RoomManager {
     room.allGmsDisconnectedSince = null;
   }
 
-  private allowSocketMessage(socket: SocketLike): boolean {
+  private allowSocketMessage(conn: ClientConnection): boolean {
     const now = Date.now();
     const windowStart = now - SOCKET_MESSAGE_WINDOW_MS;
-    const history = this.socketMessageTimestamps.get(socket) ?? [];
+    if (conn.kind === "participant") {
+      const key = conn.participantId;
+      const history = this.participantMessageTimestamps.get(key) ?? [];
+      let firstKept = 0;
+      while (firstKept < history.length && (history[firstKept] ?? 0) < windowStart) {
+        firstKept += 1;
+      }
+      const recent = firstKept > 0 ? history.slice(firstKept) : history;
+      if (recent.length >= SOCKET_MESSAGE_LIMIT) {
+        this.participantMessageTimestamps.set(key, recent);
+        return false;
+      }
+      recent.push(now);
+      this.participantMessageTimestamps.set(key, recent);
+      return true;
+    }
+    const history = this.stageMessageTimestamps.get(conn.socket) ?? [];
     let firstKept = 0;
     while (firstKept < history.length && (history[firstKept] ?? 0) < windowStart) {
       firstKept += 1;
     }
     const recent = firstKept > 0 ? history.slice(firstKept) : history;
     if (recent.length >= SOCKET_MESSAGE_LIMIT) {
-      this.socketMessageTimestamps.set(socket, recent);
+      this.stageMessageTimestamps.set(conn.socket, recent);
       return false;
     }
     recent.push(now);
-    this.socketMessageTimestamps.set(socket, recent);
+    this.stageMessageTimestamps.set(conn.socket, recent);
     return true;
   }
 

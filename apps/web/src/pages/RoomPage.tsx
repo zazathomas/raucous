@@ -738,9 +738,17 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   const packsForGame = packs.filter((pack) => pack.gameId === selectedGameId);
   const SetupPanel = selectedModule?.SetupPanel ?? null;
 
-  const competingCount = room.participants.filter((participant) =>
+  const competingParticipants = room.participants.filter((participant) =>
     participant.isGm ? participant.gmMode === "playing" : true,
+  );
+  const competingCount = competingParticipants.length;
+  const connectedCompetingCount = competingParticipants.filter(
+    (participant) => participant.connected,
   ).length;
+  // Wheel eligibility prefers connected players, falling back to all competing
+  // participants when nobody is currently connected.
+  const wheelCompetingCount =
+    connectedCompetingCount > 0 ? connectedCompetingCount : competingCount;
   const minPlayers = selectedManifest?.minPlayers ?? 1;
   const canStart = isGm && selectedManifest !== null && competingCount >= minPlayers;
 
@@ -846,17 +854,20 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   const activeLeaderboardTop = (activeGame?.leaderboard?.entries ?? []).slice(0, 3);
   const activeMinPlayers = activeGame?.manifest.minPlayers ?? 1;
   const rematchBlockedReason =
-    isGm && gameFinished && activeGame && competingCount < activeMinPlayers
+    isGm &&
+    gameFinished &&
+    activeGame &&
+    connectedCompetingCount < activeMinPlayers
       ? `${activeGame.manifest.name} needs at least ${activeMinPlayers} competing ${
           activeMinPlayers === 1 ? "player" : "players"
-        } — ${competingCount} in play right now.`
+        } — ${connectedCompetingCount} connected right now.`
       : null;
   const canSwitchToPlayingToRematch =
     isGm &&
     gameFinished &&
     selfGmMode === "moderating" &&
-    competingCount < activeMinPlayers &&
-    competingCount + 1 >= activeMinPlayers;
+    connectedCompetingCount < activeMinPlayers &&
+    connectedCompetingCount + 1 >= activeMinPlayers;
   const handleSwitchToPlayingAndRematch = () => {
     if (!activeGame) return;
     const rematchGameId = activeGame.gameId;
@@ -2974,6 +2985,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
         spin={activeWheelSpin}
         manifests={GAME_MANIFESTS}
         isGm={isGm}
+        competingCount={wheelCompetingCount}
         onSpin={(gameIds) => send({ type: "room:spin_wheel", gameIds })}
         onPlayWinner={() => {
           setWheelOpen(false);

@@ -164,6 +164,21 @@ function nonCompetingParticipantIds(state: LastPeekState): string[] {
     .map((participant) => participant.id);
 }
 
+/**
+ * Format label for the exchange currently in progress. Newly-benched
+ * mid-exchange joiners/rejoiners have an empty sightline and sit the current
+ * exchange out, so they must not flip a 1v1 Duel into Free-for-All mid-clock.
+ */
+function formatLabelForState(state: LastPeekState): LastPeekFormatLabel {
+  const active = activeCompetingIds(state);
+  let count = active.length;
+  if (state.phase === "aiming" || state.phase === "reveal") {
+    const inExchange = active.filter((id) => (state.sightlines[id]?.length ?? 0) > 0);
+    if (inExchange.length > 0) count = inExchange.length;
+  }
+  return computeFormatLabel(state.config.mode, count);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Config normalization                                                       */
 /* -------------------------------------------------------------------------- */
@@ -810,7 +825,42 @@ function rankedPlayers(state: LastPeekState): RankedPlayerRow[] {
       b.dodges - a.dodges ||
       a.nickname.localeCompare(b.nickname),
   );
-  return rows.map((player, index) => ({ player, rank: index + 1 }));
+  const ranked: RankedPlayerRow[] = [];
+  let previous: LastPeekPlayerRecord | null = null;
+  let previousRank = 1;
+  rows.forEach((player, index) => {
+    const tied =
+      previous !== null &&
+      player.score === previous.score &&
+      player.hits === previous.hits &&
+      player.dodges === previous.dodges;
+    const rank = tied ? previousRank : index + 1;
+    ranked.push({ player, rank });
+    previous = player;
+    previousRank = rank;
+  });
+  return ranked;
+}
+
+function rankTeams(teams: readonly LastPeekTeamRecord[]): Map<string, number> {
+  const sorted = [...teams].sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.rawPoints - a.rawPoints ||
+      b.hits - a.hits ||
+      a.name.localeCompare(b.name),
+  );
+  const ranks = new Map<string, number>();
+  let previousScore: number | null = null;
+  let previousRank = 1;
+  sorted.forEach((team, index) => {
+    const rank =
+      previousScore !== null && team.score === previousScore ? previousRank : index + 1;
+    ranks.set(team.teamId, rank);
+    previousScore = team.score;
+    previousRank = rank;
+  });
+  return ranks;
 }
 
 function computeAwards(state: LastPeekState): LastPeekAward[] {
@@ -935,13 +985,21 @@ function buildFinalResult(
   awards: readonly LastPeekAward[],
 ): GameFinalResult {
   const ranked = rankedPlayers(state);
+  const teamRanks =
+    state.config.mode === "teams" && state.teams.length > 0
+      ? rankTeams(state.teams)
+      : null;
   const standings: GameStandingResult[] = ranked.map(({ player, rank }) => {
     const team =
       state.config.mode === "teams" ? findTeamForPlayer(state.teams, player) : undefined;
+    const resolvedRank =
+      team && !player.departed && teamRanks
+        ? (teamRanks.get(team.teamId) ?? rank)
+        : rank;
     const row: GameStandingResult = {
       participantId: player.id,
       rawScore: player.score,
-      rank,
+      rank: resolvedRank,
     };
     if (team) {
       row.teamId = team.teamId;
@@ -1456,6 +1514,7 @@ function advanceFromReveal(
     sightlines: computeSightlines(nextState, nextExchange),
   };
   nextState = applyHotWindows(nextState, ctx.random);
+  nextState = { ...nextState, formatLabel: formatLabelForState(nextState) };
 
   const effects: GameEffect[] = [
     { type: "clear_timer", timerId: LASTPEEK_REVEAL_TIMER_ID },
@@ -1494,7 +1553,7 @@ function prepareAimingExchange(
     sightlines: computeSightlines(state, exchangeNumber),
   };
   nextState = applyHotWindows(nextState, random);
-  return nextState;
+  return { ...nextState, formatLabel: formatLabelForState(nextState) };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2153,8 +2212,14 @@ export const lastpeekServerModule = defineServerGameModule<
           };
           roster = { ...roster, [event.participantId]: updated };
           if (isCompetingParticipant(updated)) {
-            upsertCompetingPlayer(updated);
-            ensureAimingSetup(event.participantId);
+            // An offline former moderating GM demoted by a GM claim must not
+            // materialize a ghost player record, squad slot or sightline.
+            const offlineDemotedGm =
+              !updated.connected && !state.players[event.participantId];
+            if (!offlineDemotedGm) {
+              upsertCompetingPlayer(updated);
+              ensureAimingSetup(event.participantId);
+            }
           } else {
             const record = players[event.participantId];
             if (
@@ -2191,10 +2256,7 @@ export const lastpeekServerModule = defineServerGameModule<
     };
     let nextState: LastPeekState = {
       ...baseState,
-      formatLabel: computeFormatLabel(
-        state.config.mode,
-        activeCompetingIds(baseState).length,
-      ),
+      formatLabel: formatLabelForState(baseState),
     };
     if (isTeams && nextState.teams.length > 0) {
       nextState = {
@@ -2308,10 +2370,7 @@ export const lastpeekServerModule = defineServerGameModule<
     const view: LastPeekView = {
       gameId: LASTPEEK_GAME_ID,
       phase: state.phase,
-      formatLabel: computeFormatLabel(
-        state.config.mode,
-        activeCompetingIds(state).length,
-      ),
+      formatLabel: formatLabelForState(state),
       mode: state.config.mode,
       exchangeNumber: state.exchangeNumber,
       totalExchanges: state.config.exchangeCount,
@@ -2368,6 +2427,53 @@ export const lastpeekServerModule = defineServerGameModule<
               Math.max(1, state.exchangeNumber),
               Math.max(1, state.config.exchangeCount),
             )} of ${state.config.exchangeCount}`;
+
+    if (state.config.mode === "teams" && state.teams.length > 0) {
+      const nonEmptyTeams = state.teams.filter((team) =>
+        team.memberIds.some((id) => {
+          const player = state.players[id];
+          return player !== undefined && !player.departed;
+        }),
+      );
+      const leaderboardTeams = nonEmptyTeams.length > 0 ? nonEmptyTeams : state.teams;
+      const sortedTeams = [...leaderboardTeams].sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.rawPoints - a.rawPoints ||
+          b.hits - a.hits ||
+          a.name.localeCompare(b.name),
+      );
+      let previousScore: number | null = null;
+      let previousRank = 1;
+      const teamEntries: LeaderboardEntry[] = sortedTeams.map((team, index) => {
+        const rank =
+          previousScore !== null && team.score === previousScore
+            ? previousRank
+            : index + 1;
+        previousScore = team.score;
+        previousRank = rank;
+        return {
+          id: team.teamId,
+          label: team.name,
+          avatarColor: team.colorId,
+          teamId: team.teamId,
+          teamName: team.name,
+          teamColor: team.color,
+          memberIds: [...team.memberIds],
+          score: team.score,
+          delta: 0,
+          rank,
+          badge: `${team.hits} hits`,
+        };
+      });
+      return {
+        title: "Squad Standings",
+        subtitle,
+        unit: "pts",
+        mode: "team",
+        entries: teamEntries,
+      };
+    }
 
     const entries: LeaderboardEntry[] = ranked.map(({ player, rank }) => {
       const team =

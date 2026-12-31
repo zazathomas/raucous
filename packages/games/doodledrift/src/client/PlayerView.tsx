@@ -896,7 +896,7 @@ function InterpretStep({
         onChange={(event) => setCaption(event.target.value.slice(0, 100))}
         style={{
           fontFamily: "inherit",
-          fontSize: 15,
+          fontSize: 16,
           fontWeight: 700,
           color: "var(--dd-ink)",
           background: "var(--dd-card)",
@@ -1234,7 +1234,13 @@ function PremierePanel({
             type="button"
             className="dd-btn dd-btn-primary"
             disabled={view.paused}
-            onClick={() => dispatch({ type: "gm_next_beat" })}
+            onClick={() =>
+              dispatch({
+                type: "gm_next_beat",
+                expectedChainIndex: premiere.chainNumber - 1,
+                expectedBeat: premiere.revealedBeat,
+              })
+            }
             style={{ minHeight: 44, padding: "8px 10px", fontSize: 12.5 }}
           >
             <Play size={14} aria-hidden="true" /> Next Beat
@@ -1243,7 +1249,12 @@ function PremierePanel({
             type="button"
             className="dd-btn dd-btn-ghost"
             disabled={view.paused}
-            onClick={() => dispatch({ type: "gm_next_chain" })}
+            onClick={() =>
+              dispatch({
+                type: "gm_next_chain",
+                expectedChainIndex: premiere.chainNumber - 1,
+              })
+            }
             style={{ minHeight: 44, padding: "8px 10px", fontSize: 12.5 }}
           >
             <FastForward size={14} aria-hidden="true" /> Next Chain
@@ -1400,22 +1411,41 @@ export function PodiumPanel({
   });
 
   const squadMode = view.mode === "teams" && view.teams.length > 0;
+  const sortedSquads = [...view.teams].sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.rawPoints - a.rawPoints ||
+      b.chainsRecovered - a.chainsRecovered,
+  );
+  const topSquad = sortedSquads[0] ?? null;
   const winningTeam =
     view.winningTeamIndex !== null
       ? (view.teams.find((team) => team.teamIndex === view.winningTeamIndex) ?? null)
-      : (view.teams[0] ?? null);
+      : null;
+  const tiedSquads = topSquad
+    ? sortedSquads.filter(
+        (team) => team.score === topSquad.score && team.rawPoints === topSquad.rawPoints,
+      )
+    : [];
   const championNames = view.winnerIds
     .map((id) => playerById.get(id)?.nickname)
     .filter((name): name is string => Boolean(name));
-  const topScore = squadMode
-    ? (winningTeam?.score ?? 0)
-    : (soloOrdered[0]?.score ?? 0);
-  const titleText =
-    squadMode && winningTeam
-      ? winningTeam.name
-      : championNames.length > 0
-        ? championNames.join(" & ")
-        : "No champion yet";
+  const topScore = squadMode ? (topSquad?.score ?? 0) : (soloOrdered[0]?.score ?? 0);
+  let titleText: string;
+  if (topScore <= 0) {
+    titleText = "No Points Scored";
+  } else if (squadMode) {
+    if (winningTeam) {
+      titleText = winningTeam.name;
+    } else if (tiedSquads.length > 1) {
+      titleText = tiedSquads.map((team) => team.name).join(" & ");
+    } else {
+      titleText = topSquad?.name ?? "No champion yet";
+    }
+  } else {
+    titleText =
+      championNames.length > 0 ? championNames.join(" & ") : "No champion yet";
+  }
   const connectedCount = view.players.filter((p) => p.connected).length;
   const canRematch = connectedCount >= 2;
   const topSolo = soloRanked.slice(0, 3);
@@ -1424,9 +1454,6 @@ export function PodiumPanel({
       ? soloRanked.slice(3).find(({ player }) => player.id === myPlayerId)
       : undefined;
   const visibleSolo = mySoloRow ? [...topSolo, mySoloRow] : topSolo;
-  const sortedSquads = [...view.teams].sort(
-    (a, b) => b.score - a.score || b.chainsRecovered - a.chainsRecovered,
-  );
   const visibleSquads = sortedSquads.slice(0, 3);
 
   const featured = view.featuredChain;
@@ -2201,7 +2228,45 @@ export function PlayerView({
       {body}
 
       {isPlayingGm && (activeStepPhase || view.phase === "premiere") ? (
-        <div className="dd-row" style={{ justifyContent: "flex-end", paddingTop: 2 }}>
+        <div
+          className="dd-row"
+          style={{
+            justifyContent: "flex-end",
+            gap: 6,
+            flexWrap: "wrap",
+            paddingTop: 2,
+          }}
+        >
+          <button
+            type="button"
+            className="dd-btn dd-btn-ghost"
+            disabled={view.phase === "premiere" && !view.config.autoAdvancePremiere}
+            onClick={() => dispatch({ type: "gm_toggle_pause" })}
+            style={{ minHeight: 40, padding: "7px 11px", fontSize: 12, borderRadius: 12 }}
+          >
+            {view.paused ? (
+              <Play size={14} aria-hidden="true" />
+            ) : (
+              <Pause size={14} aria-hidden="true" />
+            )}
+            {view.paused ? "Resume" : "Pause"}
+          </button>
+          {activeStepPhase ? (
+            <button
+              type="button"
+              className="dd-btn dd-btn-primary"
+              disabled={view.paused || view.currentStepIndex < 0}
+              onClick={() =>
+                dispatch({
+                  type: "gm_advance_step",
+                  expectedStepIndex: view.currentStepIndex,
+                })
+              }
+              style={{ minHeight: 40, padding: "7px 11px", fontSize: 12, borderRadius: 12 }}
+            >
+              <FastForward size={14} aria-hidden="true" /> Advance Step
+            </button>
+          ) : null}
           <ConfirmEndMatch dispatch={dispatch} />
         </div>
       ) : null}

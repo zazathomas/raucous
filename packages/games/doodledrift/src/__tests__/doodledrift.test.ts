@@ -4537,3 +4537,275 @@ describe("Doodle Drift · adversarial regression fixes", () => {
     expect(modView.featuredChain).not.toBeNull();
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* 10. Novel QA regression fixes                                              */
+/* -------------------------------------------------------------------------- */
+
+describe("Doodle Drift · novel QA regression fixes", () => {
+  it("accepts optional co-GM guard fields on the action schema", () => {
+    expect(
+      DoodleDriftActionSchema.safeParse({ type: "gm_advance_step", expectedStepIndex: 0 })
+        .success,
+    ).toBe(true);
+    expect(
+      DoodleDriftActionSchema.safeParse({ type: "gm_advance_step", expectedStepIndex: 6 })
+        .success,
+    ).toBe(false);
+    expect(
+      DoodleDriftActionSchema.safeParse({
+        type: "gm_next_beat",
+        expectedChainIndex: 1,
+        expectedBeat: 2,
+      }).success,
+    ).toBe(true);
+    expect(
+      DoodleDriftActionSchema.safeParse({ type: "gm_next_chain", expectedChainIndex: 0 })
+        .success,
+    ).toBe(true);
+  });
+
+  it("no-ops stale co-GM guard clicks on gm_advance_step, gm_next_beat and gm_next_chain", () => {
+    const { ctx, state: started } = startMatch({ participants: [modGm, p1, p2, p3] });
+    expect(started.currentStepIndex).toBe(0);
+
+    const staleAdvance = attempt(started, ctx, actorFor(modGm), {
+      type: "gm_advance_step",
+      expectedStepIndex: 1,
+    });
+    expect(staleAdvance.error).toBeUndefined();
+    expect(staleAdvance.state).toBe(started);
+
+    const advanced = apply(started, ctx, actorFor(modGm), {
+      type: "gm_advance_step",
+      expectedStepIndex: 0,
+    }).state;
+    expect(advanced.currentStepIndex).toBe(1);
+
+    // Double-tap replay of the old guard must not skip the next step.
+    const advanceReplay = attempt(advanced, ctx, actorFor(modGm), {
+      type: "gm_advance_step",
+      expectedStepIndex: 0,
+    });
+    expect(advanceReplay.error).toBeUndefined();
+    expect(advanceReplay.state).toBe(advanced);
+    expect(advanced.currentStepIndex).toBe(1);
+
+    const { ctx: premiereCtx, state: premiere } = fullMatchToPremiere({
+      count: 3,
+      correct: true,
+    });
+    expect(premiere.premiereChainIndex).toBe(0);
+    expect(premiere.premiereRevealStep).toBe(0);
+
+    const staleBeat = attempt(premiere, premiereCtx, actorFor(modGm), {
+      type: "gm_next_beat",
+      expectedChainIndex: 0,
+      expectedBeat: 1,
+    });
+    expect(staleBeat.error).toBeUndefined();
+    expect(staleBeat.state).toBe(premiere);
+
+    const staleChainBeat = attempt(premiere, premiereCtx, actorFor(modGm), {
+      type: "gm_next_beat",
+      expectedChainIndex: 1,
+      expectedBeat: 0,
+    });
+    expect(staleChainBeat.error).toBeUndefined();
+    expect(staleChainBeat.state).toBe(premiere);
+
+    const staleNextChain = attempt(premiere, premiereCtx, actorFor(modGm), {
+      type: "gm_next_chain",
+      expectedChainIndex: 1,
+    });
+    expect(staleNextChain.error).toBeUndefined();
+    expect(staleNextChain.state).toBe(premiere);
+
+    const beat1 = apply(premiere, premiereCtx, actorFor(modGm), {
+      type: "gm_next_beat",
+      expectedChainIndex: 0,
+      expectedBeat: 0,
+    }).state;
+    expect(beat1.premiereRevealStep).toBe(1);
+
+    const beatReplay = attempt(beat1, premiereCtx, actorFor(modGm), {
+      type: "gm_next_beat",
+      expectedChainIndex: 0,
+      expectedBeat: 0,
+    });
+    expect(beatReplay.error).toBeUndefined();
+    expect(beatReplay.state).toBe(beat1);
+    expect(beat1.premiereRevealStep).toBe(1);
+
+    const chain1 = apply(premiere, premiereCtx, actorFor(modGm), {
+      type: "gm_next_chain",
+      expectedChainIndex: 0,
+    }).state;
+    expect(chain1.premiereChainIndex).toBe(1);
+
+    const chainReplay = attempt(chain1, premiereCtx, actorFor(modGm), {
+      type: "gm_next_chain",
+      expectedChainIndex: 0,
+    });
+    expect(chainReplay.error).toBeUndefined();
+    expect(chainReplay.state).toBe(chain1);
+  });
+
+  it("publishes a Squad Standings team leaderboard and team-ranked final standings", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({
+      count: 4,
+      correct: true,
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Eagles"],
+        teamAssignments: { p1: "Sharks", p2: "Sharks", p3: "Eagles", p4: "Eagles" },
+      },
+    });
+
+    // Both squads finish on 4 normalized pts while individual scores differ.
+    const tiedPlayers = {
+      ...premiere.players,
+      p1: { ...playerOf(premiere, "p1"), score: 3 },
+      p2: { ...playerOf(premiere, "p2"), score: 1 },
+      p3: { ...playerOf(premiere, "p3"), score: 2 },
+      p4: { ...playerOf(premiere, "p4"), score: 2 },
+    };
+    const tied = { ...premiere, players: tiedPlayers };
+    const board = doodleDriftServerModule.getLeaderboard(tied);
+    expect(board?.mode).toBe("team");
+    expect(board?.title).toBe("Squad Standings");
+    expect(board?.unit).toBe("pts");
+    expect(board?.entries).toHaveLength(2);
+    for (const entry of board?.entries ?? []) {
+      expect(entry.rank).toBe(1);
+      expect(entry.score).toBe(4);
+      expect(entry.teamId).toBeTruthy();
+      expect(entry.label).toBe(entry.teamName);
+      expect(entry.teamColor).toBeTruthy();
+      expect(entry.avatarColor).toBeTruthy();
+      expect(entry.badge).toBe("2/2 survived");
+      expect(entry.memberIds).toHaveLength(2);
+    }
+
+    const finishedTie = skipToPodium(tied, ctx);
+    const tieResult = required(
+      commitResults(finishedTie.effects)[0],
+      "missing tie result",
+    ).result;
+    for (const id of ["p1", "p2", "p3", "p4"]) {
+      const row = required(
+        tieResult.standings?.find((entry) => entry.participantId === id),
+        `missing standing for ${id}`,
+      );
+      expect(row.rank).toBe(1);
+      expect(row.teamName).toBe(id === "p1" || id === "p2" ? "Sharks" : "Eagles");
+    }
+
+    // Uneven squad scores: every member inherits their squad's shared team rank.
+    const unevenPlayers = {
+      ...premiere.players,
+      p1: { ...playerOf(premiere, "p1"), score: 4 },
+      p2: { ...playerOf(premiere, "p2"), score: 2 },
+      p3: { ...playerOf(premiere, "p3"), score: 2 },
+      p4: { ...playerOf(premiere, "p4"), score: 1 },
+    };
+    const uneven = { ...premiere, players: unevenPlayers };
+    const unevenBoard = doodleDriftServerModule.getLeaderboard(uneven);
+    expect(unevenBoard?.entries.map((entry) => [entry.teamName, entry.rank])).toEqual([
+      ["Sharks", 1],
+      ["Eagles", 2],
+    ]);
+
+    const finishedUneven = skipToPodium(uneven, ctx);
+    const unevenResult = required(
+      commitResults(finishedUneven.effects)[0],
+      "missing uneven result",
+    ).result;
+    const ranksById = Object.fromEntries(
+      (unevenResult.standings ?? []).map((row) => [row.participantId, row.rank]),
+    );
+    expect(ranksById).toEqual({ p1: 1, p2: 1, p3: 2, p4: 2 });
+  });
+
+  it("redacts finalGuessText and the Chaos Agent stat when the identify entry is hidden", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: false });
+    let state = premiere;
+    state = nextBeat(state, ctx).state;
+    state = nextBeat(state, ctx).state;
+    state = nextBeat(state, ctx).state;
+    expect(state.premiereChainIndex).toBe(0);
+    expect(state.premiereRevealStep).toBe(3);
+
+    const chain1 = chainOf(state, "chain-1");
+    const guessText = required(chain1.finalGuessText, "missing final guess text");
+    expect(guessText.length).toBeGreaterThan(0);
+
+    expect(pView(state, p1).premiere?.finalGuessText).toBe(guessText);
+    expect(stageView(state).premiere?.finalGuessText).toBe(guessText);
+    expect(viewFor(state, playingGmViewerFor(p1)).premiere?.finalGuessText).toBe(
+      guessText,
+    );
+
+    state = apply(state, ctx, actorFor(modGm), {
+      type: "gm_hide_entry",
+      chainId: "chain-1",
+      entryIndex: 2,
+    }).state;
+
+    expect(pView(state, p1).premiere?.finalGuessText).toBeNull();
+    expect(stageView(state).premiere?.finalGuessText).toBeNull();
+    expect(viewFor(state, playingGmViewerFor(p1)).premiere?.finalGuessText).toBeNull();
+    expect(pView(state, modGm).premiere?.finalGuessText).toBe(guessText);
+
+    const finished = skipToPodium(state, ctx);
+    const chaos = required(
+      awardByKey(finished.state.awards, "chaos_agent"),
+      "missing chaos_agent award",
+    );
+    expect(chaos.stat).toBe("Totally derailed");
+    expect(chaos.stat).not.toContain(guessText);
+  });
+
+  it("excludes kicked players from getLeaderboard entries with an all-departed fallback", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: true });
+    let state = changeParticipant(premiere, ctx, {
+      type: "left",
+      participantId: "p1",
+    }).state;
+
+    const board = doodleDriftServerModule.getLeaderboard(state);
+    expect(board?.mode).toBe("individual");
+    expect(board?.entries.map((entry) => entry.id)).toEqual(["p2", "p3"]);
+    expect(board?.entries.every((entry) => entry.rank === 1)).toBe(true);
+    expect(board?.entries.every((entry) => entry.score === 4)).toBe(true);
+
+    state = changeParticipant(state, ctx, { type: "left", participantId: "p2" }).state;
+    state = changeParticipant(state, ctx, { type: "left", participantId: "p3" }).state;
+    const fallbackBoard = doodleDriftServerModule.getLeaderboard(state);
+    expect(fallbackBoard?.entries).toHaveLength(3);
+  });
+
+  it("dedupes prompts and decoys after NFC normalization", () => {
+    const nfcItem = {
+      id: "nfc-prompt",
+      prompt: "Caf\u00E9 rescue",
+      decoys: ["Cafe\u0301 rescue", "Cafe rescue", "A rainy bus stop"],
+      difficulty: "medium",
+    };
+    const pack = makeCustomPack("nfc-pack", [nfcItem]);
+    const { state } = startMatch({
+      participants: [modGm, p1, p2],
+      packs: [pack],
+      config: { packIds: ["nfc-pack"] },
+    });
+    const chain = required(state.chains[0], "missing chain");
+    const normalizedKeys = chain.options.map((option) =>
+      option.trim().toLowerCase().normalize("NFC"),
+    );
+    expect(new Set(normalizedKeys).size).toBe(3);
+    expect(normalizedKeys).toContain("caf\u00E9 rescue");
+    expect(chain.options.some((option) => option.includes("\u0301"))).toBe(false);
+    expect(chain.originalPrompt).toBe("Caf\u00E9 rescue");
+  });
+});

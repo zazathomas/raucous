@@ -290,6 +290,21 @@ export function StagePage() {
             </span>
           </button>
           <ThemeToggle dark />
+          {!soundMuted && !audioUnlocked ? (
+            <button
+              type="button"
+              onClick={() => unlockAudio()}
+              aria-label="Tap for TV Sound to enable audio"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#E7B44E] bg-[#E7B44E] px-3 text-xs font-extrabold text-[#241B14] shadow-[0_0_0_2px_rgba(231,180,78,0.25)] transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E7B44E] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1C1714]"
+            >
+              <Volume2
+                size={16}
+                className="shrink-0 animate-pulse"
+                aria-hidden="true"
+              />
+              <span>Tap for TV Sound</span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => {
@@ -303,21 +318,6 @@ export function StagePage() {
           </button>
         </div>
       </header>
-
-      {/* Autoplay sound-unlock notification for TV / desktop browsers */}
-      {!soundMuted && !audioUnlocked ? (
-        <div className="pointer-events-none fixed inset-x-0 top-[68px] z-40 flex justify-center px-4">
-          <button
-            type="button"
-            onClick={() => unlockAudio()}
-            aria-label="Enable TV sound"
-            className="pointer-events-auto inline-flex min-h-[40px] items-center gap-2 rounded-full border-2 border-[#E7B44E] bg-[#241B14]/95 px-4 py-2 text-xs font-extrabold tracking-wide text-[#FAF6EF] shadow-lg backdrop-blur-sm transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E7B44E]"
-          >
-            <Volume2 size={16} className="shrink-0 animate-pulse text-[#E7B44E]" aria-hidden="true" />
-            <span>Click anywhere or press any key to enable TV sound</span>
-          </button>
-        </div>
-      ) : null}
 
       {/* ----------------------------- Lobby view ----------------------------- */}
       {!inGame ? (

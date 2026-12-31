@@ -55,14 +55,103 @@ function extractClubToken(req: Request): string | null {
   return null;
 }
 
+const MAX_JSON_BODY_BYTES = 1_048_576;
+
 async function readJsonBody(req: Request): Promise<unknown> {
+  const declared = req.headers.get("content-length");
+  if (declared !== null) {
+    const declaredBytes = Number(declared);
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_JSON_BODY_BYTES) {
+      throw new HttpError(413, "Request body exceeds the 1 MiB limit.", "PAYLOAD_TOO_LARGE");
+    }
+  }
   const text = await req.text();
+  if (
+    text.length > MAX_JSON_BODY_BYTES ||
+    new TextEncoder().encode(text).byteLength > MAX_JSON_BODY_BYTES
+  ) {
+    throw new HttpError(413, "Request body exceeds the 1 MiB limit.", "PAYLOAD_TOO_LARGE");
+  }
   if (!text.trim()) return {};
   try {
     return JSON.parse(text);
   } catch {
     throw new HttpError(400, "Request body must be valid JSON.", "INVALID_JSON");
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bounded sliding-window rate limiting                                       */
+/* -------------------------------------------------------------------------- */
+
+interface RateLimitRule {
+  max: number;
+  windowMs: number;
+}
+
+const LOGIN_RATE_LIMIT: RateLimitRule = { max: 20, windowMs: 5 * 60 * 1000 };
+const ROOM_CREATE_RATE_LIMIT: RateLimitRule = { max: 40, windowMs: 60 * 1000 };
+const MAX_RATE_LIMIT_KEYS = 4_000;
+const RATE_LIMIT_SWEEP_INTERVAL_MS = 30_000;
+const MAX_RATE_LIMIT_WINDOW_MS = Math.max(LOGIN_RATE_LIMIT.windowMs, ROOM_CREATE_RATE_LIMIT.windowMs);
+
+/** Bounded sliding-window limiter: periodic sweep + oldest-key eviction keeps memory flat. */
+class RateLimiter {
+  private readonly hits = new Map<string, number[]>();
+  private lastSweepAt = 0;
+
+  check(
+    key: string,
+    rule: RateLimitRule,
+    now: number = Date.now(),
+  ): { allowed: boolean; retryAfterSeconds: number } {
+    if (now - this.lastSweepAt >= RATE_LIMIT_SWEEP_INTERVAL_MS) {
+      this.lastSweepAt = now;
+      const cutoff = now - MAX_RATE_LIMIT_WINDOW_MS;
+      for (const [entryKey, entry] of this.hits) {
+        const newest = entry.length > 0 ? (entry[entry.length - 1] ?? 0) : 0;
+        if (newest <= cutoff) {
+          this.hits.delete(entryKey);
+        }
+      }
+    }
+    const windowStart = now - rule.windowMs;
+    const history = this.hits.get(key) ?? [];
+    let firstKept = 0;
+    while (firstKept < history.length && (history[firstKept] ?? 0) <= windowStart) {
+      firstKept += 1;
+    }
+    const recent = firstKept > 0 ? history.slice(firstKept) : history;
+    if (recent.length >= rule.max) {
+      this.hits.set(key, recent);
+      const oldest = recent[0] ?? now;
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + rule.windowMs - now) / 1000));
+      return { allowed: false, retryAfterSeconds };
+    }
+    recent.push(now);
+    this.hits.set(key, recent);
+    if (this.hits.size > MAX_RATE_LIMIT_KEYS) {
+      for (const oldestKey of this.hits.keys()) {
+        if (oldestKey === key) continue;
+        this.hits.delete(oldestKey);
+        if (this.hits.size <= MAX_RATE_LIMIT_KEYS) break;
+      }
+    }
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+}
+
+const rateLimiter = new RateLimiter();
+
+function clientIp(req: Request): string {
+  const cfIp = req.headers.get("cf-connecting-ip");
+  if (cfIp && cfIp.trim().length > 0) return cfIp.trim();
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return "unknown";
 }
 
 function roomStub(env: Env, rawCode: string): DurableObjectStub {
@@ -108,6 +197,14 @@ app.get("/api/games", (c) => {
 /* -------------------------------------------------------------------------- */
 
 app.post("/api/rooms", async (c) => {
+  const limit = rateLimiter.check(`rooms-create:${clientIp(c.req.raw)}`, ROOM_CREATE_RATE_LIMIT);
+  if (!limit.allowed) {
+    throw new HttpError(
+      429,
+      `Too many rooms created. Try again in ${limit.retryAfterSeconds}s.`,
+      "RATE_LIMITED",
+    );
+  }
   const rawBody = await readJsonBody(c.req.raw);
   const input = parseBody<z.infer<typeof CreateRoomRequestSchema>>(CreateRoomRequestSchema, rawBody);
   const clubService = new D1ClubService(c.env.DB, getSigningSecret(c.env));
@@ -193,10 +290,9 @@ app.get("/api/packs/:id", async (c) => {
 app.post("/api/packs", async (c) => {
   const rawBody = await readJsonBody(c.req.raw);
   const input = parseBody<z.infer<typeof CreatePackRequestSchema>>(CreatePackRequestSchema, rawBody);
+  const token = input.clubProfileToken ?? extractClubToken(c.req.raw);
   const clubService = new D1ClubService(c.env.DB, getSigningSecret(c.env));
-  const author = input.clubProfileToken
-    ? await clubService.getProfileByToken(input.clubProfileToken)
-    : null;
+  const author = token ? await clubService.getProfileByToken(token) : null;
   const packService = new D1PackService(c.env.DB);
   return c.json(await packService.createPack(input, author));
 });
@@ -226,10 +322,9 @@ app.delete("/api/packs/:id", async (c) => {
 app.post("/api/packs/import", async (c) => {
   const rawBody = await readJsonBody(c.req.raw);
   const input = parseBody<z.infer<typeof ImportPackRequestSchema>>(ImportPackRequestSchema, rawBody);
+  const token = input.clubProfileToken ?? extractClubToken(c.req.raw);
   const clubService = new D1ClubService(c.env.DB, getSigningSecret(c.env));
-  const author = input.clubProfileToken
-    ? await clubService.getProfileByToken(input.clubProfileToken)
-    : null;
+  const author = token ? await clubService.getProfileByToken(token) : null;
   const packService = new D1PackService(c.env.DB);
   return c.json(
     await packService.createPack(
@@ -265,6 +360,25 @@ app.post("/api/club/login", async (c) => {
     LoginClubProfileRequestSchema,
     rawBody,
   );
+  const ipLimit = rateLimiter.check(`club-login:ip:${clientIp(c.req.raw)}`, LOGIN_RATE_LIMIT);
+  if (!ipLimit.allowed) {
+    throw new HttpError(
+      429,
+      `Too many login attempts. Try again in ${ipLimit.retryAfterSeconds}s.`,
+      "RATE_LIMITED",
+    );
+  }
+  const handleLimit = rateLimiter.check(
+    `club-login:handle:${input.handle.trim().toLowerCase()}`,
+    LOGIN_RATE_LIMIT,
+  );
+  if (!handleLimit.allowed) {
+    throw new HttpError(
+      429,
+      `Too many login attempts. Try again in ${handleLimit.retryAfterSeconds}s.`,
+      "RATE_LIMITED",
+    );
+  }
   const clubService = new D1ClubService(c.env.DB, getSigningSecret(c.env));
   return c.json(await clubService.loginProfile(input));
 });

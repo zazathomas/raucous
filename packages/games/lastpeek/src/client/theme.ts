@@ -406,7 +406,7 @@ html[data-theme="riso"] .lp-scope {
 
 .lp-input {
   font-family: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   color: ${PALETTE.ink};
   background: ${PALETTE.card};

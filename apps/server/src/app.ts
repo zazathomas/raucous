@@ -98,16 +98,30 @@ interface RateLimitRule {
 
 const LOGIN_RATE_LIMIT: RateLimitRule = { max: 20, windowMs: 5 * 60 * 1000 };
 const ROOM_CREATE_RATE_LIMIT: RateLimitRule = { max: 40, windowMs: 60 * 1000 };
+const MAX_RATE_LIMIT_KEYS = 5_000;
+const RATE_LIMIT_SWEEP_INTERVAL_MS = 30_000;
+const MAX_RATE_LIMIT_WINDOW_MS = Math.max(LOGIN_RATE_LIMIT.windowMs, ROOM_CREATE_RATE_LIMIT.windowMs);
 
-/** Zero-dependency sliding-window in-memory rate limiter keyed by arbitrary string. */
+/** Zero-dependency bounded sliding-window in-memory rate limiter keyed by arbitrary string. */
 class RateLimiter {
   private readonly hits = new Map<string, number[]>();
+  private lastSweepAt = 0;
 
   constructor(private readonly enabled: boolean) {}
 
   check(key: string, rule: RateLimitRule, now: number = Date.now()): { allowed: boolean; retryAfterSeconds: number } {
     if (!this.enabled) {
       return { allowed: true, retryAfterSeconds: 0 };
+    }
+    if (now - this.lastSweepAt >= RATE_LIMIT_SWEEP_INTERVAL_MS) {
+      this.lastSweepAt = now;
+      const cutoff = now - MAX_RATE_LIMIT_WINDOW_MS;
+      for (const [entryKey, entry] of this.hits) {
+        const newest = entry.length > 0 ? (entry[entry.length - 1] ?? 0) : 0;
+        if (newest <= cutoff) {
+          this.hits.delete(entryKey);
+        }
+      }
     }
     const windowStart = now - rule.windowMs;
     const history = this.hits.get(key) ?? [];
@@ -124,11 +138,11 @@ class RateLimiter {
     }
     recent.push(now);
     this.hits.set(key, recent);
-    if (this.hits.size > 10_000) {
-      for (const [entryKey, entry] of this.hits) {
-        if (entry.length === 0 || (entry[entry.length - 1] ?? 0) <= windowStart) {
-          this.hits.delete(entryKey);
-        }
+    if (this.hits.size > MAX_RATE_LIMIT_KEYS) {
+      for (const oldestKey of this.hits.keys()) {
+        if (oldestKey === key) continue;
+        this.hits.delete(oldestKey);
+        if (this.hits.size <= MAX_RATE_LIMIT_KEYS) break;
       }
     }
     return { allowed: true, retryAfterSeconds: 0 };
@@ -258,9 +272,8 @@ export async function createApp(options: CreateAppOptions): Promise<CreateAppRes
       CreatePackRequestSchema,
       request.body,
     );
-    const author = input.clubProfileToken
-      ? clubService.getProfileByToken(input.clubProfileToken)
-      : null;
+    const token = input.clubProfileToken ?? extractClubToken(request);
+    const author = token ? clubService.getProfileByToken(token) : null;
     return packService.createPack(input, author);
   });
 
@@ -289,9 +302,8 @@ export async function createApp(options: CreateAppOptions): Promise<CreateAppRes
       ImportPackRequestSchema,
       request.body,
     );
-    const author = input.clubProfileToken
-      ? clubService.getProfileByToken(input.clubProfileToken)
-      : null;
+    const token = input.clubProfileToken ?? extractClubToken(request);
+    const author = token ? clubService.getProfileByToken(token) : null;
     return packService.createPack(
       {
         gameId: input.gameId,

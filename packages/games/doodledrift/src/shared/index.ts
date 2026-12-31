@@ -232,9 +232,19 @@ export const DoodleDriftActionSchema = z.discriminatedUnion("type", [
     entryIndex: z.number().int().min(0).max(5),
     hidden: z.boolean().optional(),
   }),
-  z.object({ type: z.literal("gm_advance_step") }),
-  z.object({ type: z.literal("gm_next_beat") }),
-  z.object({ type: z.literal("gm_next_chain") }),
+  z.object({
+    type: z.literal("gm_advance_step"),
+    expectedStepIndex: z.number().int().min(0).max(5).optional(),
+  }),
+  z.object({
+    type: z.literal("gm_next_beat"),
+    expectedChainIndex: z.number().int().min(0).optional(),
+    expectedBeat: z.number().int().min(0).optional(),
+  }),
+  z.object({
+    type: z.literal("gm_next_chain"),
+    expectedChainIndex: z.number().int().min(0).optional(),
+  }),
   z.object({ type: z.literal("gm_skip_to_podium") }),
   z.object({ type: z.literal("gm_toggle_pause") }),
   z.object({ type: z.literal("gm_end_match") }),

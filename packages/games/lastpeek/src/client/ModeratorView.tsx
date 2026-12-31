@@ -743,8 +743,8 @@ export function LastPeekModeratorView({
                         Nobody locked yet.
                       </span>
                     ) : (
-                      intel.lockedNames.map((name) => (
-                        <span key={name} className="lp-chip lp-chip--jade">
+                      intel.lockedNames.map((name, idx) => (
+                        <span key={`${idx}-${name}`} className="lp-chip lp-chip--jade">
                           <CheckCircle2 size={12} /> <span className="lp-wrap">{name}</span>
                         </span>
                       ))
@@ -761,8 +761,8 @@ export function LastPeekModeratorView({
                         Everyone has locked a shot.
                       </span>
                     ) : (
-                      intel.waitingNames.map((name) => (
-                        <span key={name} className="lp-chip lp-chip--neutral">
+                      intel.waitingNames.map((name, idx) => (
+                        <span key={`${idx}-${name}`} className="lp-chip lp-chip--neutral">
                           <Hourglass size={12} /> <span className="lp-wrap">{name}</span>
                         </span>
                       ))
@@ -797,9 +797,9 @@ export function LastPeekModeratorView({
                           No target
                         </span>
                       ) : (
-                        line.targetNames.map((targetName) => (
+                        line.targetNames.map((targetName, idx) => (
                           <span
-                            key={targetName}
+                            key={`${idx}-${targetName}`}
                             className="lp-chip lp-chip--accent"
                             style={{ padding: "2px 8px", fontSize: 11 }}
                           >
