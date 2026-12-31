@@ -20,6 +20,7 @@ import {
   Gauge,
   Info,
   ListChecks,
+  Paintbrush,
   Scale,
   Share,
   Share2,
@@ -102,6 +103,7 @@ export const GAME_ICON_COMPONENTS: Record<
   gauge: Gauge,
   joker: JokerIcon,
   crosshair: Crosshair,
+  paintbrush: Paintbrush,
 };
 
 export function GameIcon({

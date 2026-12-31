@@ -2537,7 +2537,8 @@ export class RoomManager {
       mod.manifest.id === "trivia" ||
       mod.manifest.id === "wordshake" ||
       mod.manifest.id === "riddles" ||
-      mod.manifest.id === "lastpeek"
+      mod.manifest.id === "lastpeek" ||
+      mod.manifest.id === "doodledrift"
     ) {
       // Smart default: trivial untouched/empty configs follow Room Teams into
       // Groups mode, while an explicit { mode: "solo" } (or useRoomTeams:false)

@@ -1,6 +1,7 @@
 import type { BanterView } from "@raucous/game-banter/shared";
 import type { CharadesView } from "@raucous/game-charades/shared";
 import type { DebateView } from "@raucous/game-debate/shared";
+import type { DoodleDriftView } from "@raucous/game-doodledrift/shared";
 import type { DoOrDrinkView } from "@raucous/game-doordrink/shared";
 import type { ImposterView } from "@raucous/game-imposter/shared";
 import type { LastPeekView } from "@raucous/game-lastpeek/shared";
@@ -139,7 +140,7 @@ async function waitForAllGameUpdates<TView>(
   );
 }
 
-describe("Full Game Night Integration (All 13 Games + 3-Tier Leaderboards)", () => {
+describe("Full Game Night Integration (All 14 Games + 3-Tier Leaderboards)", () => {
   let instance: CreateAppResult | null = null;
   const openSockets: TestSocket[] = [];
 
@@ -165,7 +166,7 @@ describe("Full Game Night Integration (All 13 Games + 3-Tier Leaderboards)", () 
     const wsBase = address.replace(/^http/, "ws");
 
     // 1. Verify games & built-in packs seeded
-    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 5 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial + 4 Word Shake + 6 Riddle Me This + 2 Last Peek = 63)
+    // (9 Trivia + 6 Charades + 4 Imposter + 4 Debate + 5 NPAT + 4 Taboo + 4 Most Likely To + 6 Banter Battle + 4 Do or Drink + 5 On The Dial + 4 Word Shake + 6 Riddle Me This + 2 Last Peek + 2 Doodle Drift = 65)
     const gamesRes = await fetchJson<{ games: GameManifest[] }>(`${address}/api/games`);
     expect(gamesRes.games.map((g) => g.id)).toEqual([
       "trivia",
@@ -181,10 +182,11 @@ describe("Full Game Night Integration (All 13 Games + 3-Tier Leaderboards)", () 
       "wordshake",
       "riddles",
       "lastpeek",
+      "doodledrift",
     ]);
 
     const packsRes = await fetchJson<{ packs: ContentPackMeta[] }>(`${address}/api/packs`);
-    expect(packsRes.packs).toHaveLength(63);
+    expect(packsRes.packs).toHaveLength(65);
     expect(packsRes.packs.find((p) => p.id === "builtin-trivia-nigeria")?.category).toBe(
       "Nigerian Trivia",
     );
@@ -233,6 +235,9 @@ describe("Full Game Night Integration (All 13 Games + 3-Tier Leaderboards)", () 
     expect(packsRes.packs.filter((p) => p.gameId === "lastpeek")).toHaveLength(2);
     expect(packsRes.packs.find((p) => p.id === "lastpeek-naija-arenas")?.itemCount).toBe(6);
     expect(packsRes.packs.find((p) => p.id === "lastpeek-global-arenas")?.itemCount).toBe(6);
+    expect(packsRes.packs.filter((p) => p.gameId === "doodledrift")).toHaveLength(2);
+    expect(packsRes.packs.find((p) => p.id === "doodledrift-naija-prompts")?.itemCount).toBe(30);
+    expect(packsRes.packs.find((p) => p.id === "doodledrift-global-prompts")?.itemCount).toBe(30);
 
     // 2. Claim Club Profiles for Alice & Bob
     const aliceClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
@@ -6710,5 +6715,774 @@ describe("Full Game Night Integration (All 13 Games + 3-Tier Leaderboards)", () 
     expect(adaEntry?.gameBreakdown[0]?.bestScore).toBe(adaFinal.score);
     expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(boFinal.score);
     expect(chidiPodium.isCompeting).toBe(true);
+  });
+
+  it("plays a complete Doodle Drift 4-player match over WebSockets with zero secret leaks", async () => {
+    instance = await createApp({
+      dbPath: ":memory:",
+      secret: "test-secret-doodledrift-match",
+      registry: createDefaultServerRegistry(),
+      builtinPacks: DEFAULT_BUILTIN_PACKS,
+    });
+
+    const address = await instance.app.listen({ port: 0, host: "127.0.0.1" });
+    const wsBase = address.replace(/^http/, "ws");
+
+    const adaClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "ada_doodledrift",
+        displayName: "Ada",
+        pin: "1111",
+        avatarColor: "terracotta",
+        avatarIcon: "op_shade",
+      }),
+    });
+
+    const boClub = await fetchJson<ClubAuthResponse>(`${address}/api/club/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        handle: "bo_doodledrift",
+        displayName: "Bo",
+        pin: "2222",
+        avatarColor: "sage",
+        avatarIcon: "op_spark",
+      }),
+    });
+
+    const created = await fetchJson<CreateRoomResponse>(`${address}/api/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        roomName: "Doodle Drift Studio",
+        nickname: "Ada",
+        clubProfileToken: adaClub.token,
+      }),
+    });
+    const code = created.roomCode;
+
+    const boJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Bo", clubProfileToken: boClub.token }),
+    });
+    const chidiJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Chidi" }),
+    });
+    const dayoJoined = await fetchJson<JoinRoomResponse>(`${address}/api/rooms/${code}/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ nickname: "Dayo" }),
+    });
+
+    const adaWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${created.deviceToken}`);
+    const boWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${boJoined.deviceToken}`);
+    const chidiWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${chidiJoined.deviceToken}`);
+    const dayoWs = await connectWs(`${wsBase}/ws/rooms/${code}?token=${dayoJoined.deviceToken}`);
+    const stageWs = await connectWs(`${wsBase}/ws/rooms/${code}?mode=stage`);
+    openSockets.push(adaWs, boWs, chidiWs, dayoWs, stageWs);
+    const allSockets = [adaWs, boWs, chidiWs, dayoWs, stageWs];
+
+    await Promise.all(
+      allSockets.map((sock) =>
+        sock.waitFor(
+          (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+            m.type === "room:snapshot",
+        ),
+      ),
+    );
+
+    const adaId = created.participantId;
+    const boId = boJoined.participantId;
+    const chidiId = chidiJoined.participantId;
+    const dayoId = dayoJoined.participantId;
+    const playerIds = [adaId, boId, chidiId, dayoId] as const;
+    const nicknameById = new Map<string, string>([
+      [adaId, "Ada"],
+      [boId, "Bo"],
+      [chidiId, "Chidi"],
+      [dayoId, "Dayo"],
+    ]);
+
+    const clearInboxes = () => {
+      for (const sock of allSockets) sock.messages.length = 0;
+    };
+
+    const awaitSnapshots = (
+      predicate: (snap: Extract<ServerMessage, { type: "room:snapshot" }>) => boolean,
+    ) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+              m.type === "room:snapshot" && predicate(m),
+          ),
+        ),
+      );
+
+    const awaitViews = (predicate: (view: DoodleDriftView) => boolean) =>
+      Promise.all(
+        allSockets.map((sock) =>
+          sock.waitFor(
+            (m): m is Extract<ServerMessage, { type: "game:update" }> =>
+              m.type === "game:update" && predicate(m.view as DoodleDriftView),
+          ),
+        ),
+      ).then((msgs) => msgs.map((msg) => msg.view as DoodleDriftView));
+
+    const actAndAwaitViews = async (
+      sender: TestSocket,
+      action: Record<string, unknown>,
+      predicate: (view: DoodleDriftView) => boolean,
+    ): Promise<DoodleDriftView[]> => {
+      clearInboxes();
+      sender.send({ type: "game:action", action });
+      return awaitViews(predicate);
+    };
+
+    type FiveViews = [
+      DoodleDriftView,
+      DoodleDriftView,
+      DoodleDriftView,
+      DoodleDriftView,
+      DoodleDriftView,
+    ];
+    const asFive = (views: DoodleDriftView[]): FiveViews => views as FiveViews;
+
+    const makeDrawing = (seed: number) => ({
+      strokes: [
+        {
+          c: seed % 8,
+          w: seed % 3,
+          p: [80 + seed * 40, 120, 240 + seed * 30, 260, 420, 300 + seed * 20],
+        },
+        {
+          c: (seed + 3) % 8,
+          w: (seed + 1) % 3,
+          p: [520, 520, 640, 640],
+        },
+      ],
+    });
+
+    clearInboxes();
+    adaWs.send({
+      type: "room:start_game",
+      gameId: "doodledrift",
+      config: {
+        mode: "solo",
+        drawSeconds: 12,
+        interpretSeconds: 8,
+        identifySeconds: 6,
+        premiereBeatSeconds: 4,
+        autoAdvancePremiere: false,
+        packIds: ["doodledrift-naija-prompts"],
+        useRoomTeams: false,
+      },
+    });
+    const startSnaps = await awaitSnapshots((m) => m.activeGame?.gameId === "doodledrift");
+    const [adaBrief, boBrief, chidiBrief, dayoBrief, stageBrief] = asFive(
+      startSnaps.map((snap) => snap.activeGame?.view as DoodleDriftView),
+    );
+
+    // Briefing: four players, four relay steps, no tasks or secrets yet.
+    for (const view of [adaBrief, boBrief, chidiBrief, dayoBrief, stageBrief]) {
+      expect(view.phase).toBe("briefing");
+      expect(view.paused).toBe(false);
+      expect(view.mode).toBe("solo");
+      expect(view.relaySteps).toEqual(["draw", "interpret", "redraw", "identify"]);
+      expect(view.currentStepIndex).toBe(-1);
+      expect(view.totalSteps).toBe(4);
+      expect(view.players).toHaveLength(4);
+      expect(view.players.map((p) => p.nickname).sort()).toEqual(["Ada", "Bo", "Chidi", "Dayo"]);
+      expect(view.players.every((p) => p.score === 0 && p.survivedCount === 0 && p.correctGuesses === 0)).toBe(true);
+      expect(view.players.every((p) => p.submittedCurrentStep === false)).toBe(true);
+      expect(view.teams).toEqual([]);
+      expect(view.submittedCount).toBe(0);
+      expect(view.expectedCount).toBe(0);
+      expect(view.activeTimerId).toBeNull();
+      expect(view.myTask).toBeNull();
+      expect(view.premiere).toBeNull();
+      expect(view.myFavoriteChainId).toBeNull();
+      expect(view.modPreviews).toBeNull();
+      expect(view.podiumRecaps).toEqual([]);
+      expect(view.featuredChain).toBeNull();
+      expect(view.awards).toEqual([]);
+      expect(view.winnerIds).toEqual([]);
+      expect(view.winningTeamIndex).toBeNull();
+      expect(view.rematchNumber).toBe(0);
+      expect(view.config.autoAdvancePremiere).toBe(false);
+    }
+    expect(adaBrief.myPlayerId).toBe(adaId);
+    expect(boBrief.myPlayerId).toBe(boId);
+    expect(chidiBrief.myPlayerId).toBe(chidiId);
+    expect(dayoBrief.myPlayerId).toBe(dayoId);
+    expect(stageBrief.myPlayerId).toBeNull();
+    expect(stageBrief.isSpectator).toBe(true);
+    expect(adaBrief.isSpectator).toBe(false);
+
+    // gm_start -> draw (step 1 of 4).
+    const drawViews = asFive(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "gm_start" },
+        (view) => view.phase === "draw" && view.currentStepIndex === 0,
+      ),
+    );
+    const [adaDraw, boDraw, chidiDraw, dayoDraw, stageDraw] = drawViews;
+    for (const view of drawViews) {
+      expect(view.phase).toBe("draw");
+      expect(view.currentStepIndex).toBe(0);
+      expect(view.totalSteps).toBe(4);
+      expect(view.activeTimerId).toBe("doodledrift_step");
+      expect(view.submittedCount).toBe(0);
+      expect(view.expectedCount).toBe(4);
+      expect(view.premiere).toBeNull();
+      expect(view.modPreviews).toBeNull();
+      expect(view.players.every((p) => p.submittedCurrentStep === false)).toBe(true);
+    }
+    expect(stageDraw.myTask).toBeNull();
+    expect(stageDraw.myPlayerId).toBeNull();
+
+    const playerEntries = [
+      { id: adaId, socket: adaWs, view: adaDraw },
+      { id: boId, socket: boWs, view: boDraw },
+      { id: chidiId, socket: chidiWs, view: chidiDraw },
+      { id: dayoId, socket: dayoWs, view: dayoDraw },
+    ];
+    const drawTaskByPlayer = new Map<string, { chainId: string; prompt: string }>();
+    for (const entry of playerEntries) {
+      expect(entry.view.myTask?.kind).toBe("draw");
+      const task = entry.view.myTask;
+      if (!task || task.kind !== "draw") throw new Error(`Expected draw task for ${entry.id}`);
+      expect(task.prompt.length).toBeGreaterThan(0);
+      expect(task.stepNumber).toBe(1);
+      expect(task.totalSteps).toBe(4);
+      expect(task.submitted).toBe(false);
+      expect(task.submittedDrawing).toBeNull();
+      drawTaskByPlayer.set(entry.id, { chainId: task.chainId, prompt: task.prompt });
+    }
+    const prompts = [...drawTaskByPlayer.values()].map((info) => info.prompt);
+    expect(prompts).toHaveLength(4);
+    expect(new Set(prompts).size).toBe(4);
+    expect([...drawTaskByPlayer.values()].map((info) => info.chainId).sort()).toEqual([
+      "chain-1",
+      "chain-2",
+      "chain-3",
+      "chain-4",
+    ]);
+    const promptByChain = new Map<string, string>();
+    for (const info of drawTaskByPlayer.values()) promptByChain.set(info.chainId, info.prompt);
+
+    // SECURITY CHECK (draw): Stage sees zero prompts/drawings; each doodler sees only their own prompt.
+    const stageDrawJson = JSON.stringify(stageDraw);
+    for (const prompt of prompts) {
+      expect(stageDrawJson).not.toContain(prompt);
+    }
+    expect(stageDrawJson).not.toContain('"strokes"');
+    for (const entry of playerEntries) {
+      const serialized = JSON.stringify(entry.view);
+      expect(serialized).toContain(drawTaskByPlayer.get(entry.id)!.prompt);
+      for (const rival of playerEntries) {
+        if (rival.id === entry.id) continue;
+        expect(serialized).not.toContain(drawTaskByPlayer.get(rival.id)!.prompt);
+      }
+    }
+
+    const drawnByChain = new Map<string, { playerId: string; drawing: ReturnType<typeof makeDrawing> }>();
+    let afterDrawViews: DoodleDriftView[] = drawViews;
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const taskInfo = drawTaskByPlayer.get(entry.id)!;
+      const drawing = makeDrawing(i + 1);
+      drawnByChain.set(taskInfo.chainId, { playerId: entry.id, drawing });
+      const finalSubmission = i === playerEntries.length - 1;
+      const msgs = asFive(
+        await actAndAwaitViews(
+          entry.socket,
+          { type: "submit_drawing", drawing },
+          (view) =>
+            finalSubmission
+              ? view.phase === "interpret" && view.currentStepIndex === 1
+              : view.phase === "draw" && view.submittedCount === i + 1,
+        ),
+      );
+      afterDrawViews = msgs;
+      if (!finalSubmission) {
+        for (const view of msgs) {
+          expect(view.phase).toBe("draw");
+          expect(view.currentStepIndex).toBe(0);
+          expect(view.submittedCount).toBe(i + 1);
+          expect(view.expectedCount).toBe(4);
+          expect(view.players.find((p) => p.id === entry.id)?.submittedCurrentStep).toBe(true);
+        }
+      }
+    }
+    const interpretViews = asFive(afterDrawViews);
+    const stageInterp = interpretViews[4]!;
+    expect(interpretViews[0]!.phase).toBe("interpret");
+    for (const view of interpretViews) {
+      expect(view.phase).toBe("interpret");
+      expect(view.currentStepIndex).toBe(1);
+      expect(view.activeTimerId).toBe("doodledrift_step");
+      expect(view.submittedCount).toBe(0);
+      expect(view.expectedCount).toBe(4);
+    }
+    expect(stageInterp.myTask).toBeNull();
+    expect(JSON.stringify(stageInterp)).not.toContain('"strokes"');
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const view = interpretViews[i]!;
+      expect(view.myTask?.kind).toBe("interpret");
+      const task = view.myTask;
+      if (!task || task.kind !== "interpret") throw new Error(`Expected interpret task for ${entry.id}`);
+      expect(task.stepNumber).toBe(2);
+      expect(task.totalSteps).toBe(4);
+      expect(task.submitted).toBe(false);
+      expect(task.timedOutBlank).toBe(false);
+      expect(task.hiddenByMod).toBe(false);
+      expect(task.drawing.strokes.length).toBeGreaterThan(0);
+    }
+
+    // Submit captions -> auto-advance to redraw.
+    const captionsByChain = new Map<string, { playerId: string; caption: string }>();
+    let afterCaptionViews: DoodleDriftView[] = interpretViews;
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const view = interpretViews[i]!;
+      const task = view.myTask;
+      if (!task || task.kind !== "interpret") throw new Error(`Expected interpret task for ${entry.id}`);
+      const caption = `Sentinel caption ${i + 1} for ${task.chainId}`;
+      captionsByChain.set(task.chainId, { playerId: entry.id, caption });
+      const finalSubmission = i === playerEntries.length - 1;
+      const msgs = asFive(
+        await actAndAwaitViews(
+          entry.socket,
+          { type: "submit_caption", caption },
+          (next) =>
+            finalSubmission
+              ? next.phase === "redraw" && next.currentStepIndex === 2
+              : next.phase === "interpret" && next.submittedCount === i + 1,
+        ),
+      );
+      afterCaptionViews = msgs;
+      if (!finalSubmission) {
+        for (const next of msgs) {
+          expect(next.phase).toBe("interpret");
+          expect(next.submittedCount).toBe(i + 1);
+        }
+      }
+    }
+    const redrawViews = asFive(afterCaptionViews);
+    for (const view of redrawViews) {
+      expect(view.phase).toBe("redraw");
+      expect(view.currentStepIndex).toBe(2);
+      expect(view.activeTimerId).toBe("doodledrift_step");
+      expect(view.submittedCount).toBe(0);
+      expect(view.expectedCount).toBe(4);
+    }
+    expect(redrawViews[4]!.myTask).toBeNull();
+    const stageRedrawJson = JSON.stringify(redrawViews[4]);
+    expect(stageRedrawJson).not.toContain('"strokes"');
+    for (const info of captionsByChain.values()) {
+      expect(stageRedrawJson).not.toContain(info.caption);
+    }
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const view = redrawViews[i]!;
+      expect(view.myTask?.kind).toBe("redraw");
+      const task = view.myTask;
+      if (!task || task.kind !== "redraw") throw new Error(`Expected redraw task for ${entry.id}`);
+      expect(task.stepNumber).toBe(3);
+      expect(task.totalSteps).toBe(4);
+      expect(task.submitted).toBe(false);
+      expect(task.timedOutBlank).toBe(false);
+      expect(task.hiddenByMod).toBe(false);
+      expect(task.caption).toBe(captionsByChain.get(task.chainId)?.caption);
+    }
+
+    // Submit redraws -> auto-advance to identify.
+    const redrawnByChain = new Map<string, { playerId: string; drawing: ReturnType<typeof makeDrawing> }>();
+    let afterRedrawViews: DoodleDriftView[] = redrawViews;
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const view = redrawViews[i]!;
+      const task = view.myTask;
+      if (!task || task.kind !== "redraw") throw new Error(`Expected redraw task for ${entry.id}`);
+      const drawing = makeDrawing(i + 10);
+      redrawnByChain.set(task.chainId, { playerId: entry.id, drawing });
+      const finalSubmission = i === playerEntries.length - 1;
+      const msgs = asFive(
+        await actAndAwaitViews(
+          entry.socket,
+          { type: "submit_drawing", drawing },
+          (next) =>
+            finalSubmission
+              ? next.phase === "identify" && next.currentStepIndex === 3
+              : next.phase === "redraw" && next.submittedCount === i + 1,
+        ),
+      );
+      afterRedrawViews = msgs;
+      if (!finalSubmission) {
+        for (const next of msgs) {
+          expect(next.phase).toBe("redraw");
+          expect(next.submittedCount).toBe(i + 1);
+        }
+      }
+    }
+    const identifyViews = asFive(afterRedrawViews);
+    for (const view of identifyViews) {
+      expect(view.phase).toBe("identify");
+      expect(view.currentStepIndex).toBe(3);
+      expect(view.activeTimerId).toBe("doodledrift_step");
+      expect(view.submittedCount).toBe(0);
+      expect(view.expectedCount).toBe(4);
+    }
+    expect(identifyViews[4]!.myTask).toBeNull();
+    const stageIdentifyJson = JSON.stringify(identifyViews[4]);
+    for (const prompt of prompts) {
+      expect(stageIdentifyJson).not.toContain(prompt);
+    }
+    expect(stageIdentifyJson).not.toContain('"strokes"');
+    expect(stageIdentifyJson).not.toContain('"options"');
+
+    const identifyByChain = new Map<string, { playerId: string; choiceIndex: number }>();
+    const guessByPlayer = new Map<string, number>();
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const view = identifyViews[i]!;
+      expect(view.myTask?.kind).toBe("identify");
+      const task = view.myTask;
+      if (!task || task.kind !== "identify") throw new Error(`Expected identify task for ${entry.id}`);
+      expect(task.stepNumber).toBe(4);
+      expect(task.totalSteps).toBe(4);
+      expect(task.submitted).toBe(false);
+      expect(task.selectedChoiceIndex).toBeNull();
+      expect(task.timedOutBlank).toBe(false);
+      expect(task.hiddenByMod).toBe(false);
+      expect(task.options).toHaveLength(3);
+      expect(task.drawing.strokes.length).toBeGreaterThan(0);
+      const expectedPrompt = promptByChain.get(task.chainId);
+      const correctIndex = task.options.indexOf(expectedPrompt ?? "");
+      expect(correctIndex).toBeGreaterThanOrEqual(0);
+      guessByPlayer.set(entry.id, correctIndex);
+      identifyByChain.set(task.chainId, { playerId: entry.id, choiceIndex: correctIndex });
+    }
+
+    let afterGuessViews: DoodleDriftView[] = identifyViews;
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const choiceIndex = guessByPlayer.get(entry.id)!;
+      const finalSubmission = i === playerEntries.length - 1;
+      const msgs = asFive(
+        await actAndAwaitViews(
+          entry.socket,
+          { type: "submit_guess", choiceIndex },
+          (next) =>
+            finalSubmission
+              ? next.phase === "premiere"
+              : next.phase === "identify" && next.submittedCount === i + 1,
+        ),
+      );
+      afterGuessViews = msgs;
+      if (!finalSubmission) {
+        for (const next of msgs) {
+          expect(next.phase).toBe("identify");
+          expect(next.submittedCount).toBe(i + 1);
+        }
+      }
+    }
+    const premiereStart = asFive(afterGuessViews);
+    for (const view of premiereStart) {
+      expect(view.phase).toBe("premiere");
+      expect(view.currentStepIndex).toBe(-1);
+      expect(view.activeTimerId).toBeNull();
+      expect(view.myTask).toBeNull();
+      expect(view.premiere).not.toBeNull();
+      expect(view.premiere?.chainId).toBe("chain-1");
+      expect(view.premiere?.chainNumber).toBe(1);
+      expect(view.premiere?.totalChains).toBe(4);
+      expect(view.premiere?.revealedBeat).toBe(0);
+      expect(view.premiere?.totalBeats).toBe(5);
+      expect(view.premiere?.entries).toEqual([]);
+      expect(view.premiere?.originalPrompt).toBe(promptByChain.get("chain-1"));
+      expect(view.premiere?.ownerId).toBe(drawnByChain.get("chain-1")!.playerId);
+      expect(view.premiere?.survived).toBe(false);
+      expect(view.premiere?.identifierId).toBeNull();
+      expect(view.premiere?.finalGuessText).toBeNull();
+      expect(view.premiere?.favoriteVoteCount).toBe(0);
+      expect(view.myFavoriteChainId).toBeNull();
+      expect(view.modPreviews).toBeNull();
+      expect(view.players.every((p) => p.score === 5 && p.survivedCount === 4 && p.correctGuesses === 1)).toBe(true);
+    }
+    expect(premiereStart[4]!.isSpectator).toBe(true);
+
+    // Beat-by-beat premiere: original prompt -> draw -> interpret -> redraw -> identify.
+    const beat1 = asFive(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "gm_next_beat" },
+        (view) => view.phase === "premiere" && view.premiere?.revealedBeat === 1,
+      ),
+    );
+    for (const view of beat1) {
+      expect(view.premiere?.revealedBeat).toBe(1);
+      expect(view.premiere?.entries).toHaveLength(1);
+      const first = view.premiere?.entries[0];
+      expect(first?.entryIndex).toBe(0);
+      expect(first?.kind).toBe("draw");
+      expect(first?.authorId).toBe(drawnByChain.get("chain-1")!.playerId);
+      expect(first?.hiddenByMod).toBe(false);
+      expect(first?.timedOut).toBe(false);
+      expect(first?.drawing).toEqual(drawnByChain.get("chain-1")!.drawing);
+    }
+
+    const beat2 = asFive(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "gm_next_beat" },
+        (view) => view.phase === "premiere" && view.premiere?.revealedBeat === 2,
+      ),
+    );
+    for (const view of beat2) {
+      expect(view.premiere?.revealedBeat).toBe(2);
+      expect(view.premiere?.entries).toHaveLength(2);
+      const captionEntry = view.premiere?.entries[1];
+      expect(captionEntry?.kind).toBe("interpret");
+      expect(captionEntry?.authorId).toBe(captionsByChain.get("chain-1")!.playerId);
+      expect(captionEntry?.caption).toBe(captionsByChain.get("chain-1")!.caption);
+    }
+
+    const beat3 = asFive(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "gm_next_beat" },
+        (view) => view.phase === "premiere" && view.premiere?.revealedBeat === 3,
+      ),
+    );
+    for (const view of beat3) {
+      expect(view.premiere?.revealedBeat).toBe(3);
+      expect(view.premiere?.entries).toHaveLength(3);
+      const redrawEntry = view.premiere?.entries[2];
+      expect(redrawEntry?.kind).toBe("redraw");
+      expect(redrawEntry?.authorId).toBe(redrawnByChain.get("chain-1")!.playerId);
+      expect(redrawEntry?.drawing).toEqual(redrawnByChain.get("chain-1")!.drawing);
+    }
+
+    const beat4 = asFive(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "gm_next_beat" },
+        (view) => view.phase === "premiere" && view.premiere?.revealedBeat === 4,
+      ),
+    );
+    const identifyChain1 = identifyByChain.get("chain-1")!;
+    for (const view of beat4) {
+      expect(view.premiere?.revealedBeat).toBe(4);
+      expect(view.premiere?.entries).toHaveLength(4);
+      const guessEntry = view.premiere?.entries[3];
+      expect(guessEntry?.kind).toBe("identify");
+      expect(guessEntry?.authorId).toBe(identifyChain1.playerId);
+      expect(guessEntry?.guessText).toBe(promptByChain.get("chain-1"));
+      expect(guessEntry?.guessCorrect).toBe(true);
+      expect(view.premiere?.survived).toBe(true);
+      expect(view.premiere?.identifierId).toBe(identifyChain1.playerId);
+      expect(view.premiere?.identifierName).toBe(nicknameById.get(identifyChain1.playerId));
+      expect(view.premiere?.finalGuessText).toBe(promptByChain.get("chain-1"));
+      const points: Record<string, number> = view.premiere?.pointsAwarded ?? {};
+      expect(Object.keys(points)).toHaveLength(4);
+      expect(points[identifyChain1.playerId]).toBe(2);
+      for (const id of playerIds) {
+        if (id === identifyChain1.playerId) continue;
+        expect(points[id]).toBe(1);
+      }
+    }
+
+    // Everyone votes chain-1 as their favorite.
+    let voteViews = beat4;
+    for (let i = 0; i < playerEntries.length; i += 1) {
+      const entry = playerEntries[i]!;
+      const msgs = asFive(
+        await actAndAwaitViews(
+          entry.socket,
+          { type: "vote_favorite", chainId: "chain-1" },
+          (view) =>
+            view.phase === "premiere" &&
+            view.premiere?.chainId === "chain-1" &&
+            view.premiere?.favoriteVoteCount === i + 1,
+        ),
+      );
+      voteViews = msgs;
+      for (const view of msgs) {
+        expect(view.premiere?.favoriteVoteCount).toBe(i + 1);
+      }
+      expect(msgs[i]!.myFavoriteChainId).toBe("chain-1");
+      expect(msgs[4]!.myFavoriteChainId).toBeNull();
+    }
+    expect(voteViews[4]!.premiere?.favoriteVoteCount).toBe(4);
+
+    // Host hides entry 0 (the draw on chain-1): non-moderating views redact the drawing.
+    const hiddenAuthorId = drawnByChain.get("chain-1")!.playerId;
+    const hideViews = asFive(
+      await actAndAwaitViews(
+        adaWs,
+        { type: "gm_hide_entry", chainId: "chain-1", entryIndex: 0 },
+        (view) => view.phase === "premiere" && view.premiere?.entries?.[0]?.hiddenByMod === true,
+      ),
+    );
+    for (const view of hideViews) {
+      expect(view.premiere?.entries[0]?.hiddenByMod).toBe(true);
+      expect(view.premiere?.entries[0]?.drawing?.strokes).toEqual([]);
+      expect(view.modPreviews).toBeNull();
+    }
+
+    // Moderating GM sees the hidden entry content in modPreviews; flipping back strips it again.
+    clearInboxes();
+    adaWs.send({ type: "room:set_gm_mode", gmMode: "moderating" });
+    const modSnap = await adaWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" &&
+        m.self.kind === "participant" &&
+        m.self.gmMode === "moderating",
+    );
+    const modHostView = modSnap.activeGame?.view as DoodleDriftView;
+    expect(modHostView.myTask).toBeNull();
+    expect(modHostView.isSpectator).toBe(true);
+    expect(modHostView.modPreviews).not.toBeNull();
+    const hiddenPreview = modHostView.modPreviews?.find(
+      (preview) => preview.chainId === "chain-1" && preview.entryIndex === 0,
+    );
+    expect(hiddenPreview?.hiddenByMod).toBe(true);
+    expect(hiddenPreview?.drawing?.strokes.length).toBe(
+      drawnByChain.get("chain-1")!.drawing.strokes.length,
+    );
+    expect(modHostView.premiere?.entries[0]?.drawing).toEqual(drawnByChain.get("chain-1")!.drawing);
+
+    clearInboxes();
+    adaWs.send({ type: "room:set_gm_mode", gmMode: "playing" });
+    const playSnap = await adaWs.waitFor(
+      (m): m is Extract<ServerMessage, { type: "room:snapshot" }> =>
+        m.type === "room:snapshot" &&
+        m.self.kind === "participant" &&
+        m.self.gmMode === "playing",
+    );
+    const backHostView = playSnap.activeGame?.view as DoodleDriftView;
+    expect(backHostView.modPreviews).toBeNull();
+    expect(backHostView.isSpectator).toBe(false);
+    expect(backHostView.premiere?.entries[0]?.drawing?.strokes).toEqual([]);
+
+    // Skip to podium: commits the result to session & club leaderboards.
+    clearInboxes();
+    adaWs.send({ type: "game:action", action: { type: "gm_skip_to_podium" } });
+    const podiumSnaps = await awaitSnapshots((m) => m.room.gameHistoryCount === 1);
+    const podiumSnap = podiumSnaps[0]!;
+    expect(podiumSnap.activeGame?.isFinished).toBe(true);
+    expect(podiumSnap.activeGame?.gameId).toBe("doodledrift");
+    const [adaPodium, boPodium, chidiPodium, dayoPodium, stagePodium] = asFive(
+      podiumSnaps.map((snap) => snap.activeGame?.view as DoodleDriftView),
+    );
+    const expectedScores: Record<string, number> = Object.fromEntries(
+      playerIds.map((id) => [id, id === hiddenAuthorId ? 5 : 6] as const),
+    );
+    const expectedWinnerIds = playerIds.filter((id) => id !== hiddenAuthorId).sort();
+    const expectedContributors = [
+      captionsByChain.get("chain-1")!.playerId,
+      redrawnByChain.get("chain-1")!.playerId,
+      identifyChain1.playerId,
+    ].map((id) => nicknameById.get(id));
+
+    for (const view of [adaPodium, boPodium, chidiPodium, dayoPodium, stagePodium]) {
+      expect(view.phase).toBe("podium");
+      expect(view.paused).toBe(false);
+      expect(view.currentStepIndex).toBe(-1);
+      expect(view.activeTimerId).toBeNull();
+      expect(view.myTask).toBeNull();
+      expect(view.premiere).toBeNull();
+      expect(view.modPreviews).toBeNull();
+      expect(view.podiumRecaps).toHaveLength(4);
+      expect(view.podiumRecaps.map((recap) => recap.chainNumber)).toEqual([1, 2, 3, 4]);
+      expect(view.podiumRecaps.every((recap) => recap.survived)).toBe(true);
+      expect(view.podiumRecaps[0]?.originalPrompt).toBe(promptByChain.get("chain-1"));
+      expect(view.podiumRecaps[0]?.favoriteVoteCount).toBe(4);
+      expect(view.podiumRecaps[0]?.contributorNames).toEqual(expectedContributors);
+      expect(view.featuredChain?.chainId).toBe("chain-1");
+      expect(view.featuredChain?.favoriteVoteCount).toBe(4);
+      expect(view.featuredChain?.entries[0]?.hiddenByMod).toBe(true);
+      expect(view.featuredChain?.entries[0]?.drawing?.strokes).toEqual([]);
+      expect(view.awards.map((award) => award.key).sort()).toEqual([
+        "crowd_favorite",
+        "mind_reader",
+        "speed_sketcher",
+      ]);
+      expect(view.winnerIds.slice().sort()).toEqual(expectedWinnerIds);
+      expect(view.winningTeamIndex).toBeNull();
+      expect(view.rematchNumber).toBe(0);
+      for (const player of view.players) {
+        expect(player.score).toBe(expectedScores[player.id]);
+        expect(player.survivedCount).toBe(4);
+        expect(player.correctGuesses).toBe(1);
+        expect(player.favoriteVotesReceived).toBe(player.id === hiddenAuthorId ? 4 : 0);
+        expect(player.submittedCurrentStep).toBe(false);
+      }
+    }
+    expect(adaPodium.isSpectator).toBe(false);
+    expect(stagePodium.isSpectator).toBe(true);
+    expect(stagePodium.myPlayerId).toBeNull();
+    expect(stagePodium.podiumRecaps).toEqual(adaPodium.podiumRecaps);
+    expect(stagePodium.featuredChain).toEqual(adaPodium.featuredChain);
+    expect(stagePodium.awards).toEqual(adaPodium.awards);
+    expect(stagePodium.winnerIds).toEqual(adaPodium.winnerIds);
+    const crowdFavoriteAward = adaPodium.awards.find((award) => award.key === "crowd_favorite");
+    expect(crowdFavoriteAward).toMatchObject({
+      winnerId: hiddenAuthorId,
+      winnerName: nicknameById.get(hiddenAuthorId),
+      stat: "4 votes",
+    });
+    const mindReaderAward = adaPodium.awards.find((award) => award.key === "mind_reader");
+    expect(expectedWinnerIds).toContain(mindReaderAward?.winnerId);
+    const speedAward = adaPodium.awards.find((award) => award.key === "speed_sketcher");
+    expect(playerIds).toContain(speedAward?.winnerId);
+    expect(speedAward?.stat).toMatch(/s avg sketch$/);
+
+    // Tonight's Session leaderboard uses placement points from the final ranks.
+    const expectedPlacement = computePlacementPoints([
+      ...expectedWinnerIds.map((id) => ({ id, rank: 1 })),
+      { id: hiddenAuthorId, rank: 4 },
+    ]);
+    expect(podiumSnap.sessionLeaderboard).toHaveLength(4);
+    const sessionById = new Map(
+      podiumSnap.sessionLeaderboard.map((entry) => [entry.participantId, entry] as const),
+    );
+    for (const id of playerIds) {
+      const isWinner = id !== hiddenAuthorId;
+      expect(sessionById.get(id)).toMatchObject({
+        nickname: nicknameById.get(id),
+        sessionPoints: expectedPlacement[id],
+        gamesPlayed: 1,
+        wins: isWinner ? 1 : 0,
+        winStreak: isWinner ? 1 : 0,
+        lastGameDelta: expectedPlacement[id],
+      });
+    }
+
+    // All-Time Club Leaderboard records the Doodle Drift result for both club profiles.
+    const clubLb = await fetchJson<{ leaderboard: ClubLeaderboardEntry[] }>(
+      `${address}/api/club/leaderboard`,
+    );
+    const adaEntry = clubLb.leaderboard.find((entry) => entry.handle === "ada_doodledrift");
+    const boEntry = clubLb.leaderboard.find((entry) => entry.handle === "bo_doodledrift");
+    expect(adaEntry).toBeDefined();
+    expect(boEntry).toBeDefined();
+    expect(adaEntry?.gamesPlayed).toBe(1);
+    expect(boEntry?.gamesPlayed).toBe(1);
+    expect(adaEntry?.wins).toBe(adaId === hiddenAuthorId ? 0 : 1);
+    expect(boEntry?.wins).toBe(boId === hiddenAuthorId ? 0 : 1);
+    expect(adaEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["doodledrift"]);
+    expect(boEntry?.gameBreakdown.map((b) => b.gameId)).toEqual(["doodledrift"]);
+    expect(adaEntry?.gameBreakdown[0]?.bestScore).toBe(expectedScores[adaId]);
+    expect(boEntry?.gameBreakdown[0]?.bestScore).toBe(expectedScores[boId]);
   });
 });

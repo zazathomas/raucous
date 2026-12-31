@@ -16,6 +16,7 @@
     "@raucous/game-banter": "workspace:*",
     "@raucous/game-charades": "workspace:*",
     "@raucous/game-debate": "workspace:*",
+    "@raucous/game-doodledrift": "workspace:*",
     "@raucous/game-doordrink": "workspace:*",
     "@raucous/game-imposter": "workspace:*",
     "@raucous/game-lastpeek": "workspace:*",

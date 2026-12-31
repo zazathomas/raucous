@@ -7,6 +7,7 @@ import type {
   Difficulty,
   DoOrDrinkCard,
   DoOrDrinkCardType,
+  DoodleDriftPromptItem,
   DoOrDrinkSpice,
   ImposterWord,
   LastPeekArenaItem,
@@ -137,6 +138,15 @@ export interface LastPeekArenaDraft {
   paletteKey: LastPeekPaletteKey;
 }
 
+export interface DoodleDriftPromptDraft {
+  id: string;
+  prompt: string;
+  /** 2–4 plausible decoy prompts; the editor defaults to 3 slots. */
+  decoys: string[];
+  difficulty: Difficulty;
+  tag: string;
+}
+
 export type WorkshopGameId =
   | "trivia"
   | "charades"
@@ -150,7 +160,8 @@ export type WorkshopGameId =
   | "wavelength"
   | "wordshake"
   | "riddles"
-  | "lastpeek";
+  | "lastpeek"
+  | "doodledrift";
 
 
 let idCounter = 0;
@@ -406,6 +417,16 @@ export function createBlankLastPeekArena(name = ""): LastPeekArenaDraft {
   };
 }
 
+export function createBlankDoodleDriftPrompt(prompt = ""): DoodleDriftPromptDraft {
+  return {
+    id: makeId("dd"),
+    prompt,
+    decoys: ["", "", ""],
+    difficulty: "medium",
+    tag: "",
+  };
+}
+
 export function toTriviaDraft(raw: unknown): TriviaDraft {
   const rec = isRecord(raw) ? raw : {};
   const rawType = rec.type;
@@ -641,6 +662,33 @@ export function toLastPeekArenaDraft(raw: unknown): LastPeekArenaDraft {
     flavor: typeof rec.flavor === "string" ? rec.flavor : "",
     windowLabels,
     paletteKey: parseLastPeekPalette(rec.paletteKey),
+  };
+}
+
+export function toDoodleDriftPromptDraft(raw: unknown): DoodleDriftPromptDraft {
+  const rec = isRecord(raw) ? raw : {};
+  const prompt =
+    typeof rec.prompt === "string"
+      ? rec.prompt
+      : typeof rec.text === "string"
+        ? rec.text
+        : "";
+  const rawDecoys = Array.isArray(rec.decoys)
+    ? rec.decoys.filter((decoy): decoy is string => typeof decoy === "string")
+    : typeof rec.decoys === "string"
+      ? rec.decoys.split(/[,\n]/)
+      : [];
+  const decoys = rawDecoys
+    .map((decoy) => decoy.trim())
+    .filter((decoy) => decoy.length > 0)
+    .slice(0, 4);
+  while (decoys.length < 3) decoys.push("");
+  return {
+    id: typeof rec.id === "string" && rec.id.length > 0 ? rec.id : makeId("dd"),
+    prompt,
+    decoys,
+    difficulty: parseDifficulty(rec.difficulty),
+    tag: typeof rec.tag === "string" ? rec.tag : "",
   };
 }
 
@@ -1005,6 +1053,96 @@ export function lastpeekArenaDraftToPayload(
   return { ok: true, value: payload };
 }
 
+export type DoodleDriftPayloadResult =
+  | { ok: true; value: DoodleDriftPromptItem }
+  | { ok: false; error: string };
+
+export function doodleDriftPromptDraftToPayload(
+  draft: DoodleDriftPromptDraft,
+  index: number,
+): DoodleDriftPayloadResult {
+  const prompt = draft.prompt.trim();
+  if (prompt.length < 3) {
+    return {
+      ok: false,
+      error: "Prompt " + (index + 1) + " needs at least 3 characters.",
+    };
+  }
+  if (prompt.length > 120) {
+    return {
+      ok: false,
+      error: "Prompt " + (index + 1) + " must be 120 characters or fewer.",
+    };
+  }
+  const seen = new Set<string>([prompt.toLowerCase()]);
+  const decoys: string[] = [];
+  for (const raw of draft.decoys) {
+    const decoy = raw.trim();
+    if (!decoy) continue;
+    if (decoy.length < 3) {
+      return {
+        ok: false,
+        error:
+          "Prompt " + (index + 1) + ' ("' + prompt + '") has a decoy shorter than 3 characters.',
+      };
+    }
+    if (decoy.length > 120) {
+      return {
+        ok: false,
+        error:
+          "Prompt " + (index + 1) + ' ("' + prompt + '") has a decoy over 120 characters.',
+      };
+    }
+    const key = decoy.toLowerCase();
+    if (key === prompt.toLowerCase()) {
+      return {
+        ok: false,
+        error:
+          "Prompt " + (index + 1) + ' ("' + prompt + '") cannot list its own prompt as a decoy.',
+      };
+    }
+    if (seen.has(key)) {
+      return {
+        ok: false,
+        error:
+          "Prompt " + (index + 1) + ' ("' + prompt + '") repeats decoy "' + decoy + '".',
+      };
+    }
+    seen.add(key);
+    decoys.push(decoy);
+  }
+  if (decoys.length < 2) {
+    return {
+      ok: false,
+      error:
+        "Prompt " + (index + 1) + ' ("' + prompt + '") needs at least 2 decoy prompts.',
+    };
+  }
+  if (decoys.length > 4) {
+    return {
+      ok: false,
+      error:
+        "Prompt " + (index + 1) + ' ("' + prompt + '") can have at most 4 decoy prompts.',
+    };
+  }
+  const tag = draft.tag.trim();
+  if (tag.length > 32) {
+    return {
+      ok: false,
+      error:
+        "Prompt " + (index + 1) + ' ("' + prompt + '") tag must be 32 characters or fewer.',
+    };
+  }
+  const payload: DoodleDriftPromptItem = {
+    id: draft.id.length > 0 ? draft.id : makeId("dd"),
+    prompt,
+    decoys,
+    difficulty: draft.difficulty,
+  };
+  if (tag) payload.tag = tag;
+  return { ok: true, value: payload };
+}
+
 export function wordshakeDraftToPayload(
   draft: WordShakeDraft,
   index: number,
@@ -1050,6 +1188,7 @@ export interface ConvertedPackDrafts {
   wordshake: WordShakeDraft[];
   riddles: RiddleDraft[];
   lastpeek: LastPeekArenaDraft[];
+  doodledrift: DoodleDriftPromptDraft[];
 }
 
 function emptyDrafts(): ConvertedPackDrafts {
@@ -1067,6 +1206,7 @@ function emptyDrafts(): ConvertedPackDrafts {
     wordshake: [],
     riddles: [],
     lastpeek: [],
+    doodledrift: [],
   };
 }
 
@@ -1118,6 +1258,9 @@ export function convertPackItems(
       break;
     case "lastpeek":
       drafts.lastpeek = withIds(pack.items.map(toLastPeekArenaDraft), "lp");
+      break;
+    case "doodledrift":
+      drafts.doodledrift = withIds(pack.items.map(toDoodleDriftPromptDraft), "dd");
       break;
   }
   return drafts;

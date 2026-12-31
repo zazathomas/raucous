@@ -13,6 +13,7 @@ import {
   DEFAULT_DEBATE_CATEGORY,
   DEFAULT_TRIVIA_SUBCATEGORY,
   parseBulkBanter,
+  parseBulkDoodleDriftPrompts,
   parseBulkLastPeekArenas,
   parseBulkDoOrDrink,
   parseBulkNaWho,
@@ -32,6 +33,7 @@ import {
   createBlankBanter,
   createBlankCharades,
   createBlankDebate,
+  createBlankDoodleDriftPrompt,
   createBlankDoOrDrink,
   createBlankImposter,
   createBlankLastPeekArena,
@@ -43,6 +45,7 @@ import {
   createBlankTrivia,
   createBlankWordShake,
   debateDraftToPayload,
+  doodleDriftPromptDraftToPayload,
   doOrDrinkDraftToPayload,
   imposterDraftToPayload,
   lastpeekArenaDraftToPayload,
@@ -58,6 +61,7 @@ import type {
   BanterDraft,
   CharadesDraft,
   DebateDraft,
+  DoodleDriftPromptDraft,
   DoOrDrinkDraft,
   ImposterDraft,
   LastPeekArenaDraft,
@@ -118,6 +122,7 @@ export interface PackEditorHandle {
   draftWordShake: WordShakeDraft[];
   draftRiddles: RiddleDraft[];
   draftLastPeekArenas: LastPeekArenaDraft[];
+  draftDoodleDriftPrompts: DoodleDriftPromptDraft[];
 
   /* Bulk paste state */
   bulkText: string;
@@ -181,6 +186,12 @@ export interface PackEditorHandle {
   updateLastPeekArenaItem: (index: number, patch: Partial<LastPeekArenaDraft>) => void;
   removeLastPeekArenaItem: (index: number) => void;
   addLastPeekArenaItem: () => void;
+  updateDoodleDriftPromptItem: (
+    index: number,
+    patch: Partial<DoodleDriftPromptDraft>,
+  ) => void;
+  removeDoodleDriftPromptItem: (index: number) => void;
+  addDoodleDriftPromptItem: () => void;
 
   /* Bulk paste appends */
   addBulkNpat: () => void;
@@ -192,6 +203,7 @@ export interface PackEditorHandle {
   addBulkWordShake: () => void;
   addBulkRiddles: () => void;
   addBulkLastPeekArenas: () => void;
+  addBulkDoodleDriftPrompts: () => void;
   addBulkTopics: () => void;
   addBulkWords: () => void;
   addBulkPrompts: () => void;
@@ -236,6 +248,9 @@ export function usePackEditor(): PackEditorHandle {
   const [draftWordShake, setDraftWordShake] = useState<WordShakeDraft[]>([]);
   const [draftRiddles, setDraftRiddles] = useState<RiddleDraft[]>([]);
   const [draftLastPeekArenas, setDraftLastPeekArenas] = useState<LastPeekArenaDraft[]>([]);
+  const [draftDoodleDriftPrompts, setDraftDoodleDriftPrompts] = useState<
+    DoodleDriftPromptDraft[]
+  >([]);
 
   const [bulkText, setBulkText] = useState("");
   const [bulkCategory, setBulkCategory] = useState("");
@@ -403,6 +418,19 @@ export function usePackEditor(): PackEditorHandle {
     setDraftLastPeekArenas((prev) => [...prev, createBlankLastPeekArena()]);
   }, []);
 
+  const updateDoodleDriftPromptItem = useCallback(
+    (index: number, patch: Partial<DoodleDriftPromptDraft>) => {
+      setDraftDoodleDriftPrompts((prev) => patchItem(prev, index, patch));
+    },
+    [],
+  );
+  const removeDoodleDriftPromptItem = useCallback((index: number) => {
+    setDraftDoodleDriftPrompts((prev) => dropItem(prev, index));
+  }, []);
+  const addDoodleDriftPromptItem = useCallback(() => {
+    setDraftDoodleDriftPrompts((prev) => [...prev, createBlankDoodleDriftPrompt()]);
+  }, []);
+
   /* ---------------------------------------------------------------- */
   /* Bulk paste appends                                                */
   /* ---------------------------------------------------------------- */
@@ -534,6 +562,19 @@ export function usePackEditor(): PackEditorHandle {
     setBulkText("");
   }, [bulkText]);
 
+  const addBulkDoodleDriftPrompts = useCallback(() => {
+    const parsed = parseBulkDoodleDriftPrompts(bulkText, bulkDifficulty);
+    if (parsed.length === 0) {
+      setEditorError(
+        "Paste at least one prompt as Prompt | Decoy 1, Decoy 2, Decoy 3 (optional: difficulty, tag) before adding.",
+      );
+      return;
+    }
+    setEditorError(null);
+    setDraftDoodleDriftPrompts((prev) => [...prev, ...parsed]);
+    setBulkText("");
+  }, [bulkText, bulkDifficulty]);
+
   const addBulkTopics = useCallback(() => {
     const fallbackCategory =
       bulkCategory.trim() || draftCategory.trim() || DEFAULT_DEBATE_CATEGORY;
@@ -599,6 +640,9 @@ export function usePackEditor(): PackEditorHandle {
       );
       setDraftRiddles(gameId === "riddles" ? [createBlankRiddle(meta.defaultCategory)] : []);
       setDraftLastPeekArenas(gameId === "lastpeek" ? [createBlankLastPeekArena()] : []);
+      setDraftDoodleDriftPrompts(
+        gameId === "doodledrift" ? [createBlankDoodleDriftPrompt()] : [],
+      );
       setBulkText("");
       setBulkCategory("");
       setBulkDifficulty("medium");
@@ -628,6 +672,7 @@ export function usePackEditor(): PackEditorHandle {
     setDraftWordShake(drafts.wordshake);
     setDraftRiddles(drafts.riddles);
     setDraftLastPeekArenas(drafts.lastpeek);
+    setDraftDoodleDriftPrompts(drafts.doodledrift);
     setBulkText("");
     setBulkDifficulty("medium");
     setBulkSpice("chaos");
@@ -759,6 +804,15 @@ export function usePackEditor(): PackEditorHandle {
             (draft, index) => lastpeekArenaDraftToPayload(draft, index),
             category.trim() || GAME_META.lastpeek.defaultCategory,
           );
+        case "doodledrift":
+          if (draftDoodleDriftPrompts.length === 0) {
+            return { ok: false, error: "Add at least one Doodle Drift prompt to the pack." };
+          }
+          return collectItems(
+            draftDoodleDriftPrompts,
+            (draft, index) => doodleDriftPromptDraftToPayload(draft, index),
+            category.trim() || GAME_META.doodledrift.defaultCategory,
+          );
       }
     },
     [
@@ -776,6 +830,7 @@ export function usePackEditor(): PackEditorHandle {
       draftWordShake,
       draftRiddles,
       draftLastPeekArenas,
+      draftDoodleDriftPrompts,
     ],
   );
 
@@ -800,6 +855,7 @@ export function usePackEditor(): PackEditorHandle {
     draftWordShake,
     draftRiddles,
     draftLastPeekArenas,
+    draftDoodleDriftPrompts,
     bulkText,
     setBulkText,
     bulkCategory,
@@ -857,6 +913,9 @@ export function usePackEditor(): PackEditorHandle {
     updateLastPeekArenaItem,
     removeLastPeekArenaItem,
     addLastPeekArenaItem,
+    updateDoodleDriftPromptItem,
+    removeDoodleDriftPromptItem,
+    addDoodleDriftPromptItem,
     addBulkNpat,
     addBulkTaboo,
     addBulkNaWho,
@@ -866,6 +925,7 @@ export function usePackEditor(): PackEditorHandle {
     addBulkWordShake,
     addBulkRiddles,
     addBulkLastPeekArenas,
+    addBulkDoodleDriftPrompts,
     addBulkTopics,
     addBulkWords,
     addBulkPrompts,

@@ -21,6 +21,7 @@ import {
   extractImportMeta,
   normalizeBanterImportItems,
   normalizeDebateImportItems,
+  normalizeDoodleDriftImportItems,
   normalizeDoOrDrinkImportItems,
   normalizeImposterImportItems,
   normalizeLastPeekImportItems,
@@ -470,6 +471,15 @@ export function PackWorkshopModal({
         return;
       }
       items = normalized;
+    } else if (gameId === "doodledrift") {
+      const normalized = normalizeDoodleDriftImportItems(meta.items);
+      if (normalized.length === 0) {
+        setImportError(
+          "Each Doodle Drift prompt needs a prompt and 2 to 4 plausible decoys (plus optional difficulty: easy, medium, or hard, and a tag).",
+        );
+        return;
+      }
+      items = normalized;
     }
 
     setImporting(true);
@@ -520,7 +530,7 @@ export function PackWorkshopModal({
 
   const modalSubtitle =
     view === "browse"
-      ? "Build packs & custom regional editions for all 13 games, or remix a built-in one."
+      ? "Build packs & custom regional editions for all 14 games, or remix a built-in one."
       : view === "edit"
         ? "Changes go live for this game room as soon as you save."
         : "Paste pack JSON or upload a .json file exported from another game night.";

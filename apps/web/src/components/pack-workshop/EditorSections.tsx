@@ -10,6 +10,7 @@ import {
 } from "./CoreGameEditors";
 import {
   BanterPromptCard,
+  DoodleDriftPromptCard,
   DoOrDrinkCardEditor,
   LastPeekArenaCard,
   NaWhoPromptCard,
@@ -792,6 +793,53 @@ export function LastPeekEditorSection({ editor }: { editor: PackEditorHandle }):
         </div>
       )}
       <AddAnotherButton label="Add Arena" onClick={editor.addLastPeekArenaItem} />
+    </section>
+  );
+}
+
+export function DoodleDriftEditorSection({ editor }: { editor: PackEditorHandle }): JSX.Element {
+  return (
+    <section className="space-y-3">
+      <EditorSectionHeader
+        title="Prompts"
+        count={editor.draftDoodleDriftPrompts.length}
+        actionLabel="Add Prompt"
+        onAction={editor.addDoodleDriftPromptItem}
+      />
+      <BulkPastePanel
+        title="Bulk paste prompts"
+        text={editor.bulkText}
+        onTextChange={editor.setBulkText}
+        placeholder={
+          "One prompt per line. Pipe format:\nA goat driving a yellow danfo | A goat riding a bicycle, A ram driving a keke, A goat blowing a whistle | easy | Lagos Chaos"
+        }
+        ariaLabel="Bulk Doodle Drift prompts"
+        onAdd={editor.addBulkDoodleDriftPrompts}
+      >
+        <SegmentedOptions
+          options={DIFFICULTY_OPTIONS}
+          value={editor.bulkDifficulty}
+          onChange={editor.setBulkDifficulty}
+        />
+      </BulkPastePanel>
+      {editor.draftDoodleDriftPrompts.length === 0 ? (
+        <EmptyDraftNotice>
+          No prompts yet. Paste a list above or tap “Add Prompt”.
+        </EmptyDraftNotice>
+      ) : (
+        <div className="space-y-3">
+          {editor.draftDoodleDriftPrompts.map((item, index) => (
+            <DoodleDriftPromptCard
+              key={item.id}
+              index={index}
+              item={item}
+              onChange={(patch) => editor.updateDoodleDriftPromptItem(index, patch)}
+              onRemove={() => editor.removeDoodleDriftPromptItem(index)}
+            />
+          ))}
+        </div>
+      )}
+      <AddAnotherButton label="Add Prompt" onClick={editor.addDoodleDriftPromptItem} />
     </section>
   );
 }

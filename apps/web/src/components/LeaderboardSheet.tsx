@@ -47,6 +47,7 @@ const GAME_LABELS: Record<string, string> = {
   wordshake: "Word Shake",
   riddles: "Riddle Me This",
   lastpeek: "Last Peek",
+  doodledrift: "Doodle Drift",
 };
 
 function gameLabel(gameId: string): string {

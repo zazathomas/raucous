@@ -80,6 +80,7 @@ const SHORT_NAME_OVERRIDES: Record<string, string> = {
   wordshake: "Word Shake",
   riddles: "Riddles",
   lastpeek: "Last Peek",
+  doodledrift: "Doodle Drift",
 };
 
 function shortName(gameId: string, name: string): string {

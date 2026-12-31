@@ -6,6 +6,7 @@ import {
   BanterEditorSection,
   CharadesEditorSection,
   DebateEditorSection,
+  DoodleDriftEditorSection,
   DoOrDrinkEditorSection,
   ImposterEditorSection,
   LastPeekEditorSection,
@@ -56,6 +57,8 @@ function EditorSectionForGame({
       return <RiddleEditorSection editor={editor} />;
     case "lastpeek":
       return <LastPeekEditorSection editor={editor} />;
+    case "doodledrift":
+      return <DoodleDriftEditorSection editor={editor} />;
   }
 }
 

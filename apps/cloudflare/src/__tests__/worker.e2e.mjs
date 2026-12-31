@@ -5,7 +5,7 @@
  * Verifies:
  *  1. Local D1 migrations (`0001_init.sql`)
  *  2. Workers Static Assets serving apps/web/dist (HTML, favicon, 6 reaction MP3s)
- *  3. All 13 games + 63 built-in packs served with 0 D1 reads
+ *  3. All 14 games + 65 built-in packs served with 0 D1 reads
  *  4. Club Profile register/login/me (Web Crypto PBKDF2-SHA256 + HMAC tokens)
  *  5. Custom Pack CRUD + built-in & Club Profile ownership protection (403)
  *  6. Live 3-client Chromium E2E against SQLite-backed RoomDO & TvPairingDO:
@@ -47,7 +47,7 @@ async function waitForHealth(baseUrl, timeoutMs = 25_000) {
       const res = await fetch(`${baseUrl}/api/health`);
       if (res.ok) {
         const body = await res.json();
-        if (body.ok === true && body.games === 13) return body;
+        if (body.ok === true && body.games === 14) return body;
       }
     } catch {
       /* wait for wrangler dev */
@@ -90,12 +90,12 @@ async function main() {
   try {
     // 3. Health, games, built-in packs, static PWA assets
     const health = await waitForHealth(baseUrl);
-    assert.equal(health.games, 13);
+    assert.equal(health.games, 14);
 
     const packsRes = await fetch(`${baseUrl}/api/packs`);
     assert.equal(packsRes.status, 200);
     const { packs } = await packsRes.json();
-    assert.equal(packs.length, 63, `Expected 63 built-in packs, got ${packs.length}`);
+    assert.equal(packs.length, 65, `Expected 65 built-in packs, got ${packs.length}`);
 
     const htmlRes = await fetch(`${baseUrl}/`);
     assert.equal(htmlRes.status, 200);
@@ -294,7 +294,7 @@ async function main() {
 
     const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log(
-      `[cloudflare-e2e] PASS in ${elapsed}s — D1 migrations, 63 packs, PBKDF2 Club Auth, Pack Ownership, TvPairingDO, RoomDO Hibernatable WS, Trivia Q1 & Close Room!`,
+      `[cloudflare-e2e] PASS in ${elapsed}s — D1 migrations, 65 packs, PBKDF2 Club Auth, Pack Ownership, TvPairingDO, RoomDO Hibernatable WS, Trivia Q1 & Close Room!`,
     );
   } catch (err) {
     console.error("[cloudflare-e2e] FAIL:", err);

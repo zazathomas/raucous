@@ -11,6 +11,7 @@ import type {
   BanterDraft,
   CharadesDraft,
   DebateDraft,
+  DoodleDriftPromptDraft,
   DoOrDrinkDraft,
   ImposterDraft,
   LastPeekArenaDraft,
@@ -328,6 +329,33 @@ export const SAMPLE_PACK_JSON: Record<WorkshopGameId, string> = {
     }
   ]
 }`,
+  doodledrift: `{
+  "title": "Naija Sketchbook Chaos",
+  "description": "Absurd Naija prompts with plausible decoys for loud Doodle Drift telephone chains.",
+  "category": "Naija Sketch Chaos",
+  "items": [
+    {
+      "prompt": "A goat driving a yellow danfo",
+      "decoys": [
+        "A goat riding a bicycle to market",
+        "A ram driving a keke napep",
+        "A goat blowing a traffic whistle"
+      ],
+      "difficulty": "easy",
+      "tag": "Lagos Chaos"
+    },
+    {
+      "prompt": "A wedding MC fighting for the last plate of jollof",
+      "decoys": [
+        "A wedding MC eating jollof rice on stage",
+        "An auntie guarding a steaming pot of jollof",
+        "Two groomsmen wrestling over puff-puff"
+      ],
+      "difficulty": "medium",
+      "tag": "Owambe"
+    }
+  ]
+}`,
 };
 
 
@@ -567,6 +595,50 @@ export function parseBulkLastPeekArenas(raw: string): LastPeekArenaDraft[] {
       flavor,
       windowLabels,
       paletteKey: parseLastPeekPalette(parts[4]),
+    });
+  }
+  return result;
+}
+
+export function parseBulkDoodleDriftPrompts(
+  raw: string,
+  defaultDifficulty: Difficulty,
+): DoodleDriftPromptDraft[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const result: DoodleDriftPromptDraft[] = [];
+  for (const line of lines) {
+    const parts = line.split("|").map((part) => part.trim());
+    const prompt = parts[0] ?? "";
+    const decoysPart = parts[1] ?? "";
+    if (prompt.length < 3 || !decoysPart) continue;
+    const seen = new Set<string>([prompt.toLowerCase()]);
+    const decoys: string[] = [];
+    for (const piece of decoysPart.split(",")) {
+      const decoy = piece.trim();
+      if (decoy.length < 3) continue;
+      const key = decoy.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      decoys.push(decoy);
+    }
+    if (decoys.length < 2) continue;
+    const slots = decoys.slice(0, 4);
+    while (slots.length < 3) slots.push("");
+    const rawDifficulty = (parts[2] ?? "").toLowerCase();
+    const difficulty: Difficulty =
+      rawDifficulty === "easy" || rawDifficulty === "medium" || rawDifficulty === "hard"
+        ? rawDifficulty
+        : defaultDifficulty;
+    const tag = (parts[3] ?? "").slice(0, 32);
+    result.push({
+      id: makeId("dd"),
+      prompt,
+      decoys: slots,
+      difficulty,
+      tag,
     });
   }
   return result;

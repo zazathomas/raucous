@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Plus, Trash2, X } from "lucide-react";
 import type { JSX } from "react";
 
 import {
@@ -19,6 +19,7 @@ import {
 import { parseForbiddenInput } from "./types";
 import type {
   BanterDraft,
+  DoodleDriftPromptDraft,
   DoOrDrinkDraft,
   LastPeekArenaDraft,
   NaWhoDraft,
@@ -486,6 +487,147 @@ export function LastPeekArenaCard({
               onClick={() => onChange({ paletteKey: option.value })}
             />
           ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function DoodleDriftPromptCard({
+  index,
+  item,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  item: DoodleDriftPromptDraft;
+  onChange: (patch: Partial<DoodleDriftPromptDraft>) => void;
+  onRemove: () => void;
+}): JSX.Element {
+  const setDecoy = (decoyIndex: number, value: string) => {
+    const next = item.decoys.map((decoy, slotIndex) =>
+      slotIndex === decoyIndex ? value : decoy,
+    );
+    onChange({ decoys: next });
+  };
+
+  const addDecoy = () => {
+    if (item.decoys.length >= 4) return;
+    onChange({ decoys: [...item.decoys, ""] });
+  };
+
+  const removeDecoy = (decoyIndex: number) => {
+    if (item.decoys.length <= 2) return;
+    onChange({ decoys: item.decoys.filter((_, slotIndex) => slotIndex !== decoyIndex) });
+  };
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-line bg-card p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-stone">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink text-[11px] font-bold text-cream tabular-nums">
+            {index + 1}
+          </span>
+          Prompt
+        </span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={"Remove prompt " + (index + 1)}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-full text-stone transition-colors hover:bg-terracotta-soft hover:text-terracotta"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div>
+        <label className={LABEL_CLASS} htmlFor={"dd-prompt-" + item.id}>
+          Secret drawing prompt
+        </label>
+        <input
+          id={"dd-prompt-" + item.id}
+          value={item.prompt}
+          onChange={(event) => onChange({ prompt: event.target.value })}
+          placeholder="A goat driving a yellow danfo"
+          maxLength={120}
+          className={INPUT_CLASS}
+        />
+      </div>
+
+      <div>
+        <p className={LABEL_CLASS}>Decoy prompts (2 to 4)</p>
+        <div
+          role="group"
+          aria-label={"Decoy prompts for prompt " + (index + 1)}
+          className="space-y-2"
+        >
+          {item.decoys.map((decoy, decoyIndex) => (
+            <div key={decoyIndex} className="flex items-center gap-2">
+              <label className="sr-only" htmlFor={"dd-decoy-" + decoyIndex + "-" + item.id}>
+                {"Decoy prompt " + (decoyIndex + 1)}
+              </label>
+              <input
+                id={"dd-decoy-" + decoyIndex + "-" + item.id}
+                value={decoy}
+                onChange={(event) => setDecoy(decoyIndex, event.target.value)}
+                placeholder={"Plausible decoy " + (decoyIndex + 1)}
+                maxLength={120}
+                className={INPUT_CLASS}
+              />
+              {item.decoys.length > 2 ? (
+                <button
+                  type="button"
+                  onClick={() => removeDecoy(decoyIndex)}
+                  aria-label={"Remove decoy " + (decoyIndex + 1)}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-stone transition-colors hover:bg-terracotta-soft hover:text-terracotta"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+        {item.decoys.length < 4 ? (
+          <button
+            type="button"
+            onClick={addDecoy}
+            className="mt-2 inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-2 text-sm font-semibold text-terracotta transition-colors hover:text-[#A9391D]"
+          >
+            <Plus className="h-4 w-4" />
+            Add Decoy
+          </button>
+        ) : null}
+        <p className="mt-1.5 text-xs leading-snug text-stone">
+          Wrong options mixed with the real prompt during the Identify step.
+        </p>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div>
+          <p className={LABEL_CLASS}>Difficulty</p>
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-card-alt p-1">
+            {DIFFICULTY_OPTIONS.map((option) => (
+              <SegmentedButton
+                key={option.value}
+                active={item.difficulty === option.value}
+                label={option.label}
+                onClick={() => onChange({ difficulty: option.value })}
+              />
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className={LABEL_CLASS} htmlFor={"dd-tag-" + item.id}>
+            Tag (optional)
+          </label>
+          <input
+            id={"dd-tag-" + item.id}
+            value={item.tag}
+            onChange={(event) => onChange({ tag: event.target.value })}
+            placeholder="Lagos Chaos"
+            maxLength={32}
+            className={INPUT_CLASS}
+          />
         </div>
       </div>
     </div>

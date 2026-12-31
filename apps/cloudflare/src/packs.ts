@@ -7,6 +7,7 @@ import {
   type ContentPackMeta,
   type CreatePackRequest,
   DebateTopicSchema,
+  DoodleDriftPromptItemSchema,
   DoOrDrinkCardSchema,
   ImposterWordSchema,
   LastPeekArenaItemSchema,
@@ -77,6 +78,7 @@ const PACK_ITEM_VALIDATORS: Record<
   wordshake: { schema: WordShakeWordSchema, label: "Word Shake bonus word" },
   riddles: { schema: RiddleItemSchema, label: "riddle" },
   lastpeek: { schema: LastPeekArenaItemSchema, label: "Last Peek arena" },
+  doodledrift: { schema: DoodleDriftPromptItemSchema, label: "Doodle Drift prompt" },
 };
 
 function validatePackItems(gameId: string, items: unknown[]): unknown[] {

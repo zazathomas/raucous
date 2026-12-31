@@ -26,6 +26,7 @@ COPY packages/games/wavelength/package.json ./packages/games/wavelength/
 COPY packages/games/wordshake/package.json ./packages/games/wordshake/
 COPY packages/games/riddles/package.json ./packages/games/riddles/
 COPY packages/games/lastpeek/package.json ./packages/games/lastpeek/
+COPY packages/games/doodledrift/package.json ./packages/games/doodledrift/
 COPY apps/server/package.json ./apps/server/
 COPY apps/web/package.json ./apps/web/
 COPY apps/cloudflare/package.json ./apps/cloudflare/
@@ -71,6 +72,7 @@ COPY packages/games/wavelength/package.json ./packages/games/wavelength/
 COPY packages/games/wordshake/package.json ./packages/games/wordshake/
 COPY packages/games/riddles/package.json ./packages/games/riddles/
 COPY packages/games/lastpeek/package.json ./packages/games/lastpeek/
+COPY packages/games/doodledrift/package.json ./packages/games/doodledrift/
 COPY apps/server/package.json ./apps/server/
 COPY apps/web/package.json ./apps/web/
 COPY apps/cloudflare/package.json ./apps/cloudflare/

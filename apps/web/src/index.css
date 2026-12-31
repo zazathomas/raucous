@@ -929,6 +929,70 @@ html[data-theme="riso"] .lp-window-btn {
   border-radius: 12px;
 }
 
+/* Doodle Drift — sketchbook polaroids, halftone stamps & comic bubbles in zine print */
+html[data-theme="riso"] .dd-card {
+  border-radius: 12px !important;
+  border: 2px solid #111111 !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .dd-polaroid {
+  border: 2px solid #111111 !important;
+  border-radius: 8px !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .dd-polaroid::before {
+  background: #FFD400 !important;
+  border: 2px solid #111111 !important;
+  border-radius: 2px !important;
+  opacity: 1 !important;
+}
+
+html[data-theme="riso"] .dd-stamp {
+  border: 2px solid #111111 !important;
+  border-radius: 6px !important;
+  background-color: #FFF4B8 !important;
+  background-image: radial-gradient(
+    circle,
+    rgba(17, 17, 17, 0.22) 1px,
+    transparent 1.2px
+  ) !important;
+  background-size: 5px 5px !important;
+  color: #111111 !important;
+  box-shadow: 2px 2px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .dd-stamp--jade {
+  background-color: #E5FAD0 !important;
+  color: #111111 !important;
+  border-color: #111111 !important;
+}
+
+html[data-theme="riso"] .dd-stamp--muted {
+  background-color: #F6F1E3 !important;
+  color: #111111 !important;
+}
+
+html[data-theme="riso"] .dd-speech-bubble {
+  border: 2px solid #111111 !important;
+  border-radius: 10px !important;
+  box-shadow: 4px 4px 0 #111111 !important;
+}
+
+html[data-theme="riso"] .dd-speech-bubble::after {
+  border-right: 2px solid #111111 !important;
+  border-bottom: 2px solid #111111 !important;
+}
+
+/* Interactive swatches, brush buttons and answer options keep their
+   game-owned selected / pressed colors in Riso — theme only structure. */
+html[data-theme="riso"] .dd-swatch,
+html[data-theme="riso"] .dd-brush-btn,
+html[data-theme="riso"] .dd-option-btn {
+  border-radius: 8px;
+}
+
 /* ========================================================================== */
 /* Safe areas & Motion                                                        */
 /* ========================================================================== */

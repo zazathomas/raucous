@@ -220,6 +220,22 @@ export const LastPeekArenaItemSchema = z.object({
 export type LastPeekArenaItem = z.infer<typeof LastPeekArenaItemSchema>;
 
 /* -------------------------------------------------------------------------- */
+/* Doodle Drift                                                               */
+/* -------------------------------------------------------------------------- */
+
+export const DoodleDriftPromptItemSchema = z.object({
+  id: z.string().min(1),
+  prompt: z.string().trim().min(3, "Prompt must be at least 3 characters.").max(120),
+  decoys: z
+    .array(z.string().trim().min(3).max(120))
+    .min(2, "Provide at least 2 plausible decoy prompts.")
+    .max(4),
+  difficulty: DifficultySchema.default("medium"),
+  tag: z.string().trim().min(1).max(32).optional(),
+});
+export type DoodleDriftPromptItem = z.infer<typeof DoodleDriftPromptItemSchema>;
+
+/* -------------------------------------------------------------------------- */
 /* Content packs                                                              */
 /* -------------------------------------------------------------------------- */
 

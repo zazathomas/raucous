@@ -1,6 +1,7 @@
 import { banterServerModule, BANTER_BUILTIN_PACKS } from "@raucous/game-banter/server";
 import { charadesServerModule, CHARADES_BUILTIN_PACKS } from "@raucous/game-charades/server";
 import { debateServerModule, DEBATE_BUILTIN_PACKS } from "@raucous/game-debate/server";
+import { doodleDriftServerModule, DOODLEDRIFT_BUILTIN_PACKS } from "@raucous/game-doodledrift/server";
 import { doordrinkServerModule, DOORDRINK_BUILTIN_PACKS } from "@raucous/game-doordrink/server";
 import { imposterServerModule, IMPOSTER_BUILTIN_PACKS } from "@raucous/game-imposter/server";
 import { lastpeekServerModule, LASTPEEK_BUILTIN_PACKS } from "@raucous/game-lastpeek/server";
@@ -33,7 +34,8 @@ export function createDefaultServerRegistry(): ServerGameRegistry {
     .register(wavelengthServerModule)
     .register(wordshakeServerModule)
     .register(riddlesServerModule)
-    .register(lastpeekServerModule);
+    .register(lastpeekServerModule)
+    .register(doodleDriftServerModule);
 }
 
 export const DEFAULT_BUILTIN_PACKS: ContentPackFull[] = [
@@ -50,4 +52,5 @@ export const DEFAULT_BUILTIN_PACKS: ContentPackFull[] = [
   ...WORDSHAKE_BUILTIN_PACKS,
   ...RIDDLES_BUILTIN_PACKS,
   ...LASTPEEK_BUILTIN_PACKS,
+  ...DOODLEDRIFT_BUILTIN_PACKS,
 ];

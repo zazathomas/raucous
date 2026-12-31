@@ -101,6 +101,7 @@ const WORKSHOP_GAME_IDS: readonly string[] = [
   "wordshake",
   "riddles",
   "lastpeek",
+  "doodledrift",
 ];
 
 export function RoomPage() {

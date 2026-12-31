@@ -1,6 +1,7 @@
 import type {
   BanterPrompt,
   DebateTopic,
+  DoodleDriftPromptItem,
   DoOrDrinkCard,
   ImposterWord,
   LastPeekArenaItem,
@@ -526,6 +527,76 @@ export function normalizeLastPeekImportItems(items: unknown[]): LastPeekArenaIte
       windowLabels,
       paletteKey: parseLastPeekPalette(raw.paletteKey),
     });
+  }
+  return out;
+}
+
+export function normalizeDoodleDriftImportItems(items: unknown[]): DoodleDriftPromptItem[] {
+  const out: DoodleDriftPromptItem[] = [];
+  for (const raw of items) {
+    if (typeof raw === "string") {
+      const parts = raw.split("|").map((part) => part.trim());
+      const prompt = clampText(parts[0] ?? "", 120);
+      const decoysPart = parts[1] ?? "";
+      if (prompt.length < 3 || !decoysPart) continue;
+      const seen = new Set<string>([prompt.toLowerCase()]);
+      const decoys: string[] = [];
+      for (const piece of decoysPart.split(",")) {
+        const decoy = clampText(piece.trim(), 120);
+        if (decoy.length < 3) continue;
+        const key = decoy.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        decoys.push(decoy);
+      }
+      if (decoys.length < 2) continue;
+      const entry: DoodleDriftPromptItem = {
+        id: makeId("dd"),
+        prompt,
+        decoys: decoys.slice(0, 4),
+        difficulty: parseDifficulty(parts[2]),
+      };
+      const tag = clampText(parts[3] ?? "", 32);
+      if (tag) entry.tag = tag;
+      out.push(entry);
+      continue;
+    }
+    if (!isRecord(raw)) continue;
+    const prompt = clampText(
+      typeof raw.prompt === "string"
+        ? raw.prompt.trim()
+        : typeof raw.text === "string"
+          ? raw.text.trim()
+          : "",
+      120,
+    );
+    if (prompt.length < 3) continue;
+    const rawDecoys = Array.isArray(raw.decoys)
+      ? raw.decoys.filter((decoy): decoy is string => typeof decoy === "string")
+      : typeof raw.decoys === "string"
+        ? raw.decoys.split(/[,\n]/)
+        : [];
+    const seen = new Set<string>([prompt.toLowerCase()]);
+    const decoys: string[] = [];
+    for (const rawDecoy of rawDecoys) {
+      const decoy = clampText(rawDecoy.trim(), 120);
+      if (decoy.length < 3) continue;
+      const key = decoy.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      decoys.push(decoy);
+    }
+    if (decoys.length < 2) continue;
+    const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : makeId("dd");
+    const entry: DoodleDriftPromptItem = {
+      id,
+      prompt,
+      decoys: decoys.slice(0, 4),
+      difficulty: parseDifficulty(raw.difficulty),
+    };
+    const tag = clampText(typeof raw.tag === "string" ? raw.tag.trim() : "", 32);
+    if (tag) entry.tag = tag;
+    out.push(entry);
   }
   return out;
 }

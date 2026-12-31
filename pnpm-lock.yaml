@@ -209,6 +209,9 @@ importers:
       '@raucous/game-debate':
         specifier: workspace:*
         version: link:../../packages/games/debate
+      '@raucous/game-doodledrift':
+        specifier: workspace:*
+        version: link:../../packages/games/doodledrift
       '@raucous/game-doordrink':
         specifier: workspace:*
         version: link:../../packages/games/doordrink
@@ -279,6 +282,9 @@ importers:
       '@raucous/game-debate':
         specifier: workspace:*
         version: link:../../packages/games/debate
+      '@raucous/game-doodledrift':
+        specifier: workspace:*
+        version: link:../../packages/games/doodledrift
       '@raucous/game-doordrink':
         specifier: workspace:*
         version: link:../../packages/games/doordrink
@@ -349,6 +355,9 @@ importers:
       '@raucous/game-debate':
         specifier: workspace:*
         version: link:../../packages/games/debate
+      '@raucous/game-doodledrift':
+        specifier: workspace:*
+        version: link:../../packages/games/doodledrift
       '@raucous/game-doordrink':
         specifier: workspace:*
         version: link:../../packages/games/doordrink
@@ -493,6 +502,28 @@ importers:
         version: 19.3.4
 
   packages/games/debate:
+    dependencies:
+      '@raucous/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@raucous/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      lucide-react:
+        specifier: ^0.503.0
+        version: 0.503.0(react@19.3.1)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+      zod:
+        specifier: ^3.24.4
+        version: 3.25.76
+    devDependencies:
+      '@types/react':
+        specifier: ^19.1.2
+        version: 19.3.4
+
+  packages/games/doodledrift:
     dependencies:
       '@raucous/game-sdk':
         specifier: workspace:*

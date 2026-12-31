@@ -10,7 +10,7 @@ import { BUILTIN_TRIVIA_SUBCATEGORIES, DEFAULT_TRIVIA_SUBCATEGORY } from "./samp
 import type { WorkshopGameId } from "./types";
 
 /* -------------------------------------------------------------------------- */
-/* Game metadata for the 13 Workshop families                                 */
+/* Game metadata for the 14 Workshop families                                 */
 /* -------------------------------------------------------------------------- */
 
 export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
@@ -27,6 +27,7 @@ export const WORKSHOP_GAME_IDS: readonly WorkshopGameId[] = [
   "wordshake",
   "riddles",
   "lastpeek",
+  "doodledrift",
 ];
 
 export interface GameMeta {
@@ -172,6 +173,16 @@ export const GAME_META: Record<WorkshopGameId, GameMeta> = {
     itemNounPlural: "arenas",
     defaultCategory: "Night Ops",
     titlePlaceholder: "Rooftop Showdown Arenas",
+    tone: "terracotta",
+  },
+  doodledrift: {
+    label: "Doodle Drift",
+    packNoun: "pack",
+    packNounCap: "Pack",
+    itemNoun: "prompt",
+    itemNounPlural: "prompts",
+    defaultCategory: "Naija Sketch Chaos",
+    titlePlaceholder: "Naija Sketchbook Chaos Prompts",
     tone: "terracotta",
   },
 };
