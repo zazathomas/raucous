@@ -717,16 +717,25 @@ html[data-theme="riso"] .wsh-chip {
 }
 
 html[data-theme="riso"] .wsh-tile {
-  border-radius: 10px !important;
-  border: 2.5px solid #111111 !important;
-  background: #F6F1E3 !important;
-  color: #111111 !important;
-  box-shadow: 3px 3px 0 #111111 !important;
+  border-radius: 10px;
+  border: 2.5px solid #111111;
+  background: #F6F1E3;
+  color: #111111;
+  box-shadow: 3px 3px 0 #111111;
+}
+
+html[data-theme="riso"] .wsh-tile.wsh-tile--selected {
+  background: #0D7F63;
+  color: #FFFFFF;
+  border: 2.5px solid #111111;
+  box-shadow:
+    3px 3px 0 #111111,
+    0 0 0 3px rgba(15, 195, 138, 0.45);
 }
 
 html[data-theme="riso"] .wsh-tile-qu {
-  background: #FF5C2B !important;
-  color: #111111 !important;
+  background: #FF5C2B;
+  color: #111111;
 }
 
 html[data-theme="riso"] .wsh-felt {
@@ -738,7 +747,7 @@ html[data-theme="riso"] .wsh-felt {
 }
 
 html[data-theme="riso"] .wsh-stage .wsh-tile {
-  box-shadow: 3px 3px 0 #FF5C2B !important;
+  box-shadow: 3px 3px 0 #FF5C2B;
 }
 
 html[data-theme="riso"] .wsh-felt-card {

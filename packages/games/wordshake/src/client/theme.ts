@@ -392,10 +392,13 @@ export const WORDSHAKE_CSS = `
 html[data-theme="riso"] .wsh-tile {
   box-shadow: 3px 3px 0 var(--g-ink, #1F1A17);
 }
-html[data-theme="riso"] .wsh-tile--selected {
+html[data-theme="riso"] .wsh-tile.wsh-tile--selected {
+  background: #0D7F63;
+  color: #FFFFFF;
+  border-color: var(--g-ink, #111111);
   box-shadow:
-    3px 3px 0 var(--g-ink, #1F1A17),
-    0 0 0 3px color-mix(in srgb, #0F8B6D 32%, transparent);
+    3px 3px 0 var(--g-ink, #111111),
+    0 0 0 3px rgba(15, 195, 138, 0.45);
 }
 
 /* -------------------------------------------------------------------------- */
