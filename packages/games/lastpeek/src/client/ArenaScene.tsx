@@ -721,6 +721,8 @@ export function ArenaScene({
       }
       const pt = pointFromEvent(event.clientX, event.clientY);
       if (pt) applyAim(nearestWindowIndex(pt.x));
+      // Release the blocked-latch on pointer up so the next tap/Enter warns again.
+      lastBlockedRef.current = null;
       setDragging(false);
       setDragPoint(null);
     },
@@ -728,6 +730,7 @@ export function ArenaScene({
   );
 
   const handlePointerCancel = useCallback(() => {
+    lastBlockedRef.current = null;
     setDragging(false);
     setDragPoint(null);
   }, []);
@@ -1522,13 +1525,17 @@ export function ArenaScene({
               const center = windowCenter(idx);
               const label = formatWindowShort(idx, arena);
               const letter = WINDOW_LETTERS[idx] ?? "";
+              const isBlocked = blockedWindow !== null && idx === blockedWindow;
               return (
                 <button
                   key={idx}
                   type="button"
                   className="lp-aim-hotspot"
                   disabled={!canInteract}
-                  aria-label={`Aim at ${label} window (${letter})`}
+                  aria-disabled={isBlocked}
+                  aria-label={`Aim at ${label} window (${letter})${
+                    isBlocked ? " (blocked — overheated)" : ""
+                  }`}
                   aria-pressed={aimedWindow === idx}
                   style={{
                     left: `${((center.x - 48) / VIEW_W) * 100}%`,
@@ -1538,6 +1545,12 @@ export function ArenaScene({
                   }}
                   onClick={(event) => {
                     event.stopPropagation();
+                    if (isBlocked) {
+                      // Direct hotspot taps/Enters always re-warn, even on repeated presses.
+                      lastBlockedRef.current = idx;
+                      onBlockedAim?.(idx);
+                      return;
+                    }
                     applyAim(idx);
                   }}
                 />

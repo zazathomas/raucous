@@ -558,7 +558,15 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftLastPeekArenas((prev) => [...prev, ...parsed]);
+    setDraftLastPeekArenas((prev) => [
+      ...prev.filter(
+        (item) =>
+          item.name.trim().length > 0 ||
+          item.location.trim().length > 0 ||
+          item.flavor.trim().length > 0,
+      ),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText]);
 
@@ -571,7 +579,15 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftDoodleDriftPrompts((prev) => [...prev, ...parsed]);
+    setDraftDoodleDriftPrompts((prev) => [
+      ...prev.filter(
+        (item) =>
+          item.prompt.trim().length > 0 ||
+          item.decoys.some((decoy) => decoy.trim().length > 0) ||
+          item.tag.trim().length > 0,
+      ),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkDifficulty]);
 

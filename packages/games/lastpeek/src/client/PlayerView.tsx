@@ -1530,9 +1530,10 @@ export function LastPeekPlayerView({
     const myShot = resolution.shots.find((shot) => shot.attackerId === view.myId);
     if (!myShot) return;
     playTacticalSfx("fire");
-    window.setTimeout(() => {
+    const revealToneTimer = window.setTimeout(() => {
       playTacticalSfx(myShot.hit ? "hit" : "dodge");
     }, 230);
+    return () => window.clearTimeout(revealToneTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.phase, view.exchangeNumber, view.lastResolution, view.myId]);
 
@@ -1644,8 +1645,7 @@ export function LastPeekPlayerView({
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 800 }}>Exchange paused</div>
                 <div style={{ fontWeight: 600, fontSize: 11.5, marginTop: 2 }}>
-                  The host froze the clock. Line up your shot — it unlocks the moment play
-                  resumes.
+                  The host froze the clock. Sit tight — controls unlock the moment play resumes.
                 </div>
               </div>
             </div>

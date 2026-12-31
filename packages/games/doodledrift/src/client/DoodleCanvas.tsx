@@ -153,12 +153,19 @@ function traceStrokePath(ctx: CanvasRenderingContext2D, p: readonly number[]): b
 }
 
 function paintStroke(ctx: CanvasRenderingContext2D, stroke: DoodleStroke): void {
-  if (!traceStrokePath(ctx, stroke.p)) return;
+  const isEraser = (DOODLE_PALETTE[stroke.c] ?? DOODLE_PALETTE[0]).isEraser;
+  ctx.save();
+  if (!traceStrokePath(ctx, stroke.p)) {
+    ctx.restore();
+    return;
+  }
+  ctx.globalCompositeOperation = isEraser ? "destination-out" : "source-over";
   ctx.strokeStyle = hexForColorIndex(stroke.c);
   ctx.lineWidth = widthForBrush(stroke.w);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.stroke();
+  ctx.restore();
 }
 
 function paintCanvas(

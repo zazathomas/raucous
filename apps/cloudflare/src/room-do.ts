@@ -314,59 +314,97 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    const room = this.loadRoom();
-    if (!room || !room.activeGame || room.status === "closed") return;
-    const mod = this.registry.get(room.activeGame.gameId);
-    if (!mod) return;
+    try {
+      const room = this.loadRoom();
+      if (!room || !room.activeGame || room.status === "closed") {
+        // No active game to timer-drive: clear any stray alarm so it cannot loop.
+        await this.ctx.storage.deleteAlarm();
+        return;
+      }
+      const activeGameRef = room.activeGame;
+      const mod = this.registry.get(activeGameRef.gameId);
+      if (!mod) {
+        await this.ctx.storage.deleteAlarm();
+        return;
+      }
 
-    const now = Date.now();
-    const due = room.activeGame.timers
-      .filter((t) => !t.paused && t.endsAt <= now + 50)
-      .sort((a, b) => a.endsAt - b.endsAt);
+      const now = Date.now();
+      const due = activeGameRef.timers
+        .filter((t) => !t.paused && t.endsAt <= now + 50)
+        .sort((a, b) => a.endsAt - b.endsAt);
 
-    if (due.length === 0) {
-      await this.syncAlarm(room);
-      return;
-    }
+      if (due.length === 0) {
+        await this.syncAlarm(room);
+        return;
+      }
 
-    const customPacks = await this.packService.loadCustomPacksForGame(room.activeGame.gameId);
-    const packProvider = new SnapshotPackProvider(customPacks);
+      // Capture immutable snapshots before the async D1 hop so a timer that gets
+      // replaced/paused/cleared during the await is never fired by mistake.
+      const gameIdBefore = activeGameRef.gameId;
+      const dueTargets = due.map((t) => ({ timerId: t.timerId, endsAt: t.endsAt }));
 
-    let committedAny = false;
-    let mutated = false;
-    for (const timer of due) {
-      if (!room.activeGame) break;
-      const idx = room.activeGame.timers.findIndex((t) => t.timerId === timer.timerId);
-      if (idx === -1) continue;
-      room.activeGame.timers.splice(idx, 1);
-      room.lastActivityAt = Date.now();
-      mutated = true;
+      const customPacks = await this.packService.loadCustomPacksForGame(gameIdBefore);
+      const packProvider = new SnapshotPackProvider(customPacks);
 
-      let result: TransitionResult<unknown>;
-      try {
-        result = mod.handleTimer(
-          this.buildGameContext(room, packProvider),
-          room.activeGame.state,
-          timer.timerId,
+      // Re-check after the D1 await: the active game may have ended, restarted, or
+      // timers may have been replaced by a concurrent action/request.
+      if (
+        !room.activeGame ||
+        room.activeGame !== activeGameRef ||
+        room.activeGame.gameId !== gameIdBefore
+      ) {
+        await this.syncAlarm(room);
+        return;
+      }
+
+      let committedAny = false;
+      let mutated = false;
+      for (const snap of dueTargets) {
+        if (room.activeGame !== activeGameRef) break;
+        const timer = activeGameRef.timers.find(
+          (t) =>
+            t.timerId === snap.timerId &&
+            t.endsAt === snap.endsAt &&
+            !t.paused &&
+            t.endsAt <= Date.now() + 50,
         );
-      } catch {
-        continue;
-      }
-      if (result.error) continue;
+        if (!timer) continue;
+        const idx = activeGameRef.timers.findIndex((t) => t.timerId === snap.timerId);
+        if (idx === -1) continue;
+        activeGameRef.timers.splice(idx, 1);
+        room.lastActivityAt = Date.now();
+        mutated = true;
 
-      room.activeGame.state = result.state;
-      const outcome = await this.applyEffects(room, room.activeGame, result.effects ?? []);
-      if (outcome.committedResult) committedAny = true;
-    }
+        let result: TransitionResult<unknown>;
+        try {
+          result = mod.handleTimer(
+            this.buildGameContext(room, packProvider),
+            activeGameRef.state,
+            snap.timerId,
+          );
+        } catch {
+          continue;
+        }
+        if (result.error) continue;
 
-    if (mutated) {
-      this.saveRoom(room);
-      await this.syncAlarm(room);
-      if (committedAny) {
-        this.broadcastSnapshots(room);
-      } else {
-        this.broadcastGameUpdate(room);
+        activeGameRef.state = result.state;
+        const outcome = await this.applyEffects(room, activeGameRef, result.effects ?? []);
+        if (outcome.committedResult) committedAny = true;
       }
+
+      if (mutated) {
+        this.saveRoom(room);
+        await this.syncAlarm(room);
+        if (committedAny) {
+          this.broadcastSnapshots(room);
+        } else {
+          this.broadcastGameUpdate(room);
+        }
+      }
+    } catch (err) {
+      // Never leave a mutated, timer-stripped cache behind for Cloudflare's retry.
+      this.roomCache = null;
+      throw err;
     }
   }
 
@@ -615,6 +653,7 @@ export class RoomDO extends DurableObject<Env> {
             participant: toGameParticipant(existing),
           });
           this.saveRoom(room);
+          if (room.activeGame) await this.syncAlarm(room);
           await this.persistParticipantD1(existing);
           this.broadcastSnapshots(room);
         }
@@ -666,6 +705,7 @@ export class RoomDO extends DurableObject<Env> {
       participant: toGameParticipant(participant),
     });
     this.saveRoom(room);
+    if (room.activeGame) await this.syncAlarm(room);
 
     await this.env.DB.prepare(
       `INSERT INTO room_participants
@@ -1109,6 +1149,7 @@ export class RoomDO extends DurableObject<Env> {
       gmMode: target.gmMode,
     });
     this.saveRoom(room);
+    if (room.activeGame) await this.syncAlarm(room);
     await this.persistParticipantD1(target);
     this.broadcastSnapshots(room);
   }
@@ -1142,6 +1183,20 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
 
+    // Demote any offline former GMs so the rescued room has a single clear GM.
+    for (const participant of room.participants) {
+      if (participant.id === actor.id || !participant.isGm) continue;
+      participant.isGm = false;
+      participant.gmMode = "playing";
+      await this.persistParticipantD1(participant);
+      await this.dispatchParticipantEvent(room, {
+        type: "gm_changed",
+        participantId: participant.id,
+        isGm: participant.isGm,
+        gmMode: participant.gmMode,
+      });
+    }
+
     actor.isGm = true;
     room.allGmsDisconnectedSince = null;
     await this.dispatchParticipantEvent(room, {
@@ -1151,6 +1206,7 @@ export class RoomDO extends DurableObject<Env> {
       gmMode: actor.gmMode,
     });
     this.saveRoom(room);
+    if (room.activeGame) await this.syncAlarm(room);
     await this.persistParticipantD1(actor);
     this.broadcastSnapshots(room);
     this.sendToast(room, `${actor.nickname} claimed Game Master.`, "info", "all");
@@ -1172,6 +1228,7 @@ export class RoomDO extends DurableObject<Env> {
         gmMode: actor.gmMode,
       });
       this.saveRoom(room);
+      if (room.activeGame) await this.syncAlarm(room);
       await this.persistParticipantD1(actor);
     }
     this.broadcastSnapshots(room);
@@ -1220,6 +1277,7 @@ export class RoomDO extends DurableObject<Env> {
     this.refreshGmDisconnectTimer(room);
     await this.dispatchParticipantEvent(room, { type: "left", participantId: target.id });
     this.saveRoom(room);
+    if (room.activeGame) await this.syncAlarm(room);
 
     await this.env.DB.prepare("DELETE FROM room_participants WHERE id = ?").bind(target.id).run();
     if (teamsChanged) {
@@ -1245,7 +1303,9 @@ export class RoomDO extends DurableObject<Env> {
       const remembered = room.gameConfigsByGameId[msg.gameId];
       if (remembered !== undefined) {
         const parsed = this.parseConfig(mod, remembered, true);
-        config = parsed.ok ? parsed.config : this.normalizeDefaultConfigWithRoomTeams(room, mod);
+        config = parsed.ok
+          ? this.normalizeConfigForRoomTeams(room, mod, parsed.config, false)
+          : this.normalizeDefaultConfigWithRoomTeams(room, mod);
       } else {
         config = this.normalizeDefaultConfigWithRoomTeams(room, mod);
       }
@@ -1255,7 +1315,7 @@ export class RoomDO extends DurableObject<Env> {
         this.sendError(ws, "INVALID_CONFIG", parsed.error);
         return;
       }
-      config = parsed.config;
+      config = this.normalizeConfigForRoomTeams(room, mod, parsed.config, false);
     }
     room.selectedGameId = msg.gameId;
     room.selectedGameConfig = config;
@@ -1286,11 +1346,12 @@ export class RoomDO extends DurableObject<Env> {
       this.sendError(ws, "INVALID_CONFIG", parsed.error);
       return;
     }
+    const syncedConfig = this.normalizeConfigForRoomTeams(room, mod, parsed.config, false);
     room.selectedGameId = gameId;
-    room.selectedGameConfig = parsed.config;
-    room.gameConfigsByGameId[gameId] = parsed.config;
+    room.selectedGameConfig = syncedConfig;
+    room.gameConfigsByGameId[gameId] = syncedConfig;
     if (room.activeGame && room.activeGame.gameId === gameId) {
-      room.activeGame.config = parsed.config;
+      room.activeGame.config = syncedConfig;
     }
     this.saveRoom(room);
     this.broadcastSnapshots(room);
@@ -1631,6 +1692,7 @@ export class RoomDO extends DurableObject<Env> {
         participant: toGameParticipant(actor),
       });
       this.saveRoom(room);
+      if (room.activeGame) await this.syncAlarm(room);
       await this.persistParticipantD1(actor);
     }
     this.broadcastSnapshots(room);
@@ -2556,6 +2618,17 @@ export class RoomDO extends DurableObject<Env> {
       if (isUntouched) next.mode = "teams";
     }
     return next;
+  }
+
+  private normalizeConfigForRoomTeams(
+    room: PersistedRoomState,
+    mod: AnyServerGameModule,
+    incoming: unknown,
+    mergeWithDefault = false,
+  ): unknown {
+    const withTeams = this.applyRoomTeamsToGameConfig(room, mod, incoming);
+    const parsed = this.parseConfig(mod, withTeams, mergeWithDefault);
+    return parsed.ok ? parsed.config : incoming;
   }
 
   private refreshGmDisconnectTimer(room: PersistedRoomState): void {

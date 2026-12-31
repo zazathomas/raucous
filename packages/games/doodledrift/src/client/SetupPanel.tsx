@@ -728,7 +728,7 @@ export function DoodleDriftSetupPanel({
     }
     if (roomTeamsAvailable && !wasEnabled) {
       const current = latestConfigRef.current;
-      emitConfig({ ...current, mode: "teams", useRoomTeams: true });
+      emitConfig({ ...current, mode: "teams", useRoomTeams: current.useRoomTeams !== false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomTeamsAvailable, isGm]);
@@ -744,8 +744,15 @@ export function DoodleDriftSetupPanel({
     config.teamAssignments,
   );
   const configuredNames = config.teamNames ?? [];
-  const teamNameAt = (index: number): string =>
-    configuredNames[index]?.trim() || TEAM_SIDES[index]?.defaultName || `Team ${index + 1}`;
+  // Preserve raw keystrokes (including trailing spaces) while the GM is typing a squad name.
+  const [teamNameDrafts, setTeamNameDrafts] = useState<Record<number, string>>({});
+  const teamNameAt = (index: number): string => {
+    const draft = teamNameDrafts[index];
+    if (draft !== undefined) return draft;
+    const raw = configuredNames[index];
+    if (raw === undefined) return TEAM_SIDES[index]?.defaultName || `Team ${index + 1}`;
+    return raw;
+  };
 
   const setPlayMode = (mode: DoodleDriftMode) => {
     if (mode === "solo") {
@@ -771,6 +778,7 @@ export function DoodleDriftSetupPanel({
       TEAM_SIDES.slice(0, nextCount).map((side) => side.id),
       current.teamAssignments,
     );
+    setTeamNameDrafts({});
     update({
       teamCount: nextCount,
       teamNames: nextNames,
@@ -816,13 +824,33 @@ export function DoodleDriftSetupPanel({
 
   const updateTeamName = (index: number, rawValue: string) => {
     if (!isGm) return;
-    const trimmed = rawValue.slice(0, 32);
+    const raw = rawValue.slice(0, 32);
+    setTeamNameDrafts((prev) => ({ ...prev, [index]: raw }));
+    const normalized = raw.trim();
+    // Keep blank drafts local until blur so the config never carries an invalid empty name.
+    if (normalized.length === 0) return;
     const liveNames = latestConfigRef.current.teamNames ?? [];
     const nextNames = TEAM_SIDES.slice(0, teamCount).map((side, i) => {
-      if (i === index) {
-        return trimmed.trim().length > 0 ? trimmed : side.defaultName;
-      }
+      if (i === index) return normalized;
       return liveNames[i]?.trim() || side.defaultName;
+    });
+    update({ teamNames: nextNames });
+  };
+
+  const commitTeamName = (index: number) => {
+    if (!isGm) return;
+    const draft = teamNameDrafts[index];
+    if (draft === undefined) return;
+    const normalized = draft.trim();
+    const liveNames = latestConfigRef.current.teamNames ?? [];
+    const nextNames = TEAM_SIDES.slice(0, teamCount).map((side, i) => {
+      if (i === index) return normalized.length > 0 ? normalized : side.defaultName;
+      return liveNames[i]?.trim() || side.defaultName;
+    });
+    setTeamNameDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[index];
+      return copy;
     });
     update({ teamNames: nextNames });
   };
@@ -831,7 +859,7 @@ export function DoodleDriftSetupPanel({
 
   const catalog =
     packs.length > 0
-      ? packs.filter((pack) => pack.gameId === DOODLEDRIFT_GAME_ID || pack.isBuiltin)
+      ? packs.filter((pack) => pack.gameId === DOODLEDRIFT_GAME_ID)
       : [];
   const visiblePacks = catalog.length > 0 ? catalog : FALLBACK_PACKS;
   const filteredPacks =
@@ -861,6 +889,7 @@ export function DoodleDriftSetupPanel({
       teamNames: [...TEAM_SIDES.slice(0, 2).map((side) => side.defaultName)],
       teamAssignments: {},
     });
+    setTeamNameDrafts({});
     setActiveEdition("all");
   };
 
@@ -888,7 +917,7 @@ export function DoodleDriftSetupPanel({
           <SectionTitle
             icon={<Layers size={17} />}
             title="Sketch Prompt Editions"
-            hint="Pick which prompt packs feed the secret drawing prompts. Leave everything unselected to draw from every built-in pack."
+            hint="Pick which prompt packs feed the secret drawing prompts. Leave everything unselected to draw from every available Doodle Drift pack."
           />
         </div>
         {openWorkshop ? (
@@ -1019,7 +1048,7 @@ export function DoodleDriftSetupPanel({
           </>
         ) : (
           <>
-            All built-in prompts are in play across the Nigerian Edition and Global Classics packs.
+            All available Doodle Drift packs are in play.
           </>
         )}
       </div>
@@ -1220,6 +1249,7 @@ export function DoodleDriftSetupPanel({
                       maxLength={32}
                       disabled={!isGm}
                       onChange={(event) => updateTeamName(index, event.target.value)}
+                      onBlur={() => commitTeamName(index)}
                       style={{
                         fontFamily: "inherit",
                         fontSize: 15,

@@ -594,9 +594,43 @@ function connectedCompetingIds(state: LastPeekState): string[] {
 }
 
 function eligibleShooterIds(state: LastPeekState): string[] {
-  return connectedCompetingIds(state).filter(
-    (id) => !state.peekBlockedIds.includes(id),
-  );
+  return connectedCompetingIds(state).filter((id) => {
+    if (state.peekBlockedIds.includes(id)) return false;
+    // Mid-exchange joiners/rejoiners hold an empty sightline and sit the current
+    // exchange out so they cannot snipe locked players who cannot see them.
+    if (state.phase === "aiming" && (state.sightlines[id]?.length ?? 0) === 0) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * True only when the match can no longer be contested by the players who are
+ * permanently in it: fewer than two active (non-departed, competing) players
+ * remain, or in Squad Battle either side has no active competitors left.
+ * Transient disconnects never deplete a match.
+ */
+function matchIsDepleted(state: LastPeekState): boolean {
+  const active = activeCompetingIds(state);
+  if (active.length < 2) return true;
+  if (state.config.mode === "teams") {
+    for (const team of state.teams) {
+      if (effectiveTeamSize(team, state.players, state.roster) === 0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when the exchange may auto-resolve: at least two connected shooters are
+ * in it AND every one of them has locked in. A transient disconnect must not
+ * collapse an exchange into a solo resolve.
+ */
+function allConnectedShootersLocked(state: LastPeekState): boolean {
+  const shooters = eligibleShooterIds(state);
+  if (shooters.length < 2) return false;
+  return shooters.every((id) => state.pendingChoices[id] !== undefined);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -612,15 +646,6 @@ function pickRandomNonOverheatedWindow(
   const raw = Math.floor(random() * available.length);
   const index = Math.max(0, Math.min(available.length - 1, raw));
   return available[index] ?? 0;
-}
-
-function pickDeterministicNonOverheatedWindow(
-  overheated: WindowIndex | null,
-  seed: number,
-): WindowIndex {
-  const available = ([0, 1, 2] as WindowIndex[]).filter((window) => window !== overheated);
-  if (available.length === 0) return 0;
-  return available[mod(seed, available.length)] ?? 0;
 }
 
 function applyHotWindows(state: LastPeekState, random: () => number): LastPeekState {
@@ -1060,18 +1085,37 @@ function resolveExchange(
   ctx: GameContext,
   state: LastPeekState,
 ): TransitionResult<LastPeekState> {
-  void ctx;
   const activeIds = activeCompetingIds(state);
-  const activeIndex = new Map<string, number>();
-  activeIds.forEach((id, index) => activeIndex.set(id, index));
   const eligibleSet = new Set(eligibleShooterIds(state));
+  const isTeamsMode = state.config.mode === "teams";
 
   const nextPlayers: Record<string, LastPeekPlayerRecord> = {};
   for (const [id, player] of Object.entries(state.players)) {
     nextPlayers[id] = { ...player, recentPeeks: [...player.recentPeeks] };
   }
 
-  // Actual peek window for every active competitor (defensive window if blocked/disconnected).
+  /**
+   * A shot is only valid while its target is still an active, non-departed
+   * competitor — and in Squad Battle never a teammate. Targets that left or
+   * flipped to moderating GM mid-exchange cannot be hit.
+   */
+  const canBeTargeted = (attackerId: string, targetId: string): boolean => {
+    if (targetId === attackerId) return false;
+    if (!isActiveCompetitor(state, targetId)) return false;
+    if (!isTeamsMode) return true;
+    const attacker = nextPlayers[attackerId];
+    const target = nextPlayers[targetId];
+    if (!attacker || !target) return false;
+    const attackerTeam = findTeamForPlayer(state.teams, attacker);
+    const targetTeam = findTeamForPlayer(state.teams, target);
+    if (!targetTeam) return false;
+    if (!attackerTeam) return true;
+    return attackerTeam.teamId !== targetTeam.teamId;
+  };
+
+  // Actual peek window for every active competitor. Players who did not lock in
+  // (or dropped out) roll a random legal window from ctx.random so nobody can
+  // farm a predictable AFK peek.
   const actualPeek: Record<string, WindowIndex> = {};
   for (const id of activeIds) {
     const player = nextPlayers[id];
@@ -1080,9 +1124,7 @@ function resolveExchange(
     if (pending) {
       actualPeek[id] = pending.peekWindow;
     } else {
-      const seed =
-        state.exchangeNumber + (activeIndex.get(id) ?? 0) * 3 + player.recentPeeks.length;
-      actualPeek[id] = pickDeterministicNonOverheatedWindow(player.overheatedWindow, seed);
+      actualPeek[id] = pickRandomNonOverheatedWindow(player.overheatedWindow, ctx.random);
     }
   }
 
@@ -1090,10 +1132,12 @@ function resolveExchange(
     const known = actualPeek[id];
     if (known !== undefined) return known;
     const record = nextPlayers[id];
-    return pickDeterministicNonOverheatedWindow(
+    const fallback = pickRandomNonOverheatedWindow(
       record?.overheatedWindow ?? null,
-      state.exchangeNumber,
+      ctx.random,
     );
+    actualPeek[id] = fallback;
+    return fallback;
   };
 
   const planned: PlannedShot[] = [];
@@ -1101,9 +1145,11 @@ function resolveExchange(
     const attacker = nextPlayers[attackerId];
     if (!attacker) continue;
     const pending = state.pendingChoices[attackerId];
-    const playerIndex = activeIndex.get(attackerId) ?? 0;
 
     if (pending) {
+      // Target left or flipped to moderating GM before resolution: drop the
+      // invalidated shot and leave Overcharge unspent (refunded cleanly).
+      if (!canBeTargeted(attackerId, pending.targetId)) continue;
       planned.push({
         attackerId,
         targetId: pending.targetId,
@@ -1115,28 +1161,22 @@ function resolveExchange(
       continue;
     }
 
+    // AFK auto-fire: only ever at a valid target (cross-team in Squad Battle),
+    // never at a departed/moderating player or a teammate.
     const sightline = state.sightlines[attackerId] ?? [];
     const validTarget =
-      sightline.find(
-        (targetId) =>
-          targetId !== attackerId &&
-          nextPlayers[targetId] !== undefined &&
-          !nextPlayers[targetId]!.departed,
-      ) ?? activeIds.find((targetId) => targetId !== attackerId);
+      sightline.find((targetId) => canBeTargeted(attackerId, targetId)) ??
+      activeIds.find((targetId) => canBeTargeted(attackerId, targetId));
     if (!validTarget) continue;
 
     const targetOverheated = nextPlayers[validTarget]?.overheatedWindow ?? null;
-    const aimWindow = pickDeterministicNonOverheatedWindow(
-      targetOverheated,
-      state.exchangeNumber + playerIndex * 5 + 1,
-    );
     planned.push({
       attackerId,
       targetId: validTarget,
       peekWindow:
         actualPeek[attackerId] ??
-        pickDeterministicNonOverheatedWindow(attacker.overheatedWindow, playerIndex),
-      aimWindow,
+        pickRandomNonOverheatedWindow(attacker.overheatedWindow, ctx.random),
+      aimWindow: pickRandomNonOverheatedWindow(targetOverheated, ctx.random),
       overcharge: false,
     });
   }
@@ -1234,8 +1274,11 @@ function resolveExchange(
     const incoming = evaluated.filter((shot) => shot.targetId === id);
     const incomingShots = incoming.length;
     const wasHit = incoming.some((shot) => shot.hit);
+    // Disconnected players earn nothing passively: an AFK phone must not collect
+    // free dodges or Hot Survival points while its owner is offline.
+    const present = isPlayerConnected(state, id);
 
-    if (incomingShots > 0 && !wasHit) {
+    if (present && incomingShots > 0 && !wasHit) {
       player.dodges += incomingShots;
       const team = findTeamForPlayer(state.teams, player);
       if (team) {
@@ -1247,15 +1290,16 @@ function resolveExchange(
       state.config.hotWindowEnabled &&
       player.hotWindow !== null &&
       player.hotWindow === actualWindow;
-    const cleanEscape = onHot && incomingShots > 0 && !wasHit;
-    const bonusPoints = !wasHit
-      ? cleanEscape
-        ? LASTPEEK_SCORING.CLEAN_ESCAPE
-        : onHot
-          ? LASTPEEK_SCORING.HOT_SURVIVE
-          : 0
-      : 0;
-    if (onHot && !wasHit) player.hotSurvivals += 1;
+    const cleanEscape = present && onHot && incomingShots > 0 && !wasHit;
+    const bonusPoints =
+      present && !wasHit
+        ? cleanEscape
+          ? LASTPEEK_SCORING.CLEAN_ESCAPE
+          : onHot
+            ? LASTPEEK_SCORING.HOT_SURVIVE
+            : 0
+        : 0;
+    if (present && onHot && !wasHit) player.hotSurvivals += 1;
     if (cleanEscape) anyCleanEscape = true;
     scoreDeltas[id] = (scoreDeltas[id] ?? 0) + bonusPoints;
 
@@ -1386,8 +1430,12 @@ function advanceFromReveal(
   ctx: GameContext,
   state: LastPeekState,
 ): TransitionResult<LastPeekState> {
-  const connected = connectedCompetingIds(state);
-  if (state.exchangeNumber >= state.config.exchangeCount || connected.length < 2) {
+  // Only a permanently depleted roster ends the match. A transient disconnect
+  // during reveal keeps the match alive so the player can reconnect.
+  if (
+    state.exchangeNumber >= state.config.exchangeCount ||
+    matchIsDepleted(state)
+  ) {
     return finishMatch(ctx, state);
   }
 
@@ -1425,15 +1473,12 @@ function maybeAimingContinuity(
   state: LastPeekState,
 ): TransitionResult<LastPeekState> | null {
   if (state.phase !== "aiming" || state.paused) return null;
-  const connected = connectedCompetingIds(state);
-  if (state.exchangesCompleted > 0 && connected.length < 2) {
+  // A transient disconnect must never end the match; only permanent departures
+  // (or a whole squad emptying out in Squad Battle) finish it.
+  if (matchIsDepleted(state)) {
     return finishMatch(ctx, state);
   }
-  const shooters = eligibleShooterIds(state);
-  if (
-    shooters.length > 0 &&
-    shooters.every((id) => state.pendingChoices[id] !== undefined)
-  ) {
+  if (allConnectedShootersLocked(state)) {
     return resolveExchange(ctx, state);
   }
   return null;
@@ -1521,9 +1566,7 @@ function buildTeamStandings(state: LastPeekState): LastPeekTeamStanding[] {
 }
 
 function buildModeratorIntel(state: LastPeekState): LastPeekModeratorIntel {
-  const eligible = connectedCompetingIds(state).filter(
-    (id) => !state.peekBlockedIds.includes(id),
-  );
+  const eligible = eligibleShooterIds(state);
   const lockedNames: string[] = [];
   const waitingNames: string[] = [];
   for (const id of eligible) {
@@ -1691,11 +1734,9 @@ export const lastpeekServerModule = defineServerGameModule<
         },
       };
 
-      const shooters = eligibleShooterIds(nextState);
-      if (
-        shooters.length > 0 &&
-        shooters.every((id) => nextState.pendingChoices[id] !== undefined)
-      ) {
+      // Never collapse the exchange into a solo resolve because a rival's
+      // phone dropped: wait for reconnect, the aim timer, or gm_force_fire.
+      if (allConnectedShootersLocked(nextState)) {
         return resolveExchange(ctx, nextState);
       }
       return { state: nextState };
@@ -1983,22 +2024,17 @@ export const lastpeekServerModule = defineServerGameModule<
     const ensureAimingSetup = (participantId: string): void => {
       if (state.phase !== "aiming") return;
       if (sightlines[participantId] === undefined) {
-        const temp: LastPeekState = {
-          ...state,
-          roster,
-          players,
-          playerOrder,
-          teams,
-        };
-        const computed = computeSightlines(temp, state.exchangeNumber);
-        sightlines = {
-          ...sightlines,
-          [participantId]: computed[participantId] ?? [],
-        };
+        // Mid-exchange joiners/rejoiners are added to the roster for the NEXT
+        // exchange only: an empty sightline keeps them out of eligibleShooterIds
+        // so they cannot one-way snipe locked players who cannot see them.
+        sightlines = { ...sightlines, [participantId]: [] };
       }
       const record = players[participantId];
       if (!record) return;
-      if (!state.config.hotWindowEnabled) {
+      // Sitting out the current exchange means no Hot Window either — nobody can
+      // shoot at them, so they must not bank a free Hot Survival.
+      const participating = (sightlines[participantId]?.length ?? 0) > 0;
+      if (!state.config.hotWindowEnabled || !participating) {
         if (record.hotWindow !== null) {
           players[participantId] = { ...record, hotWindow: null };
         }
@@ -2257,7 +2293,9 @@ export const lastpeekServerModule = defineServerGameModule<
       isCompetingNow &&
       myPlayer !== undefined &&
       myPlayer.connected &&
-      !peekBlocked;
+      !peekBlocked &&
+      viewer.kind === "participant" &&
+      (state.sightlines[viewer.participantId]?.length ?? 0) > 0;
 
     const moderatorIntel =
       state.phase === "aiming" &&

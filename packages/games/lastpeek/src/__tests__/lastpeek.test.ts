@@ -2449,7 +2449,7 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
       hit: true,
       pointsAwarded: 2,
     });
-    // Grace's auto-default peek is seed-picked: mod(1 + 1*3 + 0, 3) = 1.
+    // Grace's auto-default peek rolls ctx.random (default 0.42): floor(0.42 * 3) = 1.
     expect(escapeFor(resolution, p2.id).peekWindow).toBe(1);
     const graceShot = shotFrom(resolution, p2.id);
     expect(graceShot.attackerPeekWindow).toBe(1);
@@ -2635,7 +2635,7 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
     ).toBe("Pause is only available during an exchange.");
   });
 
-  it("resolves immediately when the last unlocked rival disconnects mid-aiming", () => {
+  it("keeps the match alive when the last unlocked rival disconnects mid-aiming and resumes on reconnect", () => {
     const { ctx, state } = startGame({
       participants: [modGm, p1, p2],
       config: {
@@ -2652,23 +2652,43 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
     });
     expect(locked.state.phase).toBe("aiming");
 
+    // Grace's phone drops: the 1v1 must NOT end, nor collapse into a solo resolve.
     const disconnected = changeParticipant(locked.state, ctx, {
       type: "disconnected",
       participantId: p2.id,
     });
-    expect(disconnected.state.phase).toBe("reveal");
-    expect(disconnected.state.exchangesCompleted).toBe(1);
-    const resolution = resolutionOf(disconnected.state);
-    // Only the connected shooter's shot is evaluated; Grace's pending slot is dropped.
-    expect(resolution.shots.map((entry) => entry.attackerId)).toEqual([p1.id]);
-    expect(shotFrom(resolution, p1.id).hit).toBe(true);
-    expect(effectsOfType(disconnected.effects, "clear_timer")).toEqual([
-      { type: "clear_timer", timerId: LASTPEEK_AIM_TIMER_ID },
-    ]);
-
+    expect(disconnected.state.phase).toBe("aiming");
+    expect(disconnected.state.exchangesCompleted).toBe(0);
+    expect(disconnected.state.pendingChoices[p1.id]).toBeDefined();
+    expect(disconnected.effects).toEqual([]);
     const graceView = pView(disconnected.state, p2);
     expect(graceView.players.find((player) => player.id === p2.id)?.connected).toBe(false);
     expect(graceView.players.find((player) => player.id === p1.id)?.connected).toBe(true);
+
+    // Grace refreshes her phone and locks in: the exchange resolves normally.
+    const reconnected = changeParticipant(disconnected.state, ctx, {
+      type: "reconnected",
+      participantId: p2.id,
+    });
+    expect(reconnected.state.phase).toBe("aiming");
+    expect(pView(reconnected.state, p2).canSubmit).toBe(true);
+
+    const resolved = lock(reconnected.state, ctx, p2, {
+      peekWindow: 1,
+      targetId: p1.id,
+      aimWindow: 1,
+    });
+    expect(resolved.state.phase).toBe("reveal");
+    expect(resolved.state.exchangesCompleted).toBe(1);
+    const resolution = resolutionOf(resolved.state);
+    expect(resolution.shots.map((entry) => entry.attackerId).sort()).toEqual([
+      p1.id,
+      p2.id,
+    ]);
+    expect(shotFrom(resolution, p1.id).hit).toBe(true);
+    expect(effectsOfType(resolved.effects, "clear_timer")).toEqual([
+      { type: "clear_timer", timerId: LASTPEEK_AIM_TIMER_ID },
+    ]);
   });
 
   it("rejects shots from a disconnected player and restores them on reconnect", () => {
@@ -3223,3 +3243,519 @@ describe("Last Peek · gm_end_match & gm_rematch", () => {
     expect(pView(second, p3).sightlineTargetIds.sort()).toEqual([p1.id, p2.id].sort());
   });
 });
+
+
+/* -------------------------------------------------------------------------- */
+/* 10. Adversarial regression fixes                                           */
+/* -------------------------------------------------------------------------- */
+
+describe("Last Peek · adversarial regression fixes", () => {
+  it("keeps a 1v1 alive across a reveal-phase disconnect and advances instead of ending", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p2.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p1.id, aimWindow: 0 });
+    expect(step.state.phase).toBe("reveal");
+
+    // Grace's phone drops during the reveal: the match must stay alive.
+    const disconnected = changeParticipant(step.state, ctx, {
+      type: "disconnected",
+      participantId: p2.id,
+    });
+    expect(disconnected.state.phase).toBe("reveal");
+
+    const advanced = apply(disconnected.state, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.phase).toBe("aiming");
+    expect(advanced.state.exchangeNumber).toBe(2);
+    expect(commitResults(advanced.effects)).toHaveLength(0);
+
+    // The aim timer resolves the exchange for the connected shooter only — it
+    // never ends the match either.
+    const expired = useTimer(advanced.state, ctx, LASTPEEK_AIM_TIMER_ID);
+    expect(expired.state.phase).toBe("reveal");
+    expect(expired.state.exchangesCompleted).toBe(2);
+    expect(commitResults(expired.effects)).toHaveLength(0);
+
+    // A permanent leave still ends the match cleanly.
+    const left = changeParticipant(expired.state, ctx, {
+      type: "left",
+      participantId: p2.id,
+    });
+    expect(left.state.phase).toBe("reveal");
+    const finished = apply(left.state, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(finished.state.phase).toBe("podium");
+    expect(commitResults(finished.effects)).toHaveLength(1);
+  });
+
+  it("does not finish a Squad Battle when an entire opposing squad briefly disconnects", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Jets"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+
+    // Both Jets drop off (sleeping phones) — the match must not end.
+    let current = changeParticipant(state, ctx, {
+      type: "disconnected",
+      participantId: p3.id,
+    }).state;
+    current = changeParticipant(current, ctx, {
+      type: "disconnected",
+      participantId: p4.id,
+    }).state;
+    expect(current.phase).toBe("aiming");
+    expect(current.exchangesCompleted).toBe(0);
+
+    // They come back and the exchange plays out in full.
+    current = changeParticipant(current, ctx, {
+      type: "reconnected",
+      participantId: p3.id,
+    }).state;
+    current = changeParticipant(current, ctx, {
+      type: "reconnected",
+      participantId: p4.id,
+    }).state;
+    expect(pView(current, p3).canSubmit).toBe(true);
+
+    let step = lock(current, ctx, p1, { peekWindow: 0, targetId: p3.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p2, { peekWindow: 0, targetId: p3.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p3, { peekWindow: 0, targetId: p1.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p4, { peekWindow: 1, targetId: p1.id, aimWindow: 2 });
+    expect(step.state.phase).toBe("reveal");
+    expect(resolutionOf(step.state).shots).toHaveLength(4);
+  });
+
+  it("skips an invalidated shot and refunds Overcharge when the locked target leaves mid-exchange", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: true,
+        autoAdvance: false,
+      },
+    });
+
+    // Exchange 1: everyone plays so P2 is kept on the podium as departed later.
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p2.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p1.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p3, { peekWindow: 2, targetId: p1.id, aimWindow: 0 });
+    expect(step.state.phase).toBe("reveal");
+    const advanced = apply(step.state, ctx, actorFor(modGm), { type: "gm_next_exchange" });
+    expect(advanced.state.exchangeNumber).toBe(2);
+
+    // Exchange 2: Ada commits Overcharge on Grace, then Grace leaves mid-aiming.
+    const locked = lock(advanced.state, ctx, p1, {
+      peekWindow: 1,
+      targetId: p2.id,
+      aimWindow: 2,
+      overcharge: true,
+    });
+    expect(locked.state.phase).toBe("aiming");
+
+    const left = changeParticipant(locked.state, ctx, {
+      type: "left",
+      participantId: p2.id,
+    });
+    expect(left.state.phase).toBe("aiming");
+    expect(left.state.players[p2.id]?.departed).toBe(true);
+    expect(left.state.pendingChoices[p1.id]?.overcharge).toBe(true);
+
+    // Tobi locks in; Ada's shot at the departed Grace is skipped, not resolved as
+    // a phantom hit or a burnt Overcharge.
+    const resolved = lock(left.state, ctx, p3, {
+      peekWindow: 0,
+      targetId: p1.id,
+      aimWindow: 2,
+    });
+    expect(resolved.state.phase).toBe("reveal");
+    const resolution = resolutionOf(resolved.state);
+    expect(resolution.shots.map((entry) => entry.attackerId)).toEqual([p3.id]);
+    expect(resolution.escapes.map((entry) => entry.participantId).sort()).toEqual(
+      [p1.id, p3.id].sort(),
+    );
+    expect(resolved.state.players[p1.id]).toMatchObject({
+      score: 2,
+      hits: 1,
+      misses: 0,
+      overchargeUsed: false,
+      overchargeHits: 0,
+    });
+    expect(pView(resolved.state, p1).myOverchargeAvailable).toBe(true);
+    expect(resolution.highlight.kind).not.toBe("overcharge_hit");
+    expect(resolution.highlight.kind).not.toBe("whiff");
+  });
+
+  it("skips an invalidated shot and refunds Overcharge when the locked target flips to moderating GM", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p3, playingGm],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: true,
+        autoAdvance: false,
+      },
+      gm: playingGm,
+    });
+
+    // Exchange 1: all three competitors play (Ada lands a clean hit on the GM).
+    let step = lock(state, ctx, p1, {
+      peekWindow: 0,
+      targetId: playingGm.id,
+      aimWindow: 2,
+    });
+    step = lock(step.state, ctx, p3, { peekWindow: 1, targetId: p1.id, aimWindow: 0 });
+    step = lock(step.state, ctx, playingGm, {
+      peekWindow: 2,
+      targetId: p1.id,
+      aimWindow: 0,
+    });
+    expect(step.state.phase).toBe("reveal");
+    const advanced = apply(step.state, ctx, actorFor(playingGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.exchangeNumber).toBe(2);
+
+    // Exchange 2: Ada commits Overcharge on the playing GM, who flips to moderating.
+    const locked = lock(advanced.state, ctx, p1, {
+      peekWindow: 1,
+      targetId: playingGm.id,
+      aimWindow: 2,
+      overcharge: true,
+    });
+    const moderated = changeParticipant(locked.state, ctx, {
+      type: "gm_changed",
+      participantId: playingGm.id,
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(moderated.state.phase).toBe("aiming");
+    expect(moderated.state.peekBlockedIds).toContain(playingGm.id);
+
+    const resolved = lock(moderated.state, ctx, p3, {
+      peekWindow: 0,
+      targetId: p1.id,
+      aimWindow: 2,
+    });
+    expect(resolved.state.phase).toBe("reveal");
+    const resolution = resolutionOf(resolved.state);
+    expect(resolution.shots.map((entry) => entry.attackerId)).toEqual([p3.id]);
+    expect(resolved.state.players[p1.id]).toMatchObject({
+      misses: 0,
+      overchargeUsed: false,
+      overchargeHits: 0,
+    });
+    expect(pView(resolved.state, p1).myOverchargeAvailable).toBe(true);
+  });
+
+  it("rolls AFK fallback peek windows from ctx.random instead of a predictable formula", () => {
+    const config: Partial<LastPeekConfig> = {
+      exchangeCount: 4,
+      hotWindowEnabled: false,
+      overchargeEnabled: false,
+      autoAdvance: false,
+    };
+
+    // Nobody locks; the GM force-fires. The old deterministic seed was
+    // mod(1 + index*3 + recentPeeks, 3), identical for every random source.
+    const low = startGame({
+      participants: [modGm, p1, p2],
+      config,
+      random: sequenceRandom([0.0]),
+    });
+    const lowForced = apply(low.state, low.ctx, actorFor(modGm), { type: "gm_force_fire" });
+    const lowResolution = resolutionOf(lowForced.state);
+    expect(escapeFor(lowResolution, p1.id).peekWindow).toBe(0);
+    expect(escapeFor(lowResolution, p2.id).peekWindow).toBe(0);
+    expect(shotFrom(lowResolution, p1.id).attackerPeekWindow).toBe(0);
+    expect(shotFrom(lowResolution, p2.id).attackerPeekWindow).toBe(0);
+
+    const high = startGame({
+      participants: [modGm, p1, p2],
+      config,
+      random: sequenceRandom([0.99]),
+    });
+    const highForced = apply(high.state, high.ctx, actorFor(modGm), { type: "gm_force_fire" });
+    const highResolution = resolutionOf(highForced.state);
+    expect(escapeFor(highResolution, p1.id).peekWindow).toBe(2);
+    expect(escapeFor(highResolution, p2.id).peekWindow).toBe(2);
+    expect(shotFrom(highResolution, p1.id).attackerPeekWindow).toBe(2);
+    expect(shotFrom(highResolution, p2.id).attackerPeekWindow).toBe(2);
+  });
+
+  it("never awards Hot Survival points or dodges to a disconnected player", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: true,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+      // Ada -> window 0 (Hot), Grace & Tobi -> window 2 (Hot).
+      hotRandom: sequenceRandom([0.1, 0.9, 0.9]),
+    });
+    expect(state.players[p1.id]?.hotWindow).toBe(0);
+    expect(state.players[p2.id]?.hotWindow).toBe(2);
+    expect(state.players[p3.id]?.hotWindow).toBe(2);
+
+    const disconnected = changeParticipant(state, ctx, {
+      type: "disconnected",
+      participantId: p2.id,
+    });
+    expect(disconnected.state.phase).toBe("aiming");
+
+    // Grace's fallback peek rolls onto her Hot Window (2). Ada chips a shot at her
+    // and misses, so an online Grace would have banked a Clean Escape.
+    ctx.random = sequenceRandom([0.9]);
+    let step = lock(disconnected.state, ctx, p1, {
+      peekWindow: 0,
+      targetId: p2.id,
+      aimWindow: 1,
+    });
+    step = lock(step.state, ctx, p3, {
+      peekWindow: 1,
+      targetId: p1.id,
+      aimWindow: 2,
+    });
+    const resolved = step.state;
+    expect(resolved.phase).toBe("reveal");
+    const resolution = resolutionOf(resolved);
+
+    const adaShotOnGrace = shotFrom(resolution, p1.id);
+    expect(adaShotOnGrace.targetId).toBe(p2.id);
+    expect(adaShotOnGrace.hit).toBe(false);
+    const graceEscape = escapeFor(resolution, p2.id);
+    expect(graceEscape).toMatchObject({
+      peekWindow: 2,
+      hotWindow: true,
+      incomingShots: 1,
+      cleanEscape: false,
+      bonusPoints: 0,
+    });
+    expect(resolved.players[p2.id]).toMatchObject({
+      score: 0,
+      dodges: 0,
+      hotSurvivals: 0,
+    });
+    expect(resolution.scoreDeltas[p2.id]).toBe(0);
+
+    // Ada, who is connected, still earns her Clean Escape that exchange.
+    expect(escapeFor(resolution, p1.id)).toMatchObject({
+      peekWindow: 0,
+      hotWindow: true,
+      cleanEscape: true,
+      bonusPoints: LASTPEEK_SCORING.CLEAN_ESCAPE,
+    });
+    expect(resolved.players[p1.id]?.score).toBe(LASTPEEK_SCORING.CLEAN_ESCAPE);
+  });
+
+  it("never lets an AFK auto-shot friendly-fire in Squad Battle", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Jets"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    const teamOf = (participantId: string): string | undefined =>
+      state.teams.find((team) => team.memberIds.includes(participantId))?.teamId;
+
+    // Zainab (Jets) goes AFK. Even with a sightline that only lists her own squad
+    // mate, the auto-fire must land on an opposing Shark — never Tobi.
+    const rigged: LastPeekState = {
+      ...state,
+      sightlines: { ...state.sightlines, [p4.id]: [p3.id] },
+    };
+    const forced = apply(rigged, ctx, actorFor(modGm), { type: "gm_force_fire" });
+    const resolution = resolutionOf(forced.state);
+    expect(resolution.shots.length).toBeGreaterThan(0);
+    for (const entry of resolution.shots) {
+      expect(entry.attackerId).not.toBe(entry.targetId);
+      expect(teamOf(entry.attackerId)).not.toBe(teamOf(entry.targetId));
+    }
+    const zainabShot = shotFrom(resolution, p4.id);
+    expect([p1.id, p2.id]).toContain(zainabShot.targetId);
+    expect(zainabShot.targetId).not.toBe(p3.id);
+
+    // With no opposing player left at all, the auto-shot is skipped cleanly.
+    const noOpponents: LastPeekState = {
+      ...state,
+      players: {
+        ...state.players,
+        [p1.id]: { ...state.players[p1.id]!, departed: true },
+        [p2.id]: { ...state.players[p2.id]!, departed: true },
+      },
+      sightlines: { ...state.sightlines, [p4.id]: [p3.id] },
+    };
+    const skipped = apply(noOpponents, ctx, actorFor(modGm), { type: "gm_force_fire" });
+    const skippedResolution = resolutionOf(skipped.state);
+    expect(skippedResolution.shots).toEqual([]);
+  });
+
+  it("makes a mid-aiming joiner sit out the exchange so they cannot one-way snipe", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    const locked = lock(state, ctx, p1, {
+      peekWindow: 0,
+      targetId: p2.id,
+      aimWindow: 1,
+    });
+    expect(locked.state.phase).toBe("aiming");
+
+    // Tobi joins mid-aiming while Ada is already locked.
+    const joined = changeParticipant(locked.state, ctx, {
+      type: "joined",
+      participant: p3,
+    });
+    expect(joined.state.phase).toBe("aiming");
+    expect(joined.state.players[p3.id]).toBeDefined();
+    expect(joined.state.sightlines[p3.id]).toEqual([]);
+    expect(pView(joined.state, p3).sightlineTargetIds).toEqual([]);
+    expect(pView(joined.state, p3).canSubmit).toBe(false);
+
+    // Tobi cannot fire at a locked duelist who cannot see him.
+    const rejected = shot(joined.state, ctx, p3, {
+      peekWindow: 0,
+      targetId: p1.id,
+      aimWindow: 1,
+    });
+    expect(rejected.error).toBe("That rival isn't in your sightline this exchange.");
+    expect(rejected.state).toBe(joined.state);
+
+    // Ada + Grace still resolve the exchange on their own; Tobi is not a shooter.
+    const resolved = lock(joined.state, ctx, p2, {
+      peekWindow: 1,
+      targetId: p1.id,
+      aimWindow: 1,
+    });
+    expect(resolved.state.phase).toBe("reveal");
+    const resolution = resolutionOf(resolved.state);
+    expect(resolution.shots.map((entry) => entry.attackerId).sort()).toEqual([
+      p1.id,
+      p2.id,
+    ]);
+    expect(resolution.escapes.map((entry) => entry.participantId)).toContain(p3.id);
+
+    // The next exchange gives Tobi a real sightline and he can shoot.
+    const advanced = apply(resolved.state, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.phase).toBe("aiming");
+    expect(pView(advanced.state, p3).sightlineTargetIds.sort()).toEqual(
+      [p1.id, p2.id].sort(),
+    );
+    expect(pView(advanced.state, p3).canSubmit).toBe(true);
+    const accepted = shot(advanced.state, ctx, p3, {
+      peekWindow: 0,
+      targetId: p1.id,
+      aimWindow: 1,
+    });
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.state.pendingChoices[p3.id]).toBeDefined();
+  });
+
+  it("makes a departed player who rejoins mid-aiming sit out the rest of the exchange", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    // Exchange 1 resolves; Tobi leaves during the reveal.
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p2.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p1.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p3, { peekWindow: 2, targetId: p1.id, aimWindow: 1 });
+    expect(step.state.phase).toBe("reveal");
+    const left = changeParticipant(step.state, ctx, {
+      type: "left",
+      participantId: p3.id,
+    });
+    expect(left.state.players[p3.id]?.departed).toBe(true);
+
+    // Exchange 2 starts without Tobi; he rejoins mid-aiming while Ada is locked.
+    const advanced = apply(left.state, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.phase).toBe("aiming");
+    expect(advanced.state.exchangeNumber).toBe(2);
+    expect(advanced.state.sightlines[p3.id]).toBeUndefined();
+
+    const adaLocked = lock(advanced.state, ctx, p1, {
+      peekWindow: 1,
+      targetId: p2.id,
+      aimWindow: 0,
+    });
+    expect(adaLocked.state.phase).toBe("aiming");
+
+    const rejoined = changeParticipant(adaLocked.state, ctx, {
+      type: "joined",
+      participant: p3,
+    });
+    expect(rejoined.state.phase).toBe("aiming");
+    expect(rejoined.state.players[p3.id]?.departed).toBe(false);
+    expect(rejoined.state.sightlines[p3.id]).toEqual([]);
+    expect(pView(rejoined.state, p3).canSubmit).toBe(false);
+
+    const rejected = shot(rejoined.state, ctx, p3, {
+      peekWindow: 0,
+      targetId: p1.id,
+      aimWindow: 1,
+    });
+    expect(rejected.error).toBe("That rival isn't in your sightline this exchange.");
+
+    const resolved = lock(rejoined.state, ctx, p2, {
+      peekWindow: 0,
+      targetId: p1.id,
+      aimWindow: 0,
+    });
+    expect(resolved.state.phase).toBe("reveal");
+    expect(resolutionOf(resolved.state).shots.map((entry) => entry.attackerId).sort()).toEqual(
+      [p1.id, p2.id],
+    );
+
+    const next = apply(resolved.state, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(next.state.phase).toBe("aiming");
+    expect(pView(next.state, p3).sightlineTargetIds.sort()).toEqual(
+      [p1.id, p2.id].sort(),
+    );
+  });
+});
+

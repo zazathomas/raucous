@@ -570,9 +570,18 @@ function DrawStep({
     dispatch({ type: "submit_drawing", drawing: draft });
   }, [task.submitted, paused, pending, setPending, draft, dispatch]);
 
+  // If a dropped submit or rejected pause race clears the pending flag while the step
+  // is still unsealed, release the flush latch so DrawStep can never freeze permanently.
+  // Declared before the auto-flush effect so a fresh dispatcher always latches last.
+  useEffect(() => {
+    if (!pending && !task.submitted) {
+      flushedRef.current = false;
+    }
+  }, [pending, task.submitted]);
+
   // Auto-flush in-progress strokes once per step when the clock drops to <= 1.2s.
   useEffect(() => {
-    if (task.submitted || paused) return;
+    if (task.submitted || paused || pending) return;
     if (flushedRef.current) return;
     if (strokeCount === 0) return;
     if (!timer.active) return;
@@ -581,7 +590,17 @@ function DrawStep({
       setPending(true);
       dispatch({ type: "submit_drawing", drawing: draft });
     }
-  }, [task.submitted, paused, strokeCount, timer.active, timer.remainingMs, draft, setPending, dispatch]);
+  }, [task.submitted, paused, pending, strokeCount, timer.active, timer.remainingMs, draft, setPending, dispatch]);
+
+  const handleDraftChange = useCallback(
+    (next: DoodleDrawing) => {
+      if (!pending && !task.submitted) {
+        flushedRef.current = false;
+      }
+      setDraft(next);
+    },
+    [pending, task.submitted],
+  );
 
   const isRedraw = task.kind === "redraw";
   const promptText = task.kind === "draw" ? task.prompt : "";
@@ -642,7 +661,7 @@ function DrawStep({
       <div className="dd-canvas-wrap">
         <DoodleCanvas
           value={draft}
-          onChange={setDraft}
+          onChange={handleDraftChange}
           disabled={paused || pending}
           ariaLabel={isRedraw ? "Redraw the caption" : "Sketch the secret prompt"}
         />
@@ -665,7 +684,7 @@ function DrawStep({
             ? "Paused — wait for the host to resume."
             : strokeCount === 0
               ? "Draw with one finger, then seal your sketch."
-              : "Auto-seals when the clock drops under 1s."}
+              : "Auto-seals in the final second."}
         </span>
         <span className="dd-eyebrow dd-tabular" style={{ flexShrink: 0 }}>
           {submittedCount}/{expectedCount} sealed

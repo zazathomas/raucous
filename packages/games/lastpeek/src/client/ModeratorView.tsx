@@ -418,7 +418,8 @@ export function LastPeekModeratorView({
   const resetKey = `${view.phase}:${view.exchangeNumber}`;
 
   const intel = view.moderatorIntel;
-  const activeCount = Math.max(view.activeCount, view.players.length);
+  // Only count active shooters so disconnected/departed players never trap the readiness bar.
+  const activeCount = view.activeCount > 0 ? Math.max(1, view.activeCount) : 0;
   const lockProgress =
     activeCount > 0 ? Math.min(1, Math.max(0, view.lockedCount / activeCount)) : 0;
 

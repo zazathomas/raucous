@@ -431,8 +431,27 @@ function RoomTeamsPreview({
     );
   }
   return (
-    <div className="lp-team-cards lp-team-cards--stack">
-      {teams.map((team) => {
+    <>
+      {teams.length > 2 ? (
+        <div
+          className="lp-wrap"
+          role="note"
+          style={{
+            fontSize: 12,
+            lineHeight: 1.45,
+            color: "var(--lp-ink)",
+            background: "var(--lp-card-alt)",
+            border: "1px solid var(--lp-border)",
+            borderRadius: 12,
+            padding: "8px 10px",
+            fontWeight: 600,
+          }}
+        >
+          Last Peek merges 3–4 Room Teams into 2 opposing sides (Side A vs. Side B).
+        </div>
+      ) : null}
+      <div className="lp-team-cards lp-team-cards--stack">
+        {teams.map((team) => {
         const swatch = getAvatarColor(team.color);
         const members = team.memberIds
           .map((id) => byId.get(id))
@@ -487,7 +506,8 @@ function RoomTeamsPreview({
           </div>
         );
       })}
-    </div>
+      </div>
+    </>
   );
 }
 

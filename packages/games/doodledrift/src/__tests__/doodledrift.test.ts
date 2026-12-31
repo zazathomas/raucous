@@ -2119,9 +2119,7 @@ describe("Doodle Drift · squad (team) mode", () => {
     const commits = commitResults(finished.effects);
     expect(commits).toHaveLength(1);
     const result = required(commits[0], "missing commit result").result;
-    expect(result.summary).toContain("Sharks");
-    expect(result.summary).toContain("Eagles");
-    expect(result.summary).toContain("12 pts");
+    expect(result.summary).toBe("Eagles take the Doodle Drift crown with 12 pts!");
     expect(result.standings).toHaveLength(7);
     // Ranked tie breaks on playerOrder: p1 (Sharks) first, p4 (Eagles) carries the Eagles team.
     expect(result.standings?.[0]?.teamId).toBe(TEAM_PRESETS[0]?.id);
@@ -2296,9 +2294,9 @@ describe("Doodle Drift · squad (team) mode", () => {
     expect(sharks.score).toBe(6);
     expect(eagles.rawPoints).toBe(6);
     expect(eagles.score).toBe(6);
-    // Tie on score & raw → lower teamIndex wins.
-    expect(view.winningTeamIndex).toBe(0);
-    expect([...view.winnerIds].sort()).toEqual(["p1", "p2"]);
+    // Tie on score & raw → co-champions, all tied members are winners.
+    expect(view.winningTeamIndex).toBeNull();
+    expect([...view.winnerIds].sort()).toEqual(["p1", "p2", "p3", "p4"]);
 
     const commits = commitResults(finished.effects);
     expect(commits).toHaveLength(1);
@@ -4279,5 +4277,263 @@ describe("Doodle Drift · JSON serialization round-trip (DO hibernation safety)"
     expect(apply(clone, ctx, actorFor(modGm), { type: "gm_rematch" })).toEqual(
       apply(state, ctx, actorFor(modGm), { type: "gm_rematch" }),
     );
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 9. Adversarial regression fixes                                            */
+/* -------------------------------------------------------------------------- */
+
+describe("Doodle Drift · adversarial regression fixes", () => {
+  it("keeps kicked (departed) players out of solo victories and final standings", () => {
+    const { ctx, state: started } = startMatch({
+      participants: [modGm, p1, p2, p3],
+    });
+    let state = submitCurrentStep(started, ctx, [p1, p2, p3]).state; // draw
+    state = submitCurrentStep(state, ctx, [p1, p2, p3]).state; // interpret
+    // Only p1 (chain-2 identifier) guesses correctly: p1 = 2, p2 = 1, p3 = 1.
+    for (const player of [p1, p2, p3]) {
+      const chain = assignedChain(state, 2, player.id);
+      const correct = player.id === "p1";
+      const choice = correct
+        ? chain.correctOptionIndex
+        : (chain.correctOptionIndex + 1) % 3;
+      state = apply(state, ctx, actorFor(player), {
+        type: "submit_guess",
+        choiceIndex: choice,
+      }).state;
+    }
+    expect(state.phase).toBe("premiere");
+    expect(playerOf(state, "p1").score).toBe(2);
+    expect(playerOf(state, "p2").score).toBe(1);
+    expect(playerOf(state, "p3").score).toBe(1);
+
+    // p1 leaves (is kicked) before the podium.
+    state = changeParticipant(state, ctx, { type: "left", participantId: "p1" }).state;
+    const finished = skipToPodium(state, ctx);
+    state = finished.state;
+    expect(state.phase).toBe("podium");
+    expect([...state.winnerIds].sort()).toEqual(["p2", "p3"]);
+    expect(state.winnerIds).not.toContain("p1");
+
+    const result = required(commitResults(finished.effects)[0], "missing result").result;
+    const standingIds = (result.standings ?? []).map((row) => row.participantId);
+    expect([...standingIds].sort()).toEqual(["p2", "p3"]);
+    expect(result.standings?.every((row) => row.rank === 1)).toBe(true);
+    expect(result.summary).toContain("Grace & Tobi share the Doodle Drift crown");
+  });
+
+  it("keeps final standings non-empty when every solo player has departed", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: true });
+    let state = premiere;
+    for (const id of ["p1", "p2", "p3"]) {
+      state = changeParticipant(state, ctx, { type: "left", participantId: id }).state;
+    }
+    const finished = skipToPodium(state, ctx);
+    expect(finished.state.phase).toBe("podium");
+    const result = required(commitResults(finished.effects)[0], "missing result").result;
+    expect(result.standings).toHaveLength(3);
+  });
+
+  it("removes a kicked player's favorite vote on leave", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: true });
+    let state = apply(premiere, ctx, actorFor(p1), {
+      type: "vote_favorite",
+      chainId: "chain-1",
+    }).state;
+    expect(state.favoriteVotes["p1"]).toBe("chain-1");
+
+    state = changeParticipant(state, ctx, { type: "left", participantId: "p1" }).state;
+    expect(state.favoriteVotes["p1"]).toBeUndefined();
+    expect(pView(state, p2).premiere?.favoriteVoteCount).toBe(0);
+
+    const finished = skipToPodium(state, ctx);
+    expect(awardByKey(finished.state.awards, "crowd_favorite")).toBeUndefined();
+  });
+
+  it("never pays Crowd Favorite or crowns an all-hidden chain, and features a visible chain", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: true });
+    let state = apply(premiere, ctx, actorFor(p1), {
+      type: "vote_favorite",
+      chainId: "chain-1",
+    }).state;
+    state = apply(state, ctx, actorFor(p2), {
+      type: "vote_favorite",
+      chainId: "chain-1",
+    }).state;
+    for (const entryIndex of [0, 1, 2]) {
+      state = apply(state, ctx, actorFor(modGm), {
+        type: "gm_hide_entry",
+        chainId: "chain-1",
+        entryIndex,
+      }).state;
+    }
+    const chain1Before = { ...chainOf(state, "chain-1").pointsAwarded };
+    expect(chain1Before).toEqual({ p3: 2, p1: 1, p2: 1 });
+
+    const finished = skipToPodium(state, ctx);
+    state = finished.state;
+    expect(chainOf(state, "chain-1").pointsAwarded).toEqual(chain1Before);
+    for (const id of ["p1", "p2", "p3"]) {
+      expect(playerOf(state, id).score).toBe(4);
+    }
+    expect(awardByKey(state.awards, "crowd_favorite")).toBeUndefined();
+
+    const view = pView(state, p1);
+    expect(view.featuredChain?.chainId).not.toBe("chain-1");
+    expect(view.featuredChain?.chainId).toBe("chain-2");
+  });
+
+  it("never pays Crowd Favorite or crowns an all-timed-out chain, and skips empty Chaos Agent", () => {
+    const { ctx, state: started } = startMatch({
+      participants: [modGm, p1, p2, p3],
+    });
+    let state = useTimer(started, ctx, DOODLEDRIFT_STEP_TIMER_ID).state; // draw
+    state = useTimer(state, ctx, DOODLEDRIFT_STEP_TIMER_ID).state; // interpret
+    state = useTimer(state, ctx, DOODLEDRIFT_STEP_TIMER_ID).state; // identify
+    expect(state.phase).toBe("premiere");
+    expect(
+      state.chains.every((chain) => chain.entries.every((entry) => entry.timedOut)),
+    ).toBe(true);
+
+    state = apply(state, ctx, actorFor(p1), {
+      type: "vote_favorite",
+      chainId: "chain-1",
+    }).state;
+    const finished = skipToPodium(state, ctx);
+    state = finished.state;
+
+    for (const chain of state.chains) {
+      expect(chain.pointsAwarded).toEqual({});
+    }
+    for (const id of ["p1", "p2", "p3"]) {
+      expect(playerOf(state, id).score).toBe(0);
+    }
+    expect(awardByKey(state.awards, "crowd_favorite")).toBeUndefined();
+    expect(awardByKey(state.awards, "chaos_agent")).toBeUndefined();
+    expect(state.awards).toEqual([]);
+  });
+
+  it("respects hiddenByMod on identify entries when scoring survivor points", () => {
+    const { ctx, state: started } = startMatch({
+      participants: [modGm, p1, p2, p3],
+    });
+    let state = submitCurrentStep(started, ctx, [p1, p2, p3]).state; // draw
+    state = submitCurrentStep(state, ctx, [p1, p2, p3]).state; // interpret
+    const p1Chain = assignedChain(state, 2, "p1");
+    state = apply(state, ctx, actorFor(p1), {
+      type: "submit_guess",
+      choiceIndex: p1Chain.correctOptionIndex,
+    }).state;
+    state = apply(state, ctx, actorFor(modGm), {
+      type: "gm_hide_entry",
+      chainId: p1Chain.chainId,
+      entryIndex: 2,
+    }).state;
+    expect(state.stepSubmissions[p1Chain.chainId]?.hiddenByMod).toBe(true);
+
+    for (const player of [p2, p3]) {
+      const chain = assignedChain(state, 2, player.id);
+      state = apply(state, ctx, actorFor(player), {
+        type: "submit_guess",
+        choiceIndex: chain.correctOptionIndex,
+      }).state;
+    }
+    expect(state.phase).toBe("premiere");
+
+    const hiddenChain = chainOf(state, p1Chain.chainId);
+    expect(hiddenChain.entries[2]?.hiddenByMod).toBe(true);
+    expect(hiddenChain.survived).toBe(false);
+    expect(hiddenChain.pointsAwarded).toEqual({});
+    expect(playerOf(state, "p1").correctGuesses).toBe(0);
+    // p1 only receives upstream +1 on the two surviving chains.
+    expect(playerOf(state, "p1").score).toBe(2);
+  });
+
+  it("keeps team podium ties consistent across winningTeamIndex, winnerIds and summary", () => {
+    const { ctx, state: briefing } = newGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Eagles"],
+        teamAssignments: { p1: "Sharks", p2: "Sharks", p3: "Eagles", p4: "Eagles" },
+      },
+    });
+    const started = apply(briefing, ctx, actorFor(modGm), { type: "gm_start" }).state;
+    const relayed = playRelay(started, ctx, [p1, p2, p3, p4], { correct: true });
+    const finished = runPremiereToPodium(relayed.state, ctx);
+    const view = pView(finished.state, p1);
+    expect(view.winningTeamIndex).toBeNull();
+    expect([...view.winnerIds].sort()).toEqual(["p1", "p2", "p3", "p4"]);
+    const result = required(commitResults(finished.effects)[0], "missing result").result;
+    expect(result.summary).toBe("Sharks & Eagles share the Doodle Drift crown with 6 pts!");
+  });
+
+  it("announces the single tiebreak winner and only their members on uneven team ties", () => {
+    const participants = playersDraft(7);
+    const { ctx, state: briefing } = newGame({
+      participants: [modGm, ...participants],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Eagles"],
+        teamAssignments: {
+          p1: "Sharks",
+          p2: "Sharks",
+          p3: "Sharks",
+          p4: "Eagles",
+          p5: "Eagles",
+          p6: "Eagles",
+          p7: "Eagles",
+        },
+      },
+    });
+    const started = apply(briefing, ctx, actorFor(modGm), { type: "gm_start" }).state;
+    const relayed = playRelay(started, ctx, participants, { correct: true });
+    const finished = runPremiereToPodium(relayed.state, ctx);
+    const view = pView(finished.state, p1);
+    expect(view.winningTeamIndex).toBe(1);
+    expect([...view.winnerIds].sort()).toEqual(["p4", "p5", "p6", "p7"]);
+    const result = required(commitResults(finished.effects)[0], "missing result").result;
+    expect(result.summary).toBe("Eagles take the Doodle Drift crown with 12 pts!");
+  });
+
+  it("excludes paused time from draw durationMs and Speed Sketcher averages", () => {
+    const { ctx, state: created } = newGame({ participants: [modGm, p1, p2, p3] });
+    ctx.now = 1_000;
+    let state = apply(created, ctx, actorFor(modGm), { type: "gm_start" }).state;
+
+    ctx.now = 2_000;
+    state = apply(state, ctx, actorFor(modGm), { type: "gm_toggle_pause" }).state;
+    ctx.now = 12_000;
+    state = apply(state, ctx, actorFor(modGm), { type: "gm_toggle_pause" }).state;
+    expect(state.stepPausedMs).toBe(10_000);
+
+    ctx.now = 13_000;
+    state = submitCurrentStep(state, ctx, [p1]).state; // 2s excluding pause
+    ctx.now = 15_000;
+    state = submitCurrentStep(state, ctx, [p2]).state; // 4s excluding pause
+    ctx.now = 17_000;
+    state = submitCurrentStep(state, ctx, [p3]).state; // 6s excluding pause
+    expect(state.phase).toBe("interpret");
+
+    const relayed = playRelay(state, ctx, [p1, p2, p3], { correct: true });
+    const finished = runPremiereToPodium(relayed.state, ctx);
+    expect(entryOf(finished.state, "chain-1", 0).durationMs).toBe(2_000);
+    expect(entryOf(finished.state, "chain-2", 0).durationMs).toBe(4_000);
+    expect(entryOf(finished.state, "chain-3", 0).durationMs).toBe(6_000);
+    const speed = awardByKey(finished.state.awards, "speed_sketcher");
+    expect(speed?.winnerId).toBe("p1");
+    expect(speed?.stat).toBe("2.0s avg sketch");
+  });
+
+  it("returns null modPreviews on the podium while still projecting featuredChain", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: true });
+    const finished = runPremiereToPodium(premiere, ctx);
+    expect(finished.state.phase).toBe("podium");
+    const modView = pView(finished.state, modGm);
+    expect(modView.modPreviews).toBeNull();
+    expect(modView.featuredChain).not.toBeNull();
   });
 });

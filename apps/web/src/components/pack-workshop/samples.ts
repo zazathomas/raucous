@@ -568,6 +568,15 @@ export function parseBulkRiddles(
   return result;
 }
 
+const LASTPEEK_PALETTE_KEYS: readonly string[] = [
+  "rooftop",
+  "courtyard",
+  "arcade",
+  "harbor",
+  "neon",
+  "market",
+];
+
 export function parseBulkLastPeekArenas(raw: string): LastPeekArenaDraft[] {
   const lines = raw
     .split(/\r?\n/)
@@ -576,17 +585,25 @@ export function parseBulkLastPeekArenas(raw: string): LastPeekArenaDraft[] {
   const result: LastPeekArenaDraft[] = [];
   for (const line of lines) {
     const parts = line.split("|").map((part) => part.trim());
-    const name = parts[0] ?? "";
-    const location = parts[1] ?? "";
+    // Clamp to server schema limits so bulk-pasted rows never fail with an opaque 400.
+    const name = (parts[0] ?? "").slice(0, 60).trim();
+    const location = (parts[1] ?? "").slice(0, 80).trim();
     const labelsPart = parts[2] ?? "";
     if (!name || !location || !labelsPart) continue;
     const labels = labelsPart.split(",").map((label) => label.trim());
     const windowLabels: [string, string, string] = [
-      labels[0] || "Left",
-      labels[1] || "Center",
-      labels[2] || "Right",
+      (labels[0] || "Left").slice(0, 20).trim(),
+      (labels[1] || "Center").slice(0, 20).trim(),
+      (labels[2] || "Right").slice(0, 20).trim(),
     ];
-    const flavor = parts[3] ?? "";
+    // Extra pipes belong to the flavor line; keep an optional trailing palette column intact.
+    const tail = (parts[parts.length - 1] ?? "").toLowerCase();
+    const hasPaletteColumn =
+      parts.length > 4 && LASTPEEK_PALETTE_KEYS.includes(tail);
+    const flavor = (hasPaletteColumn ? parts.slice(3, -1) : parts.slice(3))
+      .join("|")
+      .slice(0, 160)
+      .trim();
     if (!flavor) continue;
     result.push({
       id: makeId("lp"),
@@ -594,7 +611,7 @@ export function parseBulkLastPeekArenas(raw: string): LastPeekArenaDraft[] {
       location,
       flavor,
       windowLabels,
-      paletteKey: parseLastPeekPalette(parts[4]),
+      paletteKey: parseLastPeekPalette(hasPaletteColumn ? tail : parts[4]),
     });
   }
   return result;
@@ -611,13 +628,14 @@ export function parseBulkDoodleDriftPrompts(
   const result: DoodleDriftPromptDraft[] = [];
   for (const line of lines) {
     const parts = line.split("|").map((part) => part.trim());
-    const prompt = parts[0] ?? "";
+    // Clamp to server schema limits so bulk-pasted rows never fail with an opaque 400.
+    const prompt = (parts[0] ?? "").slice(0, 120).trim();
     const decoysPart = parts[1] ?? "";
     if (prompt.length < 3 || !decoysPart) continue;
     const seen = new Set<string>([prompt.toLowerCase()]);
     const decoys: string[] = [];
     for (const piece of decoysPart.split(",")) {
-      const decoy = piece.trim();
+      const decoy = piece.trim().slice(0, 120).trim();
       if (decoy.length < 3) continue;
       const key = decoy.toLowerCase();
       if (seen.has(key)) continue;
@@ -632,7 +650,7 @@ export function parseBulkDoodleDriftPrompts(
       rawDifficulty === "easy" || rawDifficulty === "medium" || rawDifficulty === "hard"
         ? rawDifficulty
         : defaultDifficulty;
-    const tag = (parts[3] ?? "").slice(0, 32);
+    const tag = (parts[3] ?? "").slice(0, 32).trim();
     result.push({
       id: makeId("dd"),
       prompt,
