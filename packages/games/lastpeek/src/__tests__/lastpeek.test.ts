@@ -514,7 +514,7 @@ describe("Last Peek · built-in packs & schema validation", () => {
     expect(parsed.overchargeEnabled).toBe(true);
     expect(parsed.autoAdvance).toBe(true);
     expect(parsed.useRoomTeams).toBe(true);
-    expect(parsed.teamNames).toEqual(TEAM_PRESETS.slice(0, 2).map((preset) => preset.name));
+    expect(parsed.teamNames).toEqual(TEAM_PRESETS.slice(0, 4).map((preset) => preset.name));
     expect(parsed).toEqual(LASTPEEK_DEFAULT_CONFIG);
     expect(LASTPEEK_SCORING).toMatchObject({
       HIT: 2,
@@ -1100,7 +1100,7 @@ describe("Last Peek · Squad Battle", () => {
     expect(players.find((player) => player.id === p4.id)?.teamName).toBe("Blue Bolts");
   });
 
-  it("maps three Room Teams into two combat sides without dropping any player", () => {
+  it("maps three Room Teams 1-to-1 into three native squads without dropping any player", () => {
     const roster = [p1, p2, p3, p4, p5, p6];
     const { state } = newGame({
       participants: [modGm, ...roster],
@@ -1113,16 +1113,16 @@ describe("Last Peek · Squad Battle", () => {
       },
     });
     const teams = pView(state, p1).teamStandings;
-    expect(teams).toHaveLength(2);
-    const names = teams.map((team) => team.name).sort();
-    expect(names).toEqual(["Blue", "Red + Green"]);
-
-    const sideA = teams.find((team) => team.name === "Red + Green");
-    const sideB = teams.find((team) => team.name === "Blue");
-    expect(sideA?.color).toBe(TEAM_PRESETS[0]!.hex);
-    expect(sideB?.color).toBe(TEAM_PRESETS[1]!.hex);
-    expect(sideA?.memberIds).toEqual([p1.id, p3.id, p4.id, p6.id]);
-    expect(sideB?.memberIds).toEqual([p2.id, p5.id]);
+    expect(teams).toHaveLength(3);
+    const red = teams.find((team) => team.teamId === TEAM_PRESETS[0]!.id);
+    const blue = teams.find((team) => team.teamId === TEAM_PRESETS[1]!.id);
+    const green = teams.find((team) => team.teamId === TEAM_PRESETS[2]!.id);
+    expect(red).toMatchObject({ name: "Red", color: TEAM_PRESETS[0]!.hex });
+    expect(blue).toMatchObject({ name: "Blue", color: TEAM_PRESETS[1]!.hex });
+    expect(green).toMatchObject({ name: "Green", color: TEAM_PRESETS[2]!.hex });
+    expect(red?.memberIds).toEqual([p1.id, p4.id]);
+    expect(blue?.memberIds).toEqual([p2.id, p5.id]);
+    expect(green?.memberIds).toEqual([p3.id, p6.id]);
 
     const assigned = new Set(teams.flatMap((team) => team.memberIds));
     for (const player of roster) {
@@ -1135,7 +1135,7 @@ describe("Last Peek · Squad Battle", () => {
     }
   });
 
-  it("maps four Room Teams into paired combat sides without dropping any player", () => {
+  it("maps four Room Teams 1-to-1 into four native squads with unique preset identities", () => {
     const roster = [p1, p2, p3, p4, p5, p6, p7, p8];
     const assignments: Record<string, number> = {};
     roster.forEach((player, index) => {
@@ -1152,20 +1152,237 @@ describe("Last Peek · Squad Battle", () => {
       },
     });
     const teams = pView(state, p1).teamStandings;
-    expect(teams).toHaveLength(2);
+    expect(teams).toHaveLength(4);
     expect(teams.map((team) => team.name).sort()).toEqual([
-      "Alpha + Charlie",
-      "Bravo + Delta",
+      "Alpha",
+      "Bravo",
+      "Charlie",
+      "Delta",
     ]);
-    const sideA = teams.find((team) => team.name === "Alpha + Charlie");
-    const sideB = teams.find((team) => team.name === "Bravo + Delta");
-    expect(sideA?.memberIds).toEqual([p1.id, p3.id, p5.id, p7.id]);
-    expect(sideB?.memberIds).toEqual([p2.id, p4.id, p6.id, p8.id]);
+    for (let i = 0; i < 4; i += 1) {
+      const preset = TEAM_PRESETS[i]!;
+      const team = teams.find((entry) => entry.teamId === preset.id);
+      expect(team?.color).toBe(preset.hex);
+    }
+    expect(teams.find((team) => team.name === "Alpha")?.memberIds).toEqual([
+      p1.id,
+      p5.id,
+    ]);
+    expect(teams.find((team) => team.name === "Bravo")?.memberIds).toEqual([
+      p2.id,
+      p6.id,
+    ]);
+    expect(teams.find((team) => team.name === "Charlie")?.memberIds).toEqual([
+      p3.id,
+      p7.id,
+    ]);
+    expect(teams.find((team) => team.name === "Delta")?.memberIds).toEqual([
+      p4.id,
+      p8.id,
+    ]);
     const assigned = new Set(teams.flatMap((team) => team.memberIds));
     expect(assigned.size).toBe(8);
     for (const player of roster) {
       expect(assigned.has(player.id)).toBe(true);
     }
+  });
+
+  it("ignores stale slot-2/slot-3 assignments when teamCount is explicitly 2 (P1-1)", () => {
+    const { state } = newGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Foxes", "Owls", "Ravens", "Lions"],
+        teamAssignments: { p1: 0, p2: 1, p3: 2, p4: 3 },
+        hotWindowEnabled: false,
+      },
+    });
+    expect(state.teams).toHaveLength(2);
+    expect(state.teams.map((team) => team.sideIndex)).toEqual([0, 1]);
+    expect(state.teams.map((team) => team.name)).toEqual(["Foxes", "Owls"]);
+    const view = pView(state, p1);
+    expect(view.teamStandings).toHaveLength(2);
+    expect(view.teamStandings.map((team) => team.teamId).sort()).toEqual(
+      [TEAM_PRESETS[0]!.id, TEAM_PRESETS[1]!.id].sort(),
+    );
+    for (const player of view.players) {
+      expect([TEAM_PRESETS[0]!.id, TEAM_PRESETS[1]!.id]).toContain(player.teamId);
+    }
+  });
+
+  it("materializes a trimmed squad when a moderating GM with an explicit slot flips to Playing (P3-5)", () => {
+    const slotGm = makeParticipant("slotgm", "Slot Host", {
+      isGm: true,
+      gmMode: "moderating",
+      avatarColor: "plum",
+      avatarIcon: "op_spark",
+    });
+    const { ctx, state } = startGame({
+      participants: [modGm, slotGm, p1, p2],
+      config: {
+        mode: "teams",
+        teamCount: 3,
+        teamNames: ["Alpha", "Bravo", "Charlie"],
+        teamAssignments: { p1: 0, p2: 1, [slotGm.id]: 2 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    expect(state.teams.map((team) => team.sideIndex)).toEqual([0, 1]);
+    expect(state.teams.some((team) => team.name === "Charlie")).toBe(false);
+
+    const flipped = changeParticipant(state, ctx, {
+      type: "gm_changed",
+      participantId: slotGm.id,
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect(flipped.state.players[slotGm.id]).toBeDefined();
+    const charlie = flipped.state.teams.find((team) => team.name === "Charlie");
+    expect(charlie).toBeDefined();
+    expect(charlie?.sideIndex).toBe(2);
+    expect(charlie?.memberIds).toEqual([slotGm.id]);
+    expect(flipped.state.players[slotGm.id]?.teamId).toBe(TEAM_PRESETS[2]!.id);
+    expect(flipped.state.teams.map((team) => team.sideIndex)).toEqual([0, 1, 2]);
+    expect(pView(flipped.state, p1).teamStandings).toHaveLength(3);
+  });
+
+  it("trims trailing empty squads when fewer players join than configured squads", () => {
+    const { state } = newGame({
+      participants: [modGm, p1, p2],
+      config: {
+        mode: "teams",
+        teamCount: 4,
+        teamNames: ["Alpha", "Bravo", "Charlie", "Delta"],
+        teamAssignments: { p1: "team-1", p2: "team-2" },
+        hotWindowEnabled: false,
+      },
+    });
+    expect(state.teams).toHaveLength(2);
+    expect(
+      pView(state, p1)
+        .teamStandings.map((team) => team.name)
+        .sort(),
+    ).toEqual(["Alpha", "Bravo"]);
+  });
+
+  it("gives every operative cross-squad sightlines in three- and four-squad battles", () => {
+    const three = startGame({
+      participants: [modGm, p1, p2, p3],
+      config: {
+        mode: "teams",
+        teamCount: 3,
+        teamNames: ["Foxes", "Owls", "Ravens"],
+        teamAssignments: { p1: 0, p2: 1, p3: 2 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+      },
+    });
+    for (const player of [p1, p2, p3]) {
+      const targets = pView(three.state, player).sightlineTargetIds;
+      const rivals = [p1, p2, p3]
+        .filter((entry) => entry.id !== player.id)
+        .map((entry) => entry.id)
+        .sort();
+      expect([...targets].sort()).toEqual(rivals);
+    }
+
+    const four = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 4,
+        teamNames: ["Foxes", "Owls", "Ravens", "Lions"],
+        teamAssignments: { p1: 0, p2: 1, p3: 2, p4: 3 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+      },
+    });
+    for (const player of [p1, p2, p3, p4]) {
+      const targets = pView(four.state, player).sightlineTargetIds;
+      const rivals = [p1, p2, p3, p4]
+        .filter((entry) => entry.id !== player.id)
+        .map((entry) => entry.id)
+        .sort();
+      expect([...targets].sort()).toEqual(rivals);
+    }
+  });
+
+  it("normalizes uneven squad scores across three native squads", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 3,
+        teamNames: ["Squad A", "Squad B", "Squad C"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 2 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p3.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p2, { peekWindow: 0, targetId: p3.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p3, { peekWindow: 0, targetId: p1.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p4, { peekWindow: 0, targetId: p1.id, aimWindow: 0 });
+    expect(step.state.phase).toBe("reveal");
+    const resolution = resolutionOf(step.state);
+    expect(shotFrom(resolution, p1.id).hit).toBe(true);
+    expect(shotFrom(resolution, p2.id).hit).toBe(false);
+    expect(shotFrom(resolution, p3.id).hit).toBe(true);
+    expect(shotFrom(resolution, p4.id).hit).toBe(true);
+
+    const view = pView(step.state, p1);
+    expect(view.teamStandings).toHaveLength(3);
+    const squadA = view.teamStandings.find((team) => team.name === "Squad A");
+    const squadB = view.teamStandings.find((team) => team.name === "Squad B");
+    const squadC = view.teamStandings.find((team) => team.name === "Squad C");
+    // Squad A (2 players) is scaled by 1/2: round(2 * 1/2) = 1; B and C keep 2.
+    expect(squadA).toMatchObject({ rawPoints: 2, score: 1 });
+    expect(squadB).toMatchObject({ rawPoints: 2, score: 2 });
+    expect(squadC).toMatchObject({ rawPoints: 2, score: 2 });
+    expect(resolution.teamScoreDeltas).toEqual({
+      [TEAM_PRESETS[0]!.id]: 1,
+      [TEAM_PRESETS[1]!.id]: 2,
+      [TEAM_PRESETS[2]!.id]: 2,
+    });
+  });
+
+  it("keeps a 3-squad battle alive when one squad empties and finishes once only one squad remains", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3],
+      config: {
+        mode: "teams",
+        teamCount: 3,
+        teamNames: ["Red", "Blue", "Green"],
+        teamAssignments: { p1: 0, p2: 1, p3: 2 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    expect(state.teams).toHaveLength(3);
+
+    // Green empties out mid-aiming: 3 -> 2 active squads, match keeps playing.
+    let step = changeParticipant(state, ctx, {
+      type: "left",
+      participantId: p3.id,
+    });
+    expect(step.state.phase).toBe("aiming");
+    expect(step.state.teams.filter((team) => team.memberIds.length > 0)).toHaveLength(2);
+    expect(pView(step.state, p1).sightlineTargetIds).toContain(p2.id);
+
+    // Blue empties too: only one active squad remains, so the match finishes cleanly.
+    step = changeParticipant(step.state, ctx, {
+      type: "left",
+      participantId: p2.id,
+    });
+    expect(step.state.phase).toBe("podium");
   });
 
   it("keeps squad sightlines cross-team only and rejects friendly fire", () => {
@@ -1258,7 +1475,7 @@ describe("Last Peek · Squad Battle", () => {
   });
 
   it("normalizes uneven squad scores so extra players cannot inflate team standings", () => {
-    // Team A has 3 players, Team B has 2. Each side scores the same 2 raw points.
+    // Squad A has 3 players, Squad B has 2. Each squad scores the same 2 raw points.
     const { ctx, state } = startGame({
       participants: [modGm, p1, p2, p3, p4, p5],
       config: {
@@ -2843,7 +3060,7 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
       config: {
         mode: "teams",
         teamCount: 2,
-        teamNames: ["Side Red", "Side Blue"],
+        teamNames: ["Red Crew", "Blue Crew"],
         teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
         exchangeCount: 4,
         hotWindowEnabled: false,
@@ -2861,7 +3078,7 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
     });
     expect(advanced.state.exchangeNumber).toBe(2);
 
-    // Three players leave: only Ada (Side Red) remains.
+    // Three players leave: only Ada (Red Crew) remains.
     let current = changeParticipant(advanced.state, ctx, {
       type: "left",
       participantId: p2.id,
@@ -2872,8 +3089,8 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
 
     expect(current.phase).toBe("podium");
     const view = pView(current, p1);
-    const sideRed = view.teamStandings.find((team) => team.name === "Side Red");
-    const sideBlue = view.teamStandings.find((team) => team.name === "Side Blue");
+    const sideRed = view.teamStandings.find((team) => team.name === "Red Crew");
+    const sideBlue = view.teamStandings.find((team) => team.name === "Blue Crew");
     expect(sideRed?.memberIds).toEqual([p1.id]);
     expect(sideBlue).toBeUndefined();
     expect(view.players.map((player) => player.id)).toEqual([p1.id]);
@@ -4274,7 +4491,12 @@ describe("Last Peek · Round 3 all-zero podium", () => {
   function playScorelessExchange(
     participants: GameParticipant[],
     config: Partial<LastPeekConfig>,
-  ): { ctx: GameContext; state: LastPeekState; summary: string | undefined } {
+  ): {
+    ctx: GameContext;
+    state: LastPeekState;
+    summary: string | undefined;
+    result: GameFinalResult | undefined;
+  } {
     const { ctx, state } = startGame({
       participants,
       config: {
@@ -4295,19 +4517,29 @@ describe("Last Peek · Round 3 all-zero podium", () => {
     expect(ended.state.phase).toBe("podium");
     const commits = commitResults(ended.effects);
     expect(commits).toHaveLength(1);
-    return { ctx, state: ended.state, summary: commits[0]?.result.summary };
+    return {
+      ctx,
+      state: ended.state,
+      summary: commits[0]?.result.summary,
+      result: commits[0]?.result,
+    };
   }
 
   it("reports nobody scored instead of crowning a 0-point solo champion", () => {
-    const { state, summary } = playScorelessExchange([modGm, p1, p2], {});
+    const { state, summary, result } = playScorelessExchange([modGm, p1, p2], {});
     const view = pView(state, p1);
     expect(view.phase).toBe("podium");
     expect(summary).toBe("Last Peek complete — nobody scored!");
     expect(summary).not.toContain("0 points");
+    const labels = (result?.highlights ?? []).map((highlight) => highlight.label);
+    expect(labels).not.toContain("Champion");
+    expect(labels).not.toContain("Winning squad");
+    expect(labels).toContain("Arena");
+    expect(labels).toContain("Exchanges");
   });
 
   it("reports nobody scored instead of a 0-point Tie in Squad Battle", () => {
-    const { state, summary } = playScorelessExchange([modGm, p1, p2], {
+    const { state, summary, result } = playScorelessExchange([modGm, p1, p2], {
       mode: "teams",
       teamCount: 2,
       teamNames: ["Red Rockets", "Blue Bolts"],
@@ -4318,6 +4550,10 @@ describe("Last Peek · Round 3 all-zero podium", () => {
     expect(summary).toBe("Last Peek complete — nobody scored!");
     expect(summary).not.toContain("share the Last Peek crown");
     expect(summary).not.toContain("claim the Last Peek crown");
+    const labels = (result?.highlights ?? []).map((highlight) => highlight.label);
+    expect(labels).not.toContain("Winning squad");
+    expect(labels).not.toContain("Champion");
+    expect(labels).toContain("Arena");
   });
 });
 

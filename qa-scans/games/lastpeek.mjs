@@ -1,7 +1,7 @@
 import { PACK_CAT_58, TOKEN_50 } from "../lib/stress.mjs";
 import { sleep } from "../lib/config.mjs";
 import { assertNoSecretLeak, assertPauseRejects, assertUiHygiene } from "../lib/auditors.mjs";
-import { openPhone } from "../lib/browser.mjs";
+import { openPhone, openStage } from "../lib/browser.mjs";
 
 /**
  * Shared suite tables reuse WS clients across adapters; re-open any dropped
@@ -369,7 +369,7 @@ export default {
    * C1/C2/C3/C4: pause contract, stale expectedExchange double-tap guard, anti-peek
    * (moderator intel peek block), overheated window lockout on exchange 2, non-GM guest
    * sees zero GM buttons (WS + DOM), real Playwright aiming flow, 2-tap confirm on End Match,
-   * in-engine Rematch reset, and Squad Battle (Team A vs. Team B) render.
+   * in-engine Rematch reset, and Squad Battle (preset squad names) render.
    */
   async guards(ctx) {
     const { seats, host, p2, p3, p4, all, hostPhone, browser, bag, tracker, roomCode, report, returnToLobby } = ctx;
@@ -773,7 +773,7 @@ export default {
       await returnToLobby(host, all);
 
       /* ================================================================ */
-      /* 2) Squad Battle (Team A vs. Team B) renders cleanly              */
+      /* 2) Squad Battle (preset squads) renders cleanly                  */
       /* ================================================================ */
       const errMarkSquad = {
         host: host.errors.length,
@@ -795,7 +795,7 @@ export default {
           packIds: [],
           useRoomTeams: false,
           teamCount: 2,
-          teamNames: ["Team A", "Team B"],
+          teamNames: ["Terracotta Foxes", "Sage Owls"],
           teamAssignments: {
             [host.self.participantId]: "side-0",
             [p2.self.participantId]: "side-0",
@@ -813,8 +813,8 @@ export default {
       report.check(
         "P2",
         "C4",
-        "Last Peek Squad Battle briefing renders Team A vs Team B on the host phone",
-        /Squad Battle/i.test(squadBriefText) && /Team A/.test(squadBriefText) && /Team B/.test(squadBriefText),
+        "Last Peek Squad Battle briefing renders preset squad names on the host phone",
+        /Squad Battle/i.test(squadBriefText) && /Terracotta Foxes/.test(squadBriefText) && /Sage Owls/.test(squadBriefText),
         squadBriefText.replace(/\s+/g, " ").slice(0, 160),
       );
 
@@ -822,18 +822,18 @@ export default {
       await Promise.all(players.map((c) => c.waitPhase("aiming", 6000)));
       await sleep(200);
       const teams = host.view?.teamStandings || [];
-      const teamA = teams.find((t) => t.name === "Team A");
-      const teamB = teams.find((t) => t.name === "Team B");
+      const foxes = teams.find((t) => t.name === "Terracotta Foxes");
+      const owls = teams.find((t) => t.name === "Sage Owls");
       const squadStateOk =
         host.view?.mode === "teams" &&
         host.view?.formatLabel === "Squad Battle" &&
         teams.length === 2 &&
-        teamA?.memberIds?.length === 2 &&
-        teamB?.memberIds?.length === 2 &&
-        teamA.memberIds.includes(host.self.participantId) &&
-        teamB.memberIds.includes(p4.self.participantId);
+        foxes?.memberIds?.length === 2 &&
+        owls?.memberIds?.length === 2 &&
+        foxes.memberIds.includes(host.self.participantId) &&
+        owls.memberIds.includes(p4.self.participantId);
 
-      // All 4 operatives fire -> reveal shows Squad Totals for both sides.
+      // All 4 operatives fire -> reveal shows Squad Totals for both squads.
       for (const c of players) {
         c.action(buildShot(c));
         await sleep(80);
@@ -849,12 +849,12 @@ export default {
         host.view?.lastResolution?.shots?.length === 4 &&
         (host.view?.teamStandings || []).length === 2 &&
         /Squad Totals/i.test(squadRevealText) &&
-        /Team A/.test(squadRevealText) &&
-        /Team B/.test(squadRevealText);
+        /Terracotta Foxes/.test(squadRevealText) &&
+        /Sage Owls/.test(squadRevealText);
       report.check(
         "P2",
         "C4",
-        "Last Peek Squad Battle resolves a 4-player exchange and renders Team A vs Team B totals",
+        "Last Peek Squad Battle resolves a 4-player exchange and renders preset squad totals",
         squadStateOk && squadRevealOk,
         `state=${squadStateOk} reveal=${squadRevealOk} teams=${JSON.stringify(teams.map((t) => ({ name: t.name, members: t.memberIds.length, score: t.score })))}`,
       );
@@ -863,7 +863,7 @@ export default {
       await host.waitPhase("podium", 5000);
       await sleep(350);
       await hostPhone.page
-        .waitForFunction(() => /Team A/.test(document.body.innerText), undefined, { timeout: 5000 })
+        .waitForFunction(() => /Terracotta Foxes/.test(document.body.innerText), undefined, { timeout: 5000 })
         .catch(() => {});
       const squadPodiumText = await hostPhone.page.evaluate(() => document.body.innerText);
       const newErrors = {
@@ -878,9 +878,9 @@ export default {
         "Last Peek Squad Battle podium renders cleanly with both squads and zero action errors across all players",
         host.view?.phase === "podium" &&
           (host.view?.teamStandings || []).length === 2 &&
-          (host.view?.teamStandings || []).every((t) => t.name === "Team A" || t.name === "Team B") &&
-          /Team A/.test(squadPodiumText) &&
-          /Team B/.test(squadPodiumText) &&
+          (host.view?.teamStandings || []).every((t) => t.name === "Terracotta Foxes" || t.name === "Sage Owls") &&
+          /Terracotta Foxes/.test(squadPodiumText) &&
+          /Sage Owls/.test(squadPodiumText) &&
           newErrors.host === 0 &&
           newErrors.p2 === 0 &&
           newErrors.p3 === 0 &&
@@ -889,6 +889,74 @@ export default {
       );
 
       await returnToLobby(host, all);
+
+      /* ================================================================ */
+      /* 3) 3-squad Squad Battle with custom names (phone + TV Stage)     */
+      /* ================================================================ */
+      const squadThreeNames = ["Crimson Kites", "Jade Wolves", "Amber Drift"];
+      const tvPage = await openStage(browser, tracker, {
+        roomCode,
+        theme: "riso",
+        label: "guards-lastpeek-stage-3squad",
+        bag,
+      });
+      try {
+        host.send({
+          type: "room:start_game",
+          gameId: "lastpeek",
+          config: {
+            mode: "teams",
+            exchangeCount: 4,
+            aimSeconds: 25,
+            revealSeconds: 10,
+            hotWindowEnabled: true,
+            overchargeEnabled: true,
+            autoAdvance: false,
+            packIds: [],
+            useRoomTeams: false,
+            teamCount: 3,
+            teamNames: squadThreeNames,
+            teamAssignments: {
+              [host.self.participantId]: "side-0",
+              [p2.self.participantId]: "side-0",
+              [p3.self.participantId]: "side-1",
+              [p4.self.participantId]: "side-2",
+            },
+          },
+        });
+        await Promise.all(all.filter((c) => !c.closed).map((c) => c.waitPhase("briefing", 6000)));
+        await sleep(300);
+        await hostPhone.page
+          .waitForFunction(() => /Crimson Kites/.test(document.body.innerText), undefined, { timeout: 5000 })
+          .catch(() => {});
+        await tvPage.page
+          .waitForFunction(() => /Crimson Kites/.test(document.body.innerText), undefined, { timeout: 5000 })
+          .catch(() => {});
+        const threePhoneText = await hostPhone.page.evaluate(() => document.body.innerText);
+        const threeStageText = await tvPage.page.evaluate(() => document.body.innerText);
+        const threeTeams = host.view?.teamStandings || [];
+        const threeStateOk =
+          host.view?.mode === "teams" &&
+          host.view?.formatLabel === "Squad Battle" &&
+          threeTeams.length === 3 &&
+          squadThreeNames.every((name) => threeTeams.some((t) => t.name === name)) &&
+          threeTeams.every((t) => (t.memberIds || []).length >= 1);
+        const threeRenderOk = squadThreeNames.every(
+          (name) => threePhoneText.includes(name) && threeStageText.includes(name),
+        );
+        report.check(
+          "P2",
+          "C4",
+          "Last Peek 3-squad Squad Battle renders three distinct custom squads on phone and TV Stage",
+          threeStateOk && threeRenderOk,
+          `state=${threeStateOk} render=${threeRenderOk} teams=${JSON.stringify(
+            threeTeams.map((t) => ({ name: t.name, members: t.memberIds.length })),
+          )}`,
+        );
+        await returnToLobby(host, all);
+      } finally {
+        await tvPage.ctx.close().catch(() => {});
+      }
     } finally {
       await guestPhone.ctx.close().catch(() => {});
     }

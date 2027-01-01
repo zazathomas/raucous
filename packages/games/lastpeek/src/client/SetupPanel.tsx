@@ -71,22 +71,15 @@ interface TeamSide {
   colorId: string;
 }
 
-const SIDE_PRESETS: readonly TeamSide[] = [
-  {
-    id: TEAM_PRESETS[0]?.id ?? "terracotta-foxes",
-    label: "Team A",
-    defaultName: LASTPEEK_DEFAULT_TEAM_NAMES[0] ?? "Team A",
-    hex: TEAM_PRESETS[0]?.hex ?? "#E05A3A",
-    colorId: TEAM_PRESETS[0]?.colorId ?? "terracotta",
-  },
-  {
-    id: TEAM_PRESETS[1]?.id ?? "sage-owls",
-    label: "Team B",
-    defaultName: LASTPEEK_DEFAULT_TEAM_NAMES[1] ?? "Team B",
-    hex: TEAM_PRESETS[1]?.hex ?? "#2D7A5E",
-    colorId: TEAM_PRESETS[1]?.colorId ?? "sage",
-  },
-];
+const SQUAD_PRESETS: readonly TeamSide[] = TEAM_PRESETS.slice(0, 4).map(
+  (preset, index) => ({
+    id: preset.id,
+    label: `Squad ${index + 1}`,
+    defaultName: LASTPEEK_DEFAULT_TEAM_NAMES[index] ?? preset.name,
+    hex: preset.hex,
+    colorId: preset.colorId,
+  }),
+);
 
 function includeNumberOption(
   base: readonly number[],
@@ -104,19 +97,42 @@ function includeNumberOption(
 function parseTeamIndexValue(
   raw: string | number | undefined,
   teamCount: number,
+  configuredNames?: readonly string[],
 ): number | null {
   if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw < teamCount) {
     return raw;
   }
   if (typeof raw === "string") {
     const trimmed = raw.trim();
-    const presetIndex = SIDE_PRESETS.findIndex((side) => side.id === trimmed);
-    if (presetIndex >= 0 && presetIndex < teamCount) return presetIndex;
-    const teamMatch = /^team[-_]?(\d+)$/i.exec(trimmed);
-    if (teamMatch) {
-      const idx = Number(teamMatch[1]) - 1;
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    const sideMatch = /^side-(\d+)$/i.exec(trimmed);
+    if (sideMatch) {
+      const idx = Number(sideMatch[1]);
       if (Number.isInteger(idx) && idx >= 0 && idx < teamCount) return idx;
     }
+    const teamMatch = /^team[-_]?(\d+)$/i.exec(trimmed);
+    if (teamMatch) {
+      const rawNum = Number(teamMatch[1]);
+      const idx = rawNum === 0 ? 0 : rawNum - 1;
+      if (Number.isInteger(idx) && idx >= 0 && idx < teamCount) return idx;
+    }
+    const presetIdIndex = SQUAD_PRESETS.findIndex(
+      (side) => side.id.toLowerCase() === lower,
+    );
+    if (presetIdIndex >= 0 && presetIdIndex < teamCount) return presetIdIndex;
+    const presetNameIndex = TEAM_PRESETS.findIndex(
+      (preset) => preset.name.toLowerCase() === lower,
+    );
+    if (presetNameIndex >= 0 && presetNameIndex < teamCount) return presetNameIndex;
+    const candidateNames = SQUAD_PRESETS.map((side, index) => {
+      const custom = configuredNames?.[index]?.trim();
+      return custom && custom.length > 0 ? custom : side.defaultName;
+    });
+    const customNameIndex = candidateNames.findIndex(
+      (name) => name.toLowerCase() === lower,
+    );
+    if (customNameIndex >= 0 && customNameIndex < teamCount) return customNameIndex;
     const numeric = Number(trimmed);
     if (Number.isInteger(numeric) && numeric >= 0 && numeric < teamCount) return numeric;
   }
@@ -127,13 +143,18 @@ function resolveAssignments(
   competingIds: readonly string[],
   teamIds: readonly string[],
   assignments?: Record<string, string | number>,
+  configuredNames?: readonly string[],
 ): Record<string, string> {
   const resolved: Record<string, string> = {};
   if (teamIds.length === 0) return resolved;
   const counts = new Map<string, number>();
   for (const teamId of teamIds) counts.set(teamId, 0);
   for (const participantId of competingIds) {
-    const idx = parseTeamIndexValue(assignments?.[participantId], teamIds.length);
+    const idx = parseTeamIndexValue(
+      assignments?.[participantId],
+      teamIds.length,
+      configuredNames,
+    );
     const targetId = idx !== null ? teamIds[idx] : undefined;
     if (targetId) {
       resolved[participantId] = targetId;
@@ -432,24 +453,6 @@ function RoomTeamsPreview({
   }
   return (
     <>
-      {teams.length > 2 ? (
-        <div
-          className="lp-wrap"
-          role="note"
-          style={{
-            fontSize: 12,
-            lineHeight: 1.45,
-            color: "var(--lp-ink)",
-            background: "var(--lp-card-alt)",
-            border: "1px solid var(--lp-border)",
-            borderRadius: 12,
-            padding: "8px 10px",
-            fontWeight: 600,
-          }}
-        >
-          Last Peek merges 3–4 Room Teams into 2 opposing sides (Side A vs. Side B).
-        </div>
-      ) : null}
       <div className="lp-team-cards lp-team-cards--stack">
         {teams.map((team) => {
         const swatch = getAvatarColor(team.color);
@@ -639,51 +642,89 @@ export function LastPeekSetupPanel({
 
   /* ------------------------------- Squads ------------------------------- */
 
-  const teamIds = SIDE_PRESETS.map((side) => side.id);
+  const teamCount = Math.min(4, Math.max(2, Math.round(config.teamCount ?? 2)));
+  const squadSides = SQUAD_PRESETS.slice(0, teamCount);
+  const teamIds = squadSides.map((side) => side.id);
+  const configuredNames = config.teamNames ?? [];
   const resolvedAssignments = resolveAssignments(
     competing.map((p) => p.id),
     teamIds,
     config.teamAssignments,
+    configuredNames,
   );
-  const configuredNames = config.teamNames ?? [];
   // Preserve raw keystrokes (including trailing spaces) while the GM is typing a squad name.
   const [teamNameDrafts, setTeamNameDrafts] = useState<Record<number, string>>({});
   const teamNameAt = (index: number): string => {
     const draft = teamNameDrafts[index];
     if (draft !== undefined) return draft;
     const raw = configuredNames[index];
-    if (raw === undefined) return SIDE_PRESETS[index]?.defaultName || "Team";
-    return raw.trim() || SIDE_PRESETS[index]?.defaultName || "Team";
+    if (raw === undefined) return SQUAD_PRESETS[index]?.defaultName || "Squad";
+    return raw.trim() || SQUAD_PRESETS[index]?.defaultName || "Squad";
   };
 
   const setPlayMode = (mode: LastPeekMode) => {
     if (mode === "solo") {
       update({ mode: "solo", useRoomTeams: false });
-    } else {
-      update({
-        mode: "teams",
-        teamCount: 2,
-        ...(roomTeamsAvailable ? { useRoomTeams: true } : { useRoomTeams: false }),
-      });
+      return;
     }
+    const current = latestConfigRef.current;
+    const targetCount = 2;
+    const targetTeamIds = SQUAD_PRESETS.slice(0, targetCount).map((side) => side.id);
+    const normalizedAssignments = resolveAssignments(
+      competing.map((p) => p.id),
+      targetTeamIds,
+      current.teamAssignments,
+      current.teamNames ?? [],
+    );
+    update({
+      mode: "teams",
+      teamCount: targetCount,
+      teamAssignments: normalizedAssignments,
+      ...(roomTeamsAvailable ? { useRoomTeams: true } : { useRoomTeams: false }),
+    });
+  };
+
+  const setTeamCount = (nextCount: number) => {
+    if (!isGm) return;
+    const normalizedCount = Math.min(4, Math.max(2, Math.round(nextCount)));
+    const current = latestConfigRef.current;
+    const currentNames = current.teamNames ?? [];
+    // Persist all four squad names so shrinking 4 -> 2 -> 4 keeps hidden custom names.
+    const nextNames = SQUAD_PRESETS.map(
+      (side, index) => currentNames[index]?.trim() || side.defaultName,
+    );
+    const liveAssignments = resolveAssignments(
+      competing.map((p) => p.id),
+      SQUAD_PRESETS.slice(0, normalizedCount).map((side) => side.id),
+      current.teamAssignments,
+      nextNames,
+    );
+    update({
+      teamCount: normalizedCount,
+      teamNames: nextNames,
+      teamAssignments: liveAssignments,
+    });
   };
 
   const cycleMemberTeam = (participantId: string) => {
     if (!isGm) return;
+    const liveTeamIds = SQUAD_PRESETS.slice(0, teamCount).map((side) => side.id);
     const liveAssignments = resolveAssignments(
       competing.map((p) => p.id),
-      teamIds,
+      liveTeamIds,
       latestConfigRef.current.teamAssignments,
+      latestConfigRef.current.teamNames ?? [],
     );
-    const currentId = liveAssignments[participantId] ?? teamIds[0];
-    const currentIndex = currentId ? teamIds.indexOf(currentId) : -1;
-    const nextId = teamIds[(currentIndex + 1) % teamIds.length];
+    const currentId = liveAssignments[participantId] ?? liveTeamIds[0];
+    const currentIndex = currentId ? liveTeamIds.indexOf(currentId) : -1;
+    const nextId = liveTeamIds[(currentIndex + 1) % liveTeamIds.length];
     if (!nextId) return;
     update({ teamAssignments: { ...liveAssignments, [participantId]: nextId } });
   };
 
   const autoShuffleTeams = () => {
     if (!isGm) return;
+    const liveTeamIds = SQUAD_PRESETS.slice(0, teamCount).map((side) => side.id);
     const shuffled = competing.map((p) => p.id);
     for (let i = shuffled.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -696,10 +737,10 @@ export function LastPeekSetupPanel({
     }
     const nextMap: Record<string, string> = {};
     shuffled.forEach((id, index) => {
-      const teamId = teamIds[index % teamIds.length];
+      const teamId = liveTeamIds[index % liveTeamIds.length];
       if (teamId) nextMap[id] = teamId;
     });
-    update({ teamCount: 2, teamAssignments: nextMap });
+    update({ teamAssignments: nextMap });
   };
 
   const updateTeamName = (index: number, rawValue: string) => {
@@ -710,7 +751,7 @@ export function LastPeekSetupPanel({
     // Keep blank drafts local until blur so the config never carries an invalid empty name.
     if (normalized.length === 0) return;
     const liveNames = latestConfigRef.current.teamNames ?? [];
-    const nextNames = SIDE_PRESETS.map((side, i) => {
+    const nextNames = SQUAD_PRESETS.map((side, i) => {
       if (i === index) return normalized;
       return liveNames[i]?.trim() || side.defaultName;
     });
@@ -723,7 +764,7 @@ export function LastPeekSetupPanel({
     if (draft === undefined) return;
     const normalized = draft.trim();
     const liveNames = latestConfigRef.current.teamNames ?? [];
-    const nextNames = SIDE_PRESETS.map((side, i) => {
+    const nextNames = SQUAD_PRESETS.map((side, i) => {
       if (i === index) return normalized.length > 0 ? normalized : side.defaultName;
       return liveNames[i]?.trim() || side.defaultName;
     });
@@ -1025,7 +1066,7 @@ export function LastPeekSetupPanel({
         <SectionTitle
           icon={<UsersRound size={17} />}
           title="Squad Battle"
-          hint="Team A vs Team B. Everyone still peeks and fires on their own phone — squad scores combine for the crown."
+          hint="2–4 Squads. Everyone still peeks and fires on their own phone — squad scores combine for the crown."
         />
 
         {roomTeamsAvailable ? (
@@ -1058,6 +1099,19 @@ export function LastPeekSetupPanel({
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+              <span className="lp-kicker" style={{ color: "var(--lp-muted)" }}>
+                Number of squads
+              </span>
+              <NumberPills<number>
+                options={[2, 3, 4]}
+                value={teamCount}
+                disabled={!isGm}
+                onSelect={(value) => setTeamCount(value)}
+                format={(n) => `${n}`}
+                ariaLabel="Number of squads"
+              />
+            </div>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button
                 type="button"
@@ -1079,7 +1133,7 @@ export function LastPeekSetupPanel({
             ) : null}
 
             <div className="lp-team-cards lp-team-cards--stack">
-              {SIDE_PRESETS.map((side, index) => {
+              {squadSides.map((side, index) => {
                 const members = competing.filter(
                   (p) => resolvedAssignments[p.id] === side.id,
                 );
@@ -1133,7 +1187,7 @@ export function LastPeekSetupPanel({
                             className="lp-btn lp-btn-ghost"
                             disabled={!isGm}
                             onClick={() => cycleMemberTeam(member.id)}
-                            title="Tap to move to the other squad"
+                            title="Tap to move to the next squad"
                             style={{
                               padding: "4px 10px 4px 5px",
                               minHeight: 44,
@@ -1176,7 +1230,7 @@ export function LastPeekSetupPanel({
         <SectionTitle
           icon={<Target size={17} />}
           title="Play Mode"
-          hint="Solo runs 1v1 Duels for two players or a Free-for-All for bigger tables. Squad Battle splits the room into Team A and Team B."
+          hint="Solo runs 1v1 Duels for two players or a Free-for-All for bigger tables. Squad Battle splits the room into 2–4 squads."
         />
         <div className="lp-option-grid">
           <ChoiceCard
@@ -1194,8 +1248,8 @@ export function LastPeekSetupPanel({
             onClick={() => setPlayMode("teams")}
             icon={UsersRound}
             title="Squad Battle"
-            badge="Team A vs Team B"
-            detail="Split into two squads. Player scores roll up into a Team A vs Team B total."
+            badge="2–4 Squads"
+            detail="Split into 2–4 squads. Everyone still peeks and fires — player scores roll up into squad totals."
           />
         </div>
       </Card>
@@ -1222,7 +1276,7 @@ export function LastPeekSetupPanel({
       id: "squads",
       shortLabel: "Squads",
       title: "Mode & Squads",
-      subtitle: "Run a solo skirmish or split the room into Team A vs Team B.",
+      subtitle: "Run a solo skirmish or split the room into 2–4 squads.",
       content: playersCard,
     },
   ];

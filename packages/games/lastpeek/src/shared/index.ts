@@ -20,7 +20,7 @@ export const LASTPEEK_MANIFEST: GameManifest = {
   name: "Last Peek",
   tagline: "Read the room, line up the shot, pull the trigger together!",
   description:
-    "First-person tactical shootout for 1v1 duels, Free-for-All skirmishes, and Team A vs. Team B squad battles. Pick your cover window, aim down sights at a rival, and fire at the exact same instant.",
+    "First-person tactical shootout for 1v1 duels, Free-for-All skirmishes, and multi-squad battles. Pick your cover window, aim down sights at a rival, and fire at the exact same instant.",
   icon: "crosshair",
   accentColor: "#D94F2B",
   minPlayers: 2,
@@ -47,7 +47,7 @@ export const LastPeekModeSchema = z.enum(["solo", "teams"]);
 export type LastPeekMode = z.infer<typeof LastPeekModeSchema>;
 export type LastPeekFormatLabel = "1v1 Duel" | "Free-for-All" | "Squad Battle";
 
-export const LASTPEEK_DEFAULT_TEAM_NAMES = TEAM_PRESETS.slice(0, 2).map(
+export const LASTPEEK_DEFAULT_TEAM_NAMES = TEAM_PRESETS.slice(0, 4).map(
   (preset) => preset.name,
 );
 
@@ -61,7 +61,7 @@ export const LastPeekConfigSchema = z.object({
   autoAdvance: z.boolean().default(true),
   packIds: z.array(z.string()).default([]),
   useRoomTeams: z.boolean().default(true),
-  // Room Teams can supply up to four teams even though the match has two sides.
+  // Room Teams can supply 2–4 squads in Squad Battle.
   teamCount: z.number().int().min(2).max(4).default(2),
   teamNames: z
     .array(z.string().trim().min(1).max(32))
@@ -165,6 +165,8 @@ export interface LastPeekPlayerPublic {
   hasLocked: boolean;
 }
 
+export type LastPeekSideIndex = 0 | 1 | 2 | 3;
+
 export interface LastPeekTeamStanding {
   teamId: string;
   name: string;
@@ -263,7 +265,7 @@ export interface LastPeekView {
   /** Stable roster order until the podium, then rank order. */
   players: LastPeekPlayerPublic[];
   standings: Array<LastPeekPlayerPublic & { rank: number }>;
-  /** Two sides in Squad Battle, empty in solo mode. */
+  /** Two to four squads in Squad Battle, empty in solo mode. */
   teamStandings: LastPeekTeamStanding[];
   lockedCount: number;
   activeCount: number;

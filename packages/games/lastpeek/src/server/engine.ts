@@ -50,8 +50,10 @@ import {
   type LastPeekShotOutcome,
   type LastPeekTeamStanding,
   type LastPeekView,
+  type LastPeekSideIndex,
   type WindowIndex,
 } from "../shared";
+export type { LastPeekSideIndex } from "../shared";
 import { DEFAULT_FALLBACK_ARENA, LASTPEEK_BUILTIN_PACKS } from "./packs";
 
 /* -------------------------------------------------------------------------- */
@@ -63,7 +65,7 @@ export const LASTPEEK_MAX_ARENA_POOL = 32;
 /** Sound cue requested by the game brief. */
 const CUE_ROUND_START: SoundCue = "turn_start";
 
-export type LastPeekSideIndex = 0 | 1;
+
 
 export interface LastPeekPlayerRecord {
   id: string;
@@ -297,10 +299,10 @@ function loadArenaPool(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Team sides (always exactly Team A vs. Team B in teams mode)                */
+/* Squads (2–4 squads in teams mode)                                          */
 /* -------------------------------------------------------------------------- */
 
-interface SideIdentity {
+interface SquadIdentity {
   teamId: string;
   name: string;
   color: string;
@@ -311,7 +313,12 @@ function resolveTeamSlotRef(
   ref: unknown,
   sourceNames: readonly string[],
 ): number | null {
-  if (typeof ref === "number" && Number.isInteger(ref) && ref >= 0 && ref < TEAM_PRESETS.length) {
+  if (
+    typeof ref === "number" &&
+    Number.isInteger(ref) &&
+    ref >= 0 &&
+    ref < TEAM_PRESETS.length
+  ) {
     return ref;
   }
   if (typeof ref !== "string") return null;
@@ -326,12 +333,18 @@ function resolveTeamSlotRef(
   const sideMatch = /^side-(\d+)$/i.exec(trimmed);
   if (sideMatch) {
     const num = Number(sideMatch[1]);
-    if (num === 0 || num === 1) return num;
+    if (num >= 0 && num < TEAM_PRESETS.length) return num;
   }
-  const presetIdx = TEAM_PRESETS.findIndex((preset) => preset.id === trimmed);
-  if (presetIdx >= 0) return presetIdx;
   const lower = trimmed.toLowerCase();
-  const presetNameIdx = TEAM_PRESETS.findIndex((preset) => preset.name.toLowerCase() === lower);
+  const presetIdIdx = TEAM_PRESETS.findIndex((preset) => preset.id === trimmed);
+  if (presetIdIdx >= 0) return presetIdIdx;
+  const presetIdLowerIdx = TEAM_PRESETS.findIndex(
+    (preset) => preset.id.toLowerCase() === lower,
+  );
+  if (presetIdLowerIdx >= 0) return presetIdLowerIdx;
+  const presetNameIdx = TEAM_PRESETS.findIndex(
+    (preset) => preset.name.toLowerCase() === lower,
+  );
   if (presetNameIdx >= 0) return presetNameIdx;
   const customIdx = sourceNames.findIndex((name) => name.trim().toLowerCase() === lower);
   if (customIdx >= 0) return customIdx;
@@ -342,50 +355,53 @@ function resolveTeamSlotRef(
   return null;
 }
 
-function resolveSideIdentities(config: LastPeekConfig): {
+function resolveSquadIdentities(config: LastPeekConfig): {
   sourceNames: string[];
-  sides: [SideIdentity, SideIdentity];
+  squads: SquadIdentity[];
 } {
   const rawNames = Array.isArray(config.teamNames) ? config.teamNames : [];
-  const sourceCount = Math.max(
-    2,
-    Math.min(TEAM_PRESETS.length, Math.max(config.teamCount ?? 2, rawNames.length || 2)),
-  );
-  const sourceNames: string[] = [];
-  for (let i = 0; i < sourceCount; i += 1) {
+  const candidateNames: string[] = [];
+  for (let i = 0; i < TEAM_PRESETS.length; i += 1) {
     const preset = TEAM_PRESETS[i] ?? TEAM_PRESETS[0];
     const custom = rawNames[i]?.trim();
-    sourceNames.push(
-      custom && custom.length > 0 ? custom : preset ? preset.name : "Team",
+    candidateNames.push(
+      custom && custom.length > 0 ? custom : preset ? preset.name : `Squad ${i + 1}`,
     );
   }
-  const makeSide = (side: LastPeekSideIndex): SideIdentity => {
-    const preset = TEAM_PRESETS[side] ?? TEAM_PRESETS[0];
-    const slots: number[] = [];
-    for (let slot = side; slot < sourceCount; slot += 2) slots.push(slot);
-    const names: string[] = [];
-    for (const slot of slots) {
-      const name = sourceNames[slot];
-      if (name && !names.includes(name)) names.push(name);
-    }
-    const joined = names.length > 0 ? names.join(" + ") : preset ? preset.name : "Team";
-    return {
-      teamId: preset ? preset.id : `side-${side}`,
-      name: joined,
+
+  // Respect teamCount as the authoritative squad cap: stale assignments to
+  // higher slots (e.g. left over from a 4-squad draft) must never spawn hidden squads.
+  const squadCount = Math.max(
+    2,
+    Math.min(TEAM_PRESETS.length, Math.round(config.teamCount ?? 2)),
+  );
+  const sourceNames = candidateNames.slice(0, squadCount);
+  const squads: SquadIdentity[] = [];
+  for (let i = 0; i < squadCount; i += 1) {
+    const preset = TEAM_PRESETS[i] ?? TEAM_PRESETS[0];
+    const custom = rawNames[i]?.trim();
+    squads.push({
+      teamId: preset ? preset.id : `squad-${i}`,
+      name:
+        custom && custom.length > 0
+          ? custom
+          : preset
+            ? preset.name
+            : sourceNames[i] ?? `Squad ${i + 1}`,
       color: preset ? preset.hex : "#E05A3A",
       colorId: preset ? (preset.colorId as AvatarColorId) : "terracotta",
-    };
-  };
-  return { sourceNames, sides: [makeSide(0), makeSide(1)] };
+    });
+  }
+  return { sourceNames, squads };
 }
 
-function makeTeamRecord(side: SideIdentity, sideIndex: LastPeekSideIndex): LastPeekTeamRecord {
+function makeTeamRecord(squad: SquadIdentity, sideIndex: LastPeekSideIndex): LastPeekTeamRecord {
   return {
-    teamId: side.teamId,
+    teamId: squad.teamId,
     sideIndex,
-    name: side.name,
-    color: side.color,
-    colorId: side.colorId,
+    name: squad.name,
+    color: squad.color,
+    colorId: squad.colorId,
     score: 0,
     rawPoints: 0,
     hits: 0,
@@ -399,19 +415,18 @@ function buildTeamSides(
   competingIds: readonly string[],
 ): { teams: LastPeekTeamRecord[]; sideByPlayer: Record<string, string> } {
   if (config.mode !== "teams") return { teams: [], sideByPlayer: {} };
-  const { sourceNames, sides } = resolveSideIdentities(config);
-  const teams: LastPeekTeamRecord[] = [
-    makeTeamRecord(sides[0], 0),
-    makeTeamRecord(sides[1], 1),
-  ];
+  const { sourceNames, squads } = resolveSquadIdentities(config);
+  const teams: LastPeekTeamRecord[] = squads.map((squad, index) =>
+    makeTeamRecord(squad, index as LastPeekSideIndex),
+  );
   const assigned = new Set<string>();
 
   for (const participantId of competingIds) {
+    if (assigned.has(participantId)) continue;
     const ref = config.teamAssignments?.[participantId];
     const slot = resolveTeamSlotRef(ref, sourceNames);
     if (slot === null) continue;
-    const sideIdx = (slot % 2) as LastPeekSideIndex;
-    const team = teams[sideIdx];
+    const team = teams[slot];
     if (!team) continue;
     if (!team.memberIds.includes(participantId)) team.memberIds.push(participantId);
     assigned.add(participantId);
@@ -419,7 +434,8 @@ function buildTeamSides(
 
   for (const participantId of competingIds) {
     if (assigned.has(participantId)) continue;
-    let target = teams[0]!;
+    let target = teams[0];
+    if (!target) break;
     for (const team of teams) {
       if (team.memberIds.length < target.memberIds.length) target = team;
     }
@@ -427,17 +443,23 @@ function buildTeamSides(
     assigned.add(participantId);
   }
 
-  // Never leave a side empty when a real Team A vs. Team B match is possible.
+  // Never leave fewer than two active squads when a real battle is possible.
   if (competingIds.length >= 2) {
-    const [a, b] = teams;
-    if (a && b) {
-      if (a.memberIds.length === 0 && b.memberIds.length > 1) {
-        const moved = b.memberIds.pop();
-        if (moved) a.memberIds.push(moved);
-      } else if (b.memberIds.length === 0 && a.memberIds.length > 1) {
-        const moved = a.memberIds.pop();
-        if (moved) b.memberIds.push(moved);
+    const nonEmpty = teams.filter((team) => team.memberIds.length > 0);
+    if (nonEmpty.length < 2) {
+      const populated = teams.find((team) => team.memberIds.length > 1);
+      if (populated) {
+        const moved = populated.memberIds.pop();
+        const empty = teams.find((team) => team.memberIds.length === 0);
+        if (moved && empty) empty.memberIds.push(moved);
       }
+    }
+  }
+
+  // Drop trailing empty squads when the headcount cannot fill every squad slot.
+  if (competingIds.length > 0) {
+    while (teams.length > 2 && (teams[teams.length - 1]?.memberIds.length ?? 0) === 0) {
+      teams.pop();
     }
   }
 
@@ -460,12 +482,21 @@ function addPlayerToTeams(
   const existing = cloned.find((team) => team.memberIds.includes(participantId));
   if (existing) return { teams: cloned, teamId: existing.teamId };
 
-  const { sourceNames } = resolveSideIdentities(config);
+  const { sourceNames, squads } = resolveSquadIdentities(config);
   const slot = resolveTeamSlotRef(config.teamAssignments?.[participantId], sourceNames);
-  const sideIdx: LastPeekSideIndex | null =
-    slot === null ? null : ((slot % 2) as LastPeekSideIndex);
   let target =
-    sideIdx !== null ? cloned.find((team) => team.sideIndex === sideIdx) : undefined;
+    slot !== null ? cloned.find((team) => team.sideIndex === slot) : undefined;
+  if (!target && slot !== null && slot >= 0 && slot < squads.length) {
+    const squad = squads[slot];
+    if (squad) {
+      // The trailing squad may have been trimmed during initial seating (for
+      // example when its only member was a moderating GM). Materialize it cleanly
+      // from the resolved squad identities instead of reassigning the player.
+      cloned.push(makeTeamRecord(squad, slot as LastPeekSideIndex));
+      cloned.sort((a, b) => a.sideIndex - b.sideIndex);
+      target = cloned.find((team) => team.sideIndex === slot);
+    }
+  }
   if (!target) {
     target = cloned[0]!;
     for (const team of cloned) {
@@ -673,16 +704,19 @@ function eligibleShooterIds(state: LastPeekState): string[] {
 /**
  * True only when the match can no longer be contested by the players who are
  * permanently in it: fewer than two active (non-departed, competing) players
- * remain, or in Squad Battle either side has no active competitors left.
- * Transient disconnects never deplete a match.
+ * remain, or in Squad Battle fewer than two squads still have active
+ * competitors (a 3- or 4-squad match keeps playing when one squad empties, and
+ * finishes cleanly once only one active squad remains). Transient disconnects
+ * never deplete a match.
  */
 function matchIsDepleted(state: LastPeekState): boolean {
   const active = activeCompetingIds(state);
   if (active.length < 2) return true;
   if (state.config.mode === "teams") {
-    for (const team of state.teams) {
-      if (!teamHasActiveCompetitor(state, team)) return true;
-    }
+    const activeSquads = state.teams.filter((team) =>
+      teamHasActiveCompetitor(state, team),
+    ).length;
+    if (activeSquads < 2) return true;
   }
   return false;
 }
@@ -1083,11 +1117,13 @@ function buildFinalResult(
       : undefined;
   const topPlayerRow = ranked[0];
   if (topTeam) {
-    highlights.push({
-      label: "Winning squad",
-      value: `${topTeam.name} · ${topTeam.score} pts`,
-    });
-  } else if (topPlayerRow) {
+    if (topTeam.score > 0) {
+      highlights.push({
+        label: "Winning squad",
+        value: `${topTeam.name} · ${topTeam.score} pts`,
+      });
+    }
+  } else if (topPlayerRow && topPlayerRow.player.score > 0) {
     highlights.push({
       label: "Champion",
       value: `${topPlayerRow.player.nickname} · ${topPlayerRow.player.score} pts`,
@@ -1885,11 +1921,11 @@ export const lastpeekServerModule = defineServerGameModule<
         let startState: LastPeekState = state;
         if (state.config.mode === "teams") {
           const connectedSet = new Set(connected);
-          const sidesHaveConnected = state.teams.every((team) =>
+          const squadsWithConnected = state.teams.filter((team) =>
             team.memberIds.some((id) => connectedSet.has(id)),
-          );
-          if (matchIsDepleted(state) || !sidesHaveConnected) {
-            // Re-seat the connected roster so every side has at least one
+          ).length;
+          if (matchIsDepleted(state) || squadsWithConnected < 2) {
+            // Re-seat the connected roster so at least two squads have a
             // connected competitor before Exchange 1 opens.
             const { teams: balancedTeams, sideByPlayer } = buildTeamSides(
               state.config,

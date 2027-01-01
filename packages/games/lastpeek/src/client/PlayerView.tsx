@@ -1,7 +1,7 @@
 import type { GameViewProps } from "@raucous/game-sdk";
 import { OperativeAvatarSvg } from "@raucous/game-sdk/client";
 import type { ActiveTimerPublic } from "@raucous/shared";
-import { getAvatarColor } from "@raucous/shared";
+import { getAvatarColor, TEAM_PRESETS } from "@raucous/shared";
 import {
   ArrowRight,
   Award,
@@ -162,6 +162,28 @@ function teamColorHex(color: string): string {
   const trimmed = color.trim();
   if (trimmed.startsWith("#")) return trimmed;
   return getAvatarColor(trimmed).hex;
+}
+
+function squadDisplayNames(view: LastPeekView): string[] {
+  const ordered = [...view.teamStandings].sort((a, b) => {
+    const ai = TEAM_PRESETS.findIndex((preset) => preset.id === a.teamId);
+    const bi = TEAM_PRESETS.findIndex((preset) => preset.id === b.teamId);
+    return (ai < 0 ? TEAM_PRESETS.length : ai) - (bi < 0 ? TEAM_PRESETS.length : bi);
+  });
+  if (ordered.length > 0) return ordered.map((team) => team.name);
+  const count = Math.max(2, Math.min(4, Math.round(view.config.teamCount ?? 2)));
+  const configured = view.config.teamNames ?? [];
+  return TEAM_PRESETS.slice(0, count).map((preset, index) => {
+    const custom = configured[index]?.trim();
+    return custom && custom.length > 0 ? custom : preset.name;
+  });
+}
+
+function squadMatchupSummary(names: readonly string[]): string {
+  if (names.length === 0) return "Squad Battle";
+  if (names.length === 1) return names[0]!;
+  if (names.length === 2) return `${names[0]} vs ${names[1]}`;
+  return `${names.length} Squads · ${names.join(" · ")}`;
 }
 
 function windowLetter(idx: WindowIndex): string {
@@ -613,6 +635,7 @@ function BriefingPanel({
   const arena = view.arena;
   const myId = view.myId;
   const labels = arena.windowLabels;
+  const squadSummary = squadMatchupSummary(squadDisplayNames(view));
 
   return (
     <div className="lp-stack">
@@ -704,7 +727,7 @@ function BriefingPanel({
           title={view.mode === "teams" ? "Squad Battle Matchup" : `${view.formatLabel} Breakdown`}
           hint={
             view.mode === "teams"
-              ? `${view.config.teamNames?.[0] ?? "Team A"} vs ${view.config.teamNames?.[1] ?? "Team B"} — player scores roll up into the squad total.`
+              ? `${squadSummary} — player scores roll up into the squad total.`
               : `${view.players.length} ${view.players.length === 1 ? "operative" : "operatives"} · ${view.formatLabel}. Everyone peeks and fires on their own phone.`
           }
         />
@@ -715,8 +738,7 @@ function BriefingPanel({
             <div className="lp-banner">
               <UsersRound size={15} style={{ flexShrink: 0 }} />
               <span className="lp-wrap">
-                Squad Battle · {view.config.teamNames?.[0] ?? "Team A"} vs{" "}
-                {view.config.teamNames?.[1] ?? "Team B"}
+                Squad Battle · {squadSummary}
               </span>
             </div>
           )

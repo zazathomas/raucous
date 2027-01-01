@@ -1,7 +1,7 @@
 import type { GameStageProps } from "@raucous/game-sdk";
 import { OperativeAvatarSvg } from "@raucous/game-sdk/client";
 import type { ActiveTimerPublic } from "@raucous/shared";
-import { getAvatarColor, getAvatarIcon } from "@raucous/shared";
+import { getAvatarColor, getAvatarIcon, TEAM_PRESETS } from "@raucous/shared";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
@@ -182,6 +182,7 @@ function windowName(arena: LastPeekView["arena"], idx: WindowIndex): string {
 
 interface SideSummary {
   id: string;
+  sideIndex: number;
   name: string;
   color: ResolvedColor;
   score: number;
@@ -190,19 +191,41 @@ interface SideSummary {
   players: LastPeekPlayerPublic[];
 }
 
-function buildTeamSides(view: LastPeekView): [SideSummary, SideSummary] | null {
-  if (view.mode !== "teams" || view.teamStandings.length < 2) return null;
-  const [a, b] = view.teamStandings as [LastPeekTeamStanding, LastPeekTeamStanding];
-  const toSide = (team: LastPeekTeamStanding): SideSummary => {
+function teamSideOrder(
+  view: LastPeekView,
+  team: LastPeekTeamStanding,
+  fallbackIndex: number,
+): number {
+  const presetIdx = TEAM_PRESETS.findIndex((preset) => preset.id === team.teamId);
+  if (presetIdx >= 0) return presetIdx;
+  const configuredNames = view.config.teamNames ?? [];
+  const nameIdx = configuredNames.findIndex(
+    (name) => name.trim().toLowerCase() === team.name.trim().toLowerCase(),
+  );
+  if (nameIdx >= 0) return nameIdx;
+  return TEAM_PRESETS.length + fallbackIndex;
+}
+
+function buildTeamSides(view: LastPeekView): SideSummary[] | null {
+  if (view.mode !== "teams" || view.teamStandings.length < 1) return null;
+  const ordered = view.teamStandings
+    .map((team, index) => ({ team, order: teamSideOrder(view, team, index) }))
+    .sort((a, b) => a.order - b.order)
+    .map(({ team }) => team);
+  const sides: SideSummary[] = ordered.map((team, index) => {
     const memberSet = new Set(team.memberIds);
     const players = view.players.filter(
       (player) =>
         memberSet.has(player.id) ||
         player.teamId === team.teamId ||
-        (player.teamName !== null && player.teamName === team.name),
+        (player.teamId === null &&
+          team.memberIds.length === 0 &&
+          player.teamName !== null &&
+          player.teamName === team.name),
     );
     return {
       id: team.teamId,
+      sideIndex: teamSideOrder(view, team, index),
       name: team.name,
       color: resolveColor(team.color),
       score: team.score,
@@ -210,16 +233,52 @@ function buildTeamSides(view: LastPeekView): [SideSummary, SideSummary] | null {
       dodges: team.dodges,
       players,
     };
-  };
-  const leftRaw = toSide(a);
-  const rightRaw = toSide(b);
+  });
   // Defensive fallback: if team membership was not projected, split the roster evenly.
-  if (leftRaw.players.length === 0 && rightRaw.players.length === 0) {
-    const half = Math.ceil(view.players.length / 2);
-    leftRaw.players = view.players.slice(0, half);
-    rightRaw.players = view.players.slice(half);
+  if (sides.length > 0 && sides.every((side) => side.players.length === 0)) {
+    view.players.forEach((player, index) => {
+      const side = sides[index % sides.length];
+      if (side) side.players.push(player);
+    });
   }
-  return [leftRaw, rightRaw];
+  return sides;
+}
+
+interface SquadRingNode {
+  side: SideSummary;
+  player: LastPeekPlayerPublic;
+  xPct: number;
+  yPct: number;
+}
+
+/**
+ * Lay out every operative around an ellipse grouped by squad (contiguous arc
+ * bands with breathing room between squads) so 3–4 squads never overlap.
+ */
+function buildSquadRingNodes(sides: readonly SideSummary[]): SquadRingNode[] {
+  const groups = sides
+    .map((side) => ({ side, players: side.players }))
+    .filter((group) => group.players.length > 0);
+  const totalPlayers = groups.reduce((sum, group) => sum + group.players.length, 0);
+  if (totalPlayers === 0) return [];
+  const gapSlots = 0.55;
+  const totalSlots = totalPlayers + Math.max(0, groups.length - 1) * gapSlots;
+  const nodes: SquadRingNode[] = [];
+  let cursor = 0;
+  for (const group of groups) {
+    group.players.forEach((player, idx) => {
+      const t = (cursor + idx) / totalSlots;
+      const angle = -Math.PI / 2 + t * Math.PI * 2;
+      nodes.push({
+        side: group.side,
+        player,
+        xPct: 50 + Math.cos(angle) * 40,
+        yPct: 50 + Math.sin(angle) * 37,
+      });
+    });
+    cursor += group.players.length + gapSlots;
+  }
+  return nodes;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1091,7 +1150,9 @@ function TeamBriefCard({ side }: { side: SideSummary }) {
         borderTop: `4px solid ${side.color.hex}`,
         minWidth: 0,
         minHeight: 0,
+        height: "100%",
         flex: "1 1 0",
+        overflow: "hidden",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -1402,7 +1463,15 @@ function BriefingPhase({ view }: { view: LastPeekView }) {
       >
         <SectionTitle
           icon={Users}
-          title={sides ? "Squad Matchup" : "Operatives On The Floor"}
+          title={
+            sides
+              ? sides.length === 2
+                ? "Squad Matchup"
+                : sides.length === 1
+                  ? (sides[0]!.name)
+                  : `${sides.length}-Squad Battle`
+              : "Operatives On The Floor"
+          }
           right={
             <StageChip tone="neutral">
               <span style={TABULAR}>
@@ -1415,33 +1484,73 @@ function BriefingPhase({ view }: { view: LastPeekView }) {
         />
 
         {sides ? (
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              display: "grid",
-              gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
-              alignItems: "stretch",
-              gap: "clamp(8px, 1vw, 16px)",
-            }}
-          >
-            <TeamBriefCard side={sides[0]} />
+          sides.length === 1 ? (
             <div
               style={{
+                flex: 1,
+                minHeight: 0,
+                minWidth: 0,
                 display: "flex",
-                alignItems: "center",
+                alignItems: "stretch",
                 justifyContent: "center",
-                fontFamily: FONT_DISPLAY,
-                fontSize: "clamp(20px, 3.4vh, 38px)",
-                fontWeight: 900,
-                color: STAGE.ochre,
-                letterSpacing: "-0.02em",
+                overflow: "hidden",
               }}
             >
-              VS
+              <div style={{ width: "100%", maxWidth: 760, minHeight: 0, display: "flex" }}>
+                <TeamBriefCard side={sides[0]!} />
+              </div>
             </div>
-            <TeamBriefCard side={sides[1]} />
-          </div>
+          ) : sides.length === 2 ? (
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
+                alignItems: "stretch",
+                gap: "clamp(8px, 1vw, 16px)",
+                overflow: "hidden",
+              }}
+            >
+              <TeamBriefCard side={sides[0]!} />
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontFamily: FONT_DISPLAY,
+                  fontSize: "clamp(20px, 3.4vh, 38px)",
+                  fontWeight: 900,
+                  color: STAGE.ochre,
+                  letterSpacing: "-0.02em",
+                }}
+              >
+                VS
+              </div>
+              <TeamBriefCard side={sides[1]!} />
+            </div>
+          ) : (
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                minWidth: 0,
+                display: "grid",
+                gridTemplateColumns: `repeat(${sides.length === 3 ? 3 : 2}, minmax(0, 1fr))`,
+                gridTemplateRows:
+                  sides.length === 4
+                    ? "repeat(2, minmax(0, 1fr))"
+                    : "minmax(0, 1fr)",
+                alignItems: "stretch",
+                gap: "clamp(6px, 0.8vw, 11px)",
+                overflow: "hidden",
+              }}
+            >
+              {sides.map((side) => (
+                <TeamBriefCard key={side.id} side={side} />
+              ))}
+            </div>
+          )
         ) : (
           <div
             style={{
@@ -2280,7 +2389,7 @@ function AimingPhase({
     );
   }
 
-  if (isSquad && sides) {
+  if (isSquad && sides && sides.length === 2) {
     const renderSide = (side: SideSummary, align: "left" | "right") => {
       const crowded = side.players.length > 4;
       return (
@@ -2387,7 +2496,7 @@ function AimingPhase({
             alignItems: "stretch",
           }}
         >
-          {renderSide(sides[0], "left")}
+          {renderSide(sides[0]!, "left")}
 
           <div
             style={{
@@ -2443,7 +2552,238 @@ function AimingPhase({
             <PreviousHighlightTicker highlight={view.previousHighlight} />
           </div>
 
-          {renderSide(sides[1], "right")}
+          {renderSide(sides[1]!, "right")}
+        </div>
+      </div>
+    );
+  }
+
+  if (isSquad && sides && sides.length > 2) {
+    const ringNodes = buildSquadRingNodes(sides);
+    return (
+      <div
+        className="lp-tv-pop"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: "clamp(6px, 0.9vh, 11px)",
+        }}
+      >
+        {phaseHeading}
+
+        {/* Squad legend */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "clamp(5px, 0.6vw, 9px)",
+            flexShrink: 0,
+            minWidth: 0,
+          }}
+        >
+          {sides.map((side) => (
+            <span
+              key={side.id}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "0.24em 0.68em",
+                borderRadius: 999,
+                background: STAGE.card,
+                border: `1.5px solid ${side.color.hex}`,
+                fontSize: "clamp(10px, 1.35vh, 16px)",
+                fontWeight: 900,
+                color: STAGE.text,
+                minWidth: 0,
+                maxWidth: "100%",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 9,
+                  height: 9,
+                  borderRadius: 3,
+                  background: side.color.hex,
+                  flexShrink: 0,
+                }}
+              />
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  maxWidth: "18ch",
+                }}
+              >
+                {side.name}
+              </span>
+              <span style={{ color: STAGE.ochre, ...TABULAR }}>{side.score}</span>
+            </span>
+          ))}
+        </div>
+
+        <div
+          style={{
+            position: "relative",
+            flex: 1,
+            minHeight: 0,
+            minWidth: 0,
+            borderRadius: 20,
+            background:
+              "radial-gradient(circle at 50% 48%, rgba(224, 90, 58, 0.12), transparent 62%), rgba(12, 10, 8, 0.32)",
+            border: `1px solid ${STAGE.border}`,
+            overflow: "hidden",
+          }}
+        >
+          {/* Center lock-in radar */}
+          <div
+            style={{
+              position: "absolute",
+              left: "50%",
+              top: "50%",
+              transform: "translate(-50%, -50%)",
+              width: "clamp(210px, 23vw, 290px)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "clamp(5px, 0.8vh, 9px)",
+              padding: "clamp(8px, 1.1vh, 13px) clamp(8px, 0.8vw, 13px)",
+              borderRadius: 20,
+              background: STAGE.card,
+              border: `${BORDER_W} solid ${STAGE.border}`,
+              minWidth: 0,
+              zIndex: 3,
+            }}
+          >
+            <div
+              style={{
+                fontSize: "clamp(9px, 1.15vh, 13px)",
+                fontWeight: 900,
+                letterSpacing: "0.18em",
+                textTransform: "uppercase",
+                color: STAGE.ochre,
+                textAlign: "center",
+              }}
+            >
+              Lock-in radar
+            </div>
+            <ReadinessRing
+              lockedCount={view.lockedCount}
+              activeCount={view.activeCount}
+              size={Math.max(112, Math.min(168, view.activeCount * 14 + 78))}
+            />
+            <ReadinessProgress lockedCount={view.lockedCount} activeCount={view.activeCount} />
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                fontSize: "clamp(9px, 1.15vh, 13px)",
+                fontWeight: 800,
+                color: STAGE.muted,
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Flame size={12} color={STAGE.ochre} aria-hidden="true" /> Hot
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Ban size={12} color={STAGE.terracotta} aria-hidden="true" /> Overheated
+              </span>
+            </div>
+            <PreviousHighlightTicker highlight={view.previousHighlight} />
+          </div>
+
+          {/* Operatives around the ring, grouped by squad */}
+          {ringNodes.map(({ side, player, xPct, yPct }) => (
+            <div
+              key={player.id}
+              style={{
+                position: "absolute",
+                left: `${xPct}%`,
+                top: `${yPct}%`,
+                transform: "translate(-50%, -50%)",
+                width: "clamp(100px, 10vw, 136px)",
+                padding: "clamp(4px, 0.55vh, 7px) clamp(5px, 0.55vw, 8px)",
+                borderRadius: 13,
+                background: "rgba(38, 32, 28, 0.94)",
+                border: `1.5px solid ${player.hasLocked ? TINT.sageBorder : STAGE.border}`,
+                borderLeft: `4px solid ${side.color.hex}`,
+                boxShadow: player.hasLocked
+                  ? "0 0 0 1px rgba(87, 174, 142, 0.28), 0 6px 16px rgba(0, 0, 0, 0.35)"
+                  : "0 6px 16px rgba(0, 0, 0, 0.35)",
+                opacity: player.connected ? 1 : 0.6,
+                boxSizing: "border-box",
+                zIndex: 2,
+                minWidth: 0,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
+                <StageAvatar
+                  color={player.avatarColor}
+                  icon={player.avatarIcon}
+                  size={24}
+                  ringColor={player.hasLocked ? STAGE.sage : undefined}
+                />
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: "clamp(10px, 1.35vh, 15px)",
+                    fontWeight: 900,
+                    color: STAGE.text,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {player.nickname}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 5,
+                  marginTop: 3,
+                  minWidth: 0,
+                }}
+              >
+                <MiniWindowPips player={player} compact />
+                <span
+                  style={{
+                    fontSize: "clamp(13px, 1.8vh, 20px)",
+                    fontWeight: 900,
+                    lineHeight: 1,
+                    color: STAGE.ochre,
+                    flexShrink: 0,
+                    ...TABULAR,
+                  }}
+                >
+                  {player.score}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "flex-end",
+                  marginTop: 2,
+                }}
+              >
+                <LockStatus locked={player.hasLocked} connected={player.connected} compact />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -2641,7 +2981,7 @@ function layoutBank(
 function buildArenaPositions(
   players: LastPeekPlayerPublic[],
   layout: RevealLayout,
-  sides: [SideSummary, SideSummary] | null,
+  sides: SideSummary[] | null,
 ): Map<string, ArenaPoint> {
   const map = new Map<string, ArenaPoint>();
   const n = players.length;
@@ -2659,9 +2999,36 @@ function buildArenaPositions(
     return map;
   }
 
-  if (layout === "squad" && sides) {
-    layoutBank(map, sides[0].players, 138);
-    layoutBank(map, sides[1].players, ARENA_W - 138);
+  if (layout === "squad" && sides && sides.length >= 1) {
+    if (sides.length === 2) {
+      layoutBank(map, sides[0]!.players, 138);
+      layoutBank(map, sides[1]!.players, ARENA_W - 138);
+    } else {
+      const groups = sides
+        .map((side) => side.players)
+        .filter((groupPlayers) => groupPlayers.length > 0);
+      const totalPlayers = groups.reduce((sum, groupPlayers) => sum + groupPlayers.length, 0);
+      if (totalPlayers > 0) {
+        const cx = ARENA_W / 2;
+        const cy = ARENA_H / 2;
+        const rx = 390;
+        const ry = 184;
+        const gapSlots = 0.55;
+        const totalSlots = totalPlayers + Math.max(0, groups.length - 1) * gapSlots;
+        let cursor = 0;
+        for (const groupPlayers of groups) {
+          groupPlayers.forEach((player, idx) => {
+            const t = (cursor + idx) / totalSlots;
+            const angle = -Math.PI / 2 + t * Math.PI * 2;
+            map.set(player.id, {
+              x: cx + Math.cos(angle) * rx,
+              y: cy + Math.sin(angle) * ry,
+            });
+          });
+          cursor += groupPlayers.length + gapSlots;
+        }
+      }
+    }
     // Defensive: any unassigned operative sits along the bottom edge.
     const leftovers = players.filter((player) => !map.has(player.id));
     leftovers.forEach((player, idx) => {
@@ -3019,61 +3386,291 @@ function TeamScoreBar({
   sides,
   deltas,
 }: {
-  sides: [SideSummary, SideSummary];
+  sides: readonly SideSummary[];
   deltas: Record<string, number>;
 }) {
-  const maxScore = Math.max(1, sides[0].score, sides[1].score);
+  const maxScore = Math.max(1, ...sides.map((side) => side.score));
+  if (sides.length === 1) {
+    const side = sides[0]!;
+    const delta = deltas[side.id] ?? 0;
+    return (
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          flexShrink: 0,
+          minWidth: 0,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            width: "100%",
+            maxWidth: 620,
+            minWidth: 0,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "center",
+              gap: 7,
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                fontFamily: FONT_DISPLAY,
+                fontSize: "clamp(14px, 2.1vh, 23px)",
+                fontWeight: 900,
+                color: STAGE.text,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                minWidth: 0,
+              }}
+            >
+              {side.name}
+            </span>
+            <span
+              style={{
+                fontSize: "clamp(18px, 2.8vh, 32px)",
+                fontWeight: 900,
+                lineHeight: 1,
+                color: STAGE.ochre,
+                flexShrink: 0,
+                ...TABULAR,
+              }}
+            >
+              {side.score}
+            </span>
+            {delta > 0 ? (
+              <span
+                className="lp-tv-pop"
+                style={{
+                  fontSize: "clamp(11px, 1.5vh, 17px)",
+                  fontWeight: 900,
+                  color: SAGE_TEXT,
+                  flexShrink: 0,
+                  ...TABULAR,
+                }}
+              >
+                +{delta}
+              </span>
+            ) : null}
+          </div>
+          <div
+            style={{
+              height: "clamp(7px, 1.15vh, 12px)",
+              borderRadius: 999,
+              background: "rgba(247, 241, 232, 0.1)",
+              border: `1px solid ${STAGE.border}`,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.round((Math.max(0, side.score) / maxScore) * 100)}%`,
+                height: "100%",
+                borderRadius: 999,
+                background: side.color.hex,
+                transition: "width 320ms ease",
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (sides.length === 2) {
+    return (
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
+          alignItems: "center",
+          gap: "clamp(8px, 1vw, 14px)",
+          flexShrink: 0,
+          minWidth: 0,
+        }}
+      >
+        {sides.map((side, sideIdx) => {
+          const delta = deltas[side.id] ?? 0;
+          const isRight = sideIdx === 1;
+          return (
+            <div
+              key={side.id}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                minWidth: 0,
+                order: isRight ? 3 : 1,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  justifyContent: isRight ? "flex-end" : "flex-start",
+                  gap: 7,
+                  minWidth: 0,
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: FONT_DISPLAY,
+                    fontSize: "clamp(14px, 2.1vh, 23px)",
+                    fontWeight: 900,
+                    color: STAGE.text,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
+                  }}
+                >
+                  {side.name}
+                </span>
+                <span
+                  style={{
+                    fontSize: "clamp(18px, 2.8vh, 32px)",
+                    fontWeight: 900,
+                    lineHeight: 1,
+                    color: STAGE.ochre,
+                    flexShrink: 0,
+                    ...TABULAR,
+                  }}
+                >
+                  {side.score}
+                </span>
+                {delta > 0 ? (
+                  <span
+                    className="lp-tv-pop"
+                    style={{
+                      fontSize: "clamp(11px, 1.5vh, 17px)",
+                      fontWeight: 900,
+                      color: SAGE_TEXT,
+                      flexShrink: 0,
+                      ...TABULAR,
+                    }}
+                  >
+                    +{delta}
+                  </span>
+                ) : null}
+              </div>
+              <div
+                style={{
+                  height: "clamp(7px, 1.15vh, 12px)",
+                  borderRadius: 999,
+                  background: "rgba(247, 241, 232, 0.1)",
+                  border: `1px solid ${STAGE.border}`,
+                  overflow: "hidden",
+                  display: "flex",
+                  justifyContent: isRight ? "flex-end" : "flex-start",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.round((Math.max(0, side.score) / maxScore) * 100)}%`,
+                    height: "100%",
+                    borderRadius: 999,
+                    background: side.color.hex,
+                    transition: "width 320ms ease",
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+        <span
+          style={{
+            order: 2,
+            fontFamily: FONT_DISPLAY,
+            fontSize: "clamp(14px, 2.1vh, 23px)",
+            fontWeight: 900,
+            color: STAGE.muted,
+            flexShrink: 0,
+          }}
+        >
+          VS
+        </span>
+      </div>
+    );
+  }
+
+  const compact = sides.length >= 4;
   return (
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
-        alignItems: "center",
-        gap: "clamp(8px, 1vw, 14px)",
+        gridTemplateColumns: `repeat(${sides.length === 3 ? 3 : 2}, minmax(0, 1fr))`,
+        gap: compact ? "clamp(5px, 0.6vw, 9px)" : "clamp(8px, 1vw, 14px)",
         flexShrink: 0,
         minWidth: 0,
       }}
     >
-      {sides.map((side, sideIdx) => {
+      {sides.map((side) => {
         const delta = deltas[side.id] ?? 0;
-        const isRight = sideIdx === 1;
         return (
           <div
             key={side.id}
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 4,
+              gap: compact ? 3 : 4,
+              padding: compact
+                ? "clamp(4px, 0.6vh, 7px) clamp(6px, 0.6vw, 9px)"
+                : "clamp(5px, 0.75vh, 9px) clamp(7px, 0.7vw, 11px)",
+              borderRadius: 12,
+              background: STAGE.cardAlt,
+              border: `1px solid ${STAGE.border}`,
               minWidth: 0,
-              order: isRight ? 3 : 1,
             }}
           >
             <div
               style={{
                 display: "flex",
                 alignItems: "baseline",
-                justifyContent: isRight ? "flex-end" : "flex-start",
-                gap: 7,
+                gap: compact ? 4 : 6,
                 minWidth: 0,
               }}
             >
               <span
+                aria-hidden="true"
                 style={{
+                  width: compact ? 9 : 11,
+                  height: compact ? 9 : 11,
+                  borderRadius: 3,
+                  background: side.color.hex,
+                  flexShrink: 0,
+                  alignSelf: "center",
+                }}
+              />
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
                   fontFamily: FONT_DISPLAY,
-                  fontSize: "clamp(14px, 2.1vh, 23px)",
+                  fontSize: compact
+                    ? "clamp(10px, 1.35vh, 15px)"
+                    : "clamp(11px, 1.5vh, 18px)",
                   fontWeight: 900,
                   color: STAGE.text,
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
-                  minWidth: 0,
                 }}
               >
                 {side.name}
               </span>
               <span
                 style={{
-                  fontSize: "clamp(18px, 2.8vh, 32px)",
+                  fontSize: compact
+                    ? "clamp(14px, 2vh, 22px)"
+                    : "clamp(16px, 2.3vh, 26px)",
                   fontWeight: 900,
                   lineHeight: 1,
                   color: STAGE.ochre,
@@ -3087,7 +3684,9 @@ function TeamScoreBar({
                 <span
                   className="lp-tv-pop"
                   style={{
-                    fontSize: "clamp(11px, 1.5vh, 17px)",
+                    fontSize: compact
+                      ? "clamp(9px, 1.15vh, 13px)"
+                      : "clamp(10px, 1.35vh, 15px)",
                     fontWeight: 900,
                     color: SAGE_TEXT,
                     flexShrink: 0,
@@ -3100,13 +3699,11 @@ function TeamScoreBar({
             </div>
             <div
               style={{
-                height: "clamp(7px, 1.15vh, 12px)",
+                height: compact ? "clamp(5px, 0.8vh, 8px)" : "clamp(6px, 1vh, 10px)",
                 borderRadius: 999,
                 background: "rgba(247, 241, 232, 0.1)",
                 border: `1px solid ${STAGE.border}`,
                 overflow: "hidden",
-                display: "flex",
-                justifyContent: isRight ? "flex-end" : "flex-start",
               }}
             >
               <div
@@ -3122,18 +3719,6 @@ function TeamScoreBar({
           </div>
         );
       })}
-      <span
-        style={{
-          order: 2,
-          fontFamily: FONT_DISPLAY,
-          fontSize: "clamp(14px, 2.1vh, 23px)",
-          fontWeight: 900,
-          color: STAGE.muted,
-          flexShrink: 0,
-        }}
-      >
-        VS
-      </span>
     </div>
   );
 }
@@ -3144,12 +3729,16 @@ function RevealNode({
   badge,
   highlight,
   big,
+  compact,
+  squadColor,
 }: {
   player: LastPeekPlayerPublic;
   point: ArenaPoint;
   badge: PlayerRevealBadge | null;
   highlight: LastPeekHighlight;
   big: boolean;
+  compact?: boolean;
+  squadColor?: string;
 }) {
   const focused =
     highlight.focusParticipantId === player.id || highlight.involvedIds.includes(player.id);
@@ -3175,15 +3764,24 @@ function RevealNode({
         left: `${(point.x / ARENA_W) * 100}%`,
         top: `${(point.y / ARENA_H) * 100}%`,
         transform: "translate(-50%, -50%)",
-        width: big ? "clamp(150px, 15vw, 200px)" : "clamp(104px, 10.6vw, 148px)",
+        width: big
+          ? "clamp(150px, 15vw, 200px)"
+          : compact
+            ? "clamp(92px, 9vw, 122px)"
+            : "clamp(104px, 10.6vw, 148px)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: 4,
-        padding: big ? "10px 12px" : "6px 8px",
-        borderRadius: 16,
+        gap: compact ? 2 : 4,
+        padding: big
+          ? "10px 12px"
+          : compact
+            ? "4px 6px"
+            : "6px 8px",
+        borderRadius: compact ? 13 : 16,
         background: "rgba(38, 32, 28, 0.92)",
         border: `2px solid ${focused ? borderColor : STAGE.border}`,
+        borderTop: squadColor ? `4px solid ${squadColor}` : undefined,
         boxShadow: isEscape
           ? "0 0 0 2px rgba(87, 174, 142, 0.55), 0 0 24px rgba(87, 174, 142, 0.45)"
           : focused
@@ -3194,17 +3792,29 @@ function RevealNode({
         zIndex: 2,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: big ? 8 : 5, minWidth: 0, width: "100%" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: big ? 8 : compact ? 4 : 5,
+          minWidth: 0,
+          width: "100%",
+        }}
+      >
         <StageAvatar
           color={player.avatarColor}
           icon={player.avatarIcon}
-          size={big ? 46 : 28}
+          size={big ? 46 : compact ? 22 : 28}
           ringColor={badge ? borderColor : undefined}
         />
         <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
           <div
             style={{
-              fontSize: big ? "clamp(14px, 2vh, 21px)" : "clamp(10px, 1.35vh, 15px)",
+              fontSize: big
+                ? "clamp(14px, 2vh, 21px)"
+                : compact
+                  ? "clamp(9px, 1.15vh, 13px)"
+                  : "clamp(10px, 1.35vh, 15px)",
               fontWeight: 900,
               color: STAGE.text,
               overflow: "hidden",
@@ -3225,7 +3835,11 @@ function RevealNode({
           >
             <span
               style={{
-                fontSize: big ? "clamp(22px, 3.6vh, 38px)" : "clamp(14px, 2vh, 22px)",
+                fontSize: big
+                  ? "clamp(22px, 3.6vh, 38px)"
+                  : compact
+                    ? "clamp(12px, 1.65vh, 18px)"
+                    : "clamp(14px, 2vh, 22px)",
                 fontWeight: 900,
                 lineHeight: 1,
                 color: STAGE.ochre,
@@ -3256,7 +3870,11 @@ function RevealNode({
             gap: 3,
             padding: "0.15em 0.55em",
             borderRadius: 999,
-            fontSize: big ? "clamp(10px, 1.25vh, 14px)" : "clamp(8px, 1.08vh, 12px)",
+            fontSize: big
+              ? "clamp(10px, 1.25vh, 14px)"
+              : compact
+                ? "clamp(7.5px, 0.98vh, 11px)"
+                : "clamp(8px, 1.08vh, 12px)",
             fontWeight: 900,
             letterSpacing: "0.02em",
             lineHeight: 1.25,
@@ -3699,6 +4317,12 @@ function RevealPhase({
             {view.players.map((player) => {
               const point = positions.get(player.id);
               if (!point) return null;
+              const squadColor =
+                layout === "squad" && sides && sides.length > 2
+                  ? sides.find((side) =>
+                      side.players.some((entry) => entry.id === player.id),
+                    )?.color.hex
+                  : undefined;
               return (
                 <RevealNode
                   key={player.id}
@@ -3707,6 +4331,8 @@ function RevealPhase({
                   badge={badges.get(player.id) ?? null}
                   highlight={highlight}
                   big={layout === "duel"}
+                  compact={layout === "squad" && (sides?.length ?? 0) > 2}
+                  squadColor={squadColor}
                 />
               );
             })}
@@ -3927,30 +4553,39 @@ function RevealPhase({
               right={
                 <StageChip tone="ochre" style={{ fontSize: "clamp(9px, 1.15vh, 13px)" }}>
                   <span style={TABULAR}>
-                    {sides ? `${sides.length} squads` : `Top ${visibleStandings.length}`}
+                    {sides
+                      ? `${sides.length} ${sides.length === 1 ? "squad" : "squads"}`
+                      : `Top ${visibleStandings.length}`}
                   </span>
                 </StageChip>
               }
             />
             <div
               style={{
-                display: "flex",
+                display: sides && sides.length >= 4 ? "grid" : "flex",
+                gridTemplateColumns:
+                  sides && sides.length >= 4
+                    ? "repeat(2, minmax(0, 1fr))"
+                    : undefined,
                 flexDirection: "column",
-                gap: 4,
+                gap: sides && sides.length >= 4 ? 3 : 4,
                 minWidth: 0,
               }}
             >
               {sides ? (
                 sides.map((side) => {
                   const delta = teamDeltas[side.id] ?? 0;
+                  const compactSquadRow = sides.length >= 4;
                   return (
                     <div
                       key={side.id}
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 8,
-                        padding: "clamp(3px, 0.5vh, 6px) clamp(6px, 0.7vw, 10px)",
+                        gap: compactSquadRow ? 5 : 8,
+                        padding: compactSquadRow
+                          ? "clamp(2px, 0.35vh, 4px) clamp(4px, 0.45vw, 7px)"
+                          : "clamp(3px, 0.5vh, 6px) clamp(6px, 0.7vw, 10px)",
                         borderRadius: 11,
                         background: STAGE.cardAlt,
                         border: `1px solid ${STAGE.border}`,
@@ -3960,8 +4595,8 @@ function RevealPhase({
                       <span
                         aria-hidden="true"
                         style={{
-                          width: 12,
-                          height: 12,
+                          width: compactSquadRow ? 9 : 12,
+                          height: compactSquadRow ? 9 : 12,
                           borderRadius: 4,
                           background: side.color.hex,
                           flexShrink: 0,
@@ -3971,7 +4606,9 @@ function RevealPhase({
                         style={{
                           flex: 1,
                           minWidth: 0,
-                          fontSize: "clamp(11px, 1.5vh, 17px)",
+                          fontSize: compactSquadRow
+                            ? "clamp(10px, 1.25vh, 14px)"
+                            : "clamp(11px, 1.5vh, 17px)",
                           fontWeight: 900,
                           color: STAGE.text,
                           overflow: "hidden",
@@ -3984,7 +4621,9 @@ function RevealPhase({
                       {delta > 0 ? (
                         <span
                           style={{
-                            fontSize: "clamp(10px, 1.35vh, 15px)",
+                            fontSize: compactSquadRow
+                              ? "clamp(9px, 1.15vh, 12px)"
+                              : "clamp(10px, 1.35vh, 15px)",
                             fontWeight: 900,
                             color: SAGE_TEXT,
                             flexShrink: 0,
@@ -3996,7 +4635,9 @@ function RevealPhase({
                       ) : null}
                       <span
                         style={{
-                          fontSize: "clamp(15px, 2.1vh, 24px)",
+                          fontSize: compactSquadRow
+                            ? "clamp(12px, 1.7vh, 18px)"
+                            : "clamp(15px, 2.1vh, 24px)",
                           fontWeight: 900,
                           lineHeight: 1,
                           color: STAGE.ochre,
@@ -4189,7 +4830,11 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
               {scoreless
                 ? "No Points Scored"
                 : sides
-                  ? `${sides[0].name} vs ${sides[1].name}`
+                  ? sides.length === 2
+                    ? `${sides[0]!.name} vs ${sides[1]!.name}`
+                    : sides.length === 1
+                      ? sides[0]!.name
+                      : `${sides.length}-Squad Battle`
                   : leaders.length > 1
                     ? `${leaders.map((leader) => leader.nickname).join(" & ")} Share The Arena!`
                     : winner
@@ -4220,34 +4865,63 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-              gap: "clamp(10px, 1.3vw, 18px)",
+              gridTemplateColumns:
+                sides.length === 1
+                  ? "minmax(0, 1fr)"
+                  : sides.length === 3
+                    ? "repeat(3, minmax(0, 1fr))"
+                    : "repeat(2, minmax(0, 1fr))",
+              gridTemplateRows:
+                sides.length === 4
+                  ? "repeat(2, minmax(0, 1fr))"
+                  : "minmax(0, 1fr)",
+              justifyItems: sides.length === 1 ? "center" : undefined,
+              alignItems: "stretch",
+              gap:
+                sides.length >= 4
+                  ? "clamp(6px, 0.8vw, 10px)"
+                  : "clamp(10px, 1.3vw, 18px)",
               minHeight: 0,
+              overflow: "hidden",
             }}
           >
-            {sortedSides?.map((side) => (
+            {sortedSides?.map((side) => {
+              const compact = sides.length >= 4;
+              return (
                 <div
                   key={side.id}
                   style={{
                     display: "flex",
                     flexDirection: "column",
-                    gap: 8,
-                    padding: "clamp(10px, 1.4vh, 16px) clamp(12px, 1.3vw, 18px)",
-                    borderRadius: 20,
+                    gap: compact ? 5 : 8,
+                    padding: compact
+                      ? "clamp(7px, 0.9vh, 11px) clamp(8px, 0.8vw, 12px)"
+                      : "clamp(10px, 1.4vh, 16px) clamp(12px, 1.3vw, 18px)",
+                    borderRadius: compact ? 16 : 20,
                     background: STAGE.card,
                     border: `${BORDER_W} solid ${sideLeaders.has(side.id) ? STAGE.ochre : STAGE.border}`,
-                    borderTop: `5px solid ${side.color.hex}`,
+                    borderTop: `${compact ? 4 : 5}px solid ${side.color.hex}`,
+                    width: sides.length === 1 ? "100%" : undefined,
+                    maxWidth: sides.length === 1 ? 760 : undefined,
                     minWidth: 0,
                     minHeight: 0,
+                    overflow: "hidden",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: compact ? 7 : 10,
+                      minWidth: 0,
+                    }}
+                  >
                     <span
                       aria-hidden="true"
                       style={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: 6,
+                        width: compact ? 14 : 18,
+                        height: compact ? 14 : 18,
+                        borderRadius: compact ? 5 : 6,
                         background: side.color.hex,
                         flexShrink: 0,
                       }}
@@ -4257,7 +4931,9 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                         flex: 1,
                         minWidth: 0,
                         fontFamily: FONT_DISPLAY,
-                        fontSize: "clamp(20px, 3vh, 34px)",
+                        fontSize: compact
+                          ? "clamp(15px, 2.2vh, 24px)"
+                          : "clamp(20px, 3vh, 34px)",
                         fontWeight: 900,
                         color: STAGE.text,
                         overflow: "hidden",
@@ -4268,11 +4944,18 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                       {side.name}
                     </span>
                     {sideLeaders.has(side.id) ? (
-                      <Crown size={26} color={STAGE.ochre} aria-hidden="true" style={{ flexShrink: 0 }} />
+                      <Crown
+                        size={compact ? 20 : 26}
+                        color={STAGE.ochre}
+                        aria-hidden="true"
+                        style={{ flexShrink: 0 }}
+                      />
                     ) : null}
                     <span
                       style={{
-                        fontSize: "clamp(26px, 4.4vh, 48px)",
+                        fontSize: compact
+                          ? "clamp(20px, 3.2vh, 34px)"
+                          : "clamp(26px, 4.4vh, 48px)",
                         fontWeight: 900,
                         lineHeight: 1,
                         color: sideLeaders.has(side.id) ? STAGE.ochre : STAGE.text,
@@ -4287,8 +4970,10 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: 10,
-                      fontSize: "clamp(11px, 1.4vh, 16px)",
+                      gap: compact ? 6 : 10,
+                      fontSize: compact
+                        ? "clamp(9px, 1.15vh, 13px)"
+                        : "clamp(11px, 1.4vh, 16px)",
                       fontWeight: 800,
                       color: STAGE.muted,
                       ...TABULAR,
@@ -4303,8 +4988,10 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                       flex: 1,
                       minHeight: 0,
                       display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
-                      gap: 5,
+                      gridTemplateColumns: compact
+                        ? "repeat(auto-fit, minmax(112px, 1fr))"
+                        : "repeat(auto-fit, minmax(140px, 1fr))",
+                      gap: compact ? 4 : 5,
                       alignContent: "start",
                       overflow: "hidden",
                     }}
@@ -4317,8 +5004,8 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                           style={{
                             display: "flex",
                             alignItems: "center",
-                            gap: 6,
-                            padding: "4px 7px",
+                            gap: compact ? 5 : 6,
+                            padding: compact ? "3px 6px" : "4px 7px",
                             borderRadius: 12,
                             background: STAGE.cardAlt,
                             border: `1px solid ${STAGE.border}`,
@@ -4328,13 +5015,15 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                           <StageAvatar
                             color={player.avatarColor}
                             icon={player.avatarIcon}
-                            size={28}
+                            size={compact ? 22 : 28}
                           />
                           <span
                             style={{
                               flex: 1,
                               minWidth: 0,
-                              fontSize: "clamp(11px, 1.5vh, 17px)",
+                              fontSize: compact
+                                ? "clamp(10px, 1.3vh, 15px)"
+                                : "clamp(11px, 1.5vh, 17px)",
                               fontWeight: 800,
                               color: STAGE.text,
                               overflow: "hidden",
@@ -4347,7 +5036,9 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                           {delta > 0 ? (
                             <span
                               style={{
-                                fontSize: "clamp(9px, 1.2vh, 13px)",
+                                fontSize: compact
+                                  ? "clamp(8px, 1.05vh, 12px)"
+                                  : "clamp(9px, 1.2vh, 13px)",
                                 fontWeight: 900,
                                 color: SAGE_TEXT,
                                 ...TABULAR,
@@ -4358,7 +5049,9 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                           ) : null}
                           <span
                             style={{
-                              fontSize: "clamp(13px, 1.8vh, 20px)",
+                              fontSize: compact
+                                ? "clamp(12px, 1.6vh, 18px)"
+                                : "clamp(13px, 1.8vh, 20px)",
                               fontWeight: 900,
                               color: scoreless ? STAGE.muted : STAGE.ochre,
                               flexShrink: 0,
@@ -4372,7 +5065,8 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                     })}
                   </div>
                 </div>
-              ))}
+              );
+            })}
           </div>
         ) : (
           <>
