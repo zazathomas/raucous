@@ -140,7 +140,8 @@ export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 export const ServerMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("pong"),
-    serverNow: z.number(),
+    /** Optional so edge auto-pong frames (`{"type":"pong"}`) strictly conform. */
+    serverNow: z.number().optional(),
   }),
   z.object({
     type: z.literal("room:snapshot"),

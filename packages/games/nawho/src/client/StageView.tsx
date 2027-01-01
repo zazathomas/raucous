@@ -17,6 +17,7 @@ import {
   NAWHO_DEFEND_TIMER_ID,
   NAWHO_VOTING_TIMER_ID,
   naWhoDefendEndedStageCopy,
+  naWhoDefendOutcome,
 } from "../shared/index.js";
 import type { NaWhoPlayerPublic, NaWhoPromptPublic, NaWhoView } from "../shared/index.js";
 import {
@@ -523,37 +524,39 @@ function StageVoting({
               marginTop: 2,
             }}
           >
-            {view.players.map((player) => {
-              const voted = view.votedIds.includes(player.id);
-              return (
-                <span
-                  key={player.id}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "3px 10px 3px 4px",
-                    borderRadius: 999,
-                    background: voted ? "rgba(87, 174, 142, 0.2)" : "rgba(255,255,255,0.07)",
-                    border: `1px solid ${
-                      voted ? "rgba(87, 174, 142, 0.6)" : "rgba(255,255,255,0.14)"
-                    }`,
-                    color: voted ? PALETTE.feltText : PALETTE.feltMuted,
-                    fontSize: "clamp(13px, 1.2vw, 17px)",
-                    fontWeight: 800,
-                  }}
-                >
-                  <AvatarBadge
-                    color={player.avatarColor}
-                    icon={player.avatarIcon}
-                    size={22}
-                    ringColor="transparent"
-                  />
-                  {player.nickname}
-                  {voted ? <Check size={13} color={PALETTE.stageSage} strokeWidth={3} /> : null}
-                </span>
-              );
-            })}
+            {view.players
+              .filter((player) => player.isCompeting)
+              .map((player) => {
+                const voted = view.votedIds.includes(player.id);
+                return (
+                  <span
+                    key={player.id}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "3px 10px 3px 4px",
+                      borderRadius: 999,
+                      background: voted ? "rgba(87, 174, 142, 0.2)" : "rgba(255,255,255,0.07)",
+                      border: `1px solid ${
+                        voted ? "rgba(87, 174, 142, 0.6)" : "rgba(255,255,255,0.14)"
+                      }`,
+                      color: voted ? PALETTE.feltText : PALETTE.feltMuted,
+                      fontSize: "clamp(13px, 1.2vw, 17px)",
+                      fontWeight: 800,
+                    }}
+                  >
+                    <AvatarBadge
+                      color={player.avatarColor}
+                      icon={player.avatarIcon}
+                      size={22}
+                      ringColor="transparent"
+                    />
+                    {player.nickname}
+                    {voted ? <Check size={13} color={PALETTE.stageSage} strokeWidth={3} /> : null}
+                  </span>
+                );
+              })}
           </div>
         </div>
       </div>
@@ -582,7 +585,6 @@ function StageReveal({
   const reveal = view.reveal;
   if (!reveal) return null;
   const defend = view.defend;
-  const defendEndedByDisconnect = defend?.endedByDisconnect === true;
 
   const urgentDefend = defend?.active && !view.paused && defendTimer.remainingMs <= 5000;
   const defendSec = Math.max(0, Math.ceil(defendTimer.remainingMs / 1000));
@@ -790,9 +792,9 @@ function StageReveal({
                 >
                   {defend.active
                     ? "DEFEND YOURSELF!"
-                    : defendEndedByDisconnect
-                      ? "SPOTLIGHT ENDED"
-                      : "TIME'S UP!"}
+                    : naWhoDefendOutcome(defend) === "timer"
+                      ? "TIME'S UP!"
+                      : "SPOTLIGHT ENDED"}
                 </span>
                 {defend.active ? (
                   <span

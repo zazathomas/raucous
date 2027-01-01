@@ -109,7 +109,11 @@ export type NaWhoPhase = z.infer<typeof NaWhoPhaseSchema>;
 export const NaWhoActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cast_vote"), targetId: z.string().min(1) }),
   z.object({ type: z.literal("gm_next"), expectedPhase: NaWhoPhaseSchema.optional() }),
-  z.object({ type: z.literal("gm_skip_prompt") }),
+  z.object({
+    type: z.literal("gm_skip_prompt"),
+    expectedPhase: NaWhoPhaseSchema.optional(),
+    expectedPromptId: z.string().optional(),
+  }),
   z.object({ type: z.literal("gm_pause_toggle") }),
   z.object({ type: z.literal("gm_end_defend") }),
 ]);
@@ -133,6 +137,8 @@ export interface NaWhoPlayerPublic {
   avatarIcon: AvatarIconId;
   isGm: boolean;
   gmMode: GmMode;
+  /** False for a scored former player who is now a moderating GM. */
+  isCompeting: boolean;
   connected: boolean;
   score: number;
   lastDelta: number;
@@ -188,13 +194,13 @@ export interface NaWhoRevealPublic {
 }
 
 /** Why the defend spotlight was cut short before the countdown finished. */
-export type NaWhoDefendEndedReason = "left" | "moderating";
+export type NaWhoDefendEndedReason = "left" | "moderating" | "host";
 
 export interface NaWhoDefendPublic {
   active: boolean;
   /** True when the countdown ended because every crowned winner left/disconnected (not completion). */
   endedByDisconnect: boolean;
-  /** Set when the spotlight ended early: `left` (kicked/disconnected) or `moderating` (host switched to moderating). */
+  /** Set when the spotlight ended early: `left` (kicked/disconnected), `moderating` (host switched to moderating), or `host` (GM ended it early). */
   endedReason?: NaWhoDefendEndedReason;
   /** Defending winners still at the table (connected + competing). */
   winnerIds: string[];
@@ -315,13 +321,14 @@ export function naWhoSpiceForPackId(packId: string): NaWhoSpice | null {
 }
 
 /** Defend spotlight outcome shared by the phone and Big Screen views. */
-export type NaWhoDefendOutcome = "active" | "timer" | "left" | "moderating";
+export type NaWhoDefendOutcome = "active" | "timer" | "left" | "moderating" | "host";
 
 export function naWhoDefendOutcome(
   defend: Pick<NaWhoDefendPublic, "active" | "endedByDisconnect" | "endedReason">,
 ): NaWhoDefendOutcome {
   if (defend.active) return "active";
   if (defend.endedReason === "moderating") return "moderating";
+  if (defend.endedReason === "host") return "host";
   if (defend.endedByDisconnect) return "left";
   return "timer";
 }
@@ -332,6 +339,7 @@ export function naWhoDefendEndedPhoneCopy(
 ): string {
   const outcome = naWhoDefendOutcome(defend);
   if (outcome === "moderating") return "Spotlight ended — host switched to moderating.";
+  if (outcome === "host") return "Spotlight ended by host.";
   if (outcome === "left") return "Spotlight ended — the crowned player left the table.";
   const names = defend.winnerNames.join(" & ") || "The crowned player";
   return `Time's up! ${names} survived the defence.`;
@@ -343,6 +351,7 @@ export function naWhoDefendEndedStageCopy(
 ): string {
   const outcome = naWhoDefendOutcome(defend);
   if (outcome === "moderating") return "Host switched to moderating";
+  if (outcome === "host") return "Spotlight ended by host";
   if (outcome === "left") return "The crowned player left the table";
   return `${defend.winnerNames.join(" & ")} survived the roast`;
 }

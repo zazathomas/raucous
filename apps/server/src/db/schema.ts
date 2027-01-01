@@ -12,6 +12,8 @@ export const clubProfiles = sqliteTable("club_profiles", {
   avatarColor: text("avatar_color").notNull(),
   avatarIcon: text("avatar_icon").notNull(),
   pinHash: text("pin_hash").notNull(),
+  failedLoginAttempts: integer("failed_login_attempts").notNull().default(0),
+  lockedUntil: integer("locked_until"),
   createdAt: integer("created_at").notNull(),
 });
 

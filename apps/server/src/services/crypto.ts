@@ -54,6 +54,25 @@ export async function hashPinAsync(pin: string): Promise<string> {
   return `${salt}:${hash}`;
 }
 
+const HEX_PATTERN = /^[0-9a-fA-F]+$/;
+
+/** Parse a stored PIN hash hex segment strictly; null when malformed or empty. */
+function parsePinHashHex(hashHex: string): Buffer | null {
+  if (hashHex.length === 0 || hashHex.length % 2 !== 0 || !HEX_PATTERN.test(hashHex)) {
+    return null;
+  }
+  let expected: Buffer;
+  try {
+    expected = Buffer.from(hashHex, "hex");
+  } catch {
+    return null;
+  }
+  if (expected.length === 0) {
+    return null;
+  }
+  return expected;
+}
+
 /** Non-blocking PIN verification compatible with `hashPin` output. */
 export async function verifyPinAsync(pin: string, stored: string): Promise<boolean> {
   const separator = stored.indexOf(":");
@@ -61,18 +80,8 @@ export async function verifyPinAsync(pin: string, stored: string): Promise<boole
     return false;
   }
   const salt = stored.slice(0, separator);
-  const hashHex = stored.slice(separator + 1);
-  if (hashHex.length === 0 || hashHex.length % 2 !== 0) {
-    return false;
-  }
-
-  let expected: Buffer;
-  try {
-    expected = Buffer.from(hashHex, "hex");
-  } catch {
-    return false;
-  }
-  if (expected.length === 0) {
+  const expected = parsePinHashHex(stored.slice(separator + 1));
+  if (!expected) {
     return false;
   }
 
@@ -94,19 +103,17 @@ export function verifyPin(pin: string, stored: string): boolean {
     return false;
   }
   const salt = stored.slice(0, separator);
-  const hashHex = stored.slice(separator + 1);
-  if (hashHex.length === 0 || hashHex.length % 2 !== 0) {
+  const expected = parsePinHashHex(stored.slice(separator + 1));
+  if (!expected) {
     return false;
   }
 
-  let expected: Buffer;
+  let actual: Buffer;
   try {
-    expected = Buffer.from(hashHex, "hex");
+    actual = scryptSync(pin, salt, expected.length);
   } catch {
     return false;
   }
-
-  const actual = scryptSync(pin, salt, expected.length);
   if (actual.length !== expected.length) {
     return false;
   }

@@ -777,6 +777,61 @@ function TeamSourceToggle({
 /* Setup Panel                                                                */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Local draft input for a team name: keeps spaces and in-progress edits while
+ * typing, then commits the trimmed name on blur or Enter.
+ */
+function TeamNameInput({
+  value,
+  ariaLabel,
+  disabled,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  disabled?: boolean;
+  onCommit: (raw: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    const cleaned = draft.trim();
+    if (cleaned.length === 0) {
+      setDraft(value);
+      return;
+    }
+    if (cleaned === value) {
+      setDraft(value);
+      return;
+    }
+    onCommit(cleaned);
+  };
+
+  return (
+    <input
+      className="rdl-input"
+      aria-label={ariaLabel}
+      value={draft}
+      maxLength={28}
+      disabled={disabled}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+          event.currentTarget.blur();
+        }
+      }}
+      style={{ minHeight: 44, padding: "8px 11px" }}
+    />
+  );
+}
+
 export function RiddlesSetupPanel({
   config,
   onChange,
@@ -837,7 +892,7 @@ export function RiddlesSetupPanel({
 
   const updateTeamName = (index: number, rawValue: string) => {
     if (!isGm) return;
-    const trimmed = rawValue.slice(0, 28);
+    const trimmed = rawValue.trim().slice(0, 28);
     const current = latestConfigRef.current;
     const names = Array.from({ length: configuredTeamCount }, (_, i) => {
       if (i !== index) {
@@ -848,7 +903,7 @@ export function RiddlesSetupPanel({
           `Team ${i + 1}`
         );
       }
-      return trimmed.trim().length > 0 ? trimmed : TEAM_PRESETS[i]?.name || `Team ${i + 1}`;
+      return trimmed.length > 0 ? trimmed : TEAM_PRESETS[i]?.name || `Team ${i + 1}`;
     });
     update({ teamNames: names });
   };
@@ -1150,14 +1205,11 @@ export function RiddlesSetupPanel({
                         minWidth: 0,
                       }}
                     >
-                      <input
-                        className="rdl-input"
-                        aria-label={`Riddle Me This squad ${index + 1} name`}
+                      <TeamNameInput
                         value={team.name}
-                        maxLength={28}
+                        ariaLabel={`Riddle Me This squad ${index + 1} name`}
                         disabled={!isGm}
-                        onChange={(event) => updateTeamName(index, event.target.value)}
-                        style={{ minHeight: 44, fontSize: 14, padding: "8px 11px" }}
+                        onCommit={(raw) => updateTeamName(index, raw)}
                       />
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                         {members.length === 0 ? (

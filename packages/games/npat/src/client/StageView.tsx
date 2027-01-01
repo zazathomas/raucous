@@ -594,6 +594,12 @@ function StageReview({
   const board = view.reviewBoard;
   if (!board) return null;
   const letter = board.letter.toUpperCase();
+  const boardAnswers = board.categories.flatMap((category) => category.answers);
+  const uniqueCount = boardAnswers.filter((answer) => answer.unique).length;
+  const sharedCount = boardAnswers.filter(
+    (answer) => answer.startsWithLetter && !answer.struck && !answer.unique,
+  ).length;
+  const cappedCount = boardAnswers.filter((answer) => answer.struck).length;
   const columnCount = board.categories.length;
   const gridColumns =
     columnCount <= 3
@@ -636,7 +642,8 @@ function StageReview({
                 lineHeight: 1.05,
               }}
             >
-              Answers starting with {letter} — 10 unique · 5 shared · 0 capped
+              Answers starting with {letter} — {uniqueCount} unique · {sharedCount} shared ·{" "}
+              {cappedCount} capped
             </div>
           </div>
         </div>

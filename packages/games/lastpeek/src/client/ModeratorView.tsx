@@ -1095,37 +1095,84 @@ export function LastPeekModeratorView({
       {view.phase === "podium" ? (
         <>
           {(() => {
-            const topTeam =
-              view.mode === "teams" && view.teamStandings.length > 0
-                ? ([...view.teamStandings].sort(
-                    (a, b) => a.rank - b.rank || b.score - a.score,
-                  )[0] ?? null)
-                : null;
-            const leaders = view.standings.filter((s) => s.rank === 1);
+            const topScore = Math.max(
+              0,
+              ...view.standings.map((entry) => entry.score),
+              ...view.teamStandings.map((team) => team.score),
+            );
+            const noPointsScored = topScore <= 0;
+            const championTeams =
+              !noPointsScored && view.mode === "teams" && view.teamStandings.length > 0
+                ? [...view.teamStandings]
+                    .filter((team) => team.rank === 1)
+                    .sort((a, b) => a.rank - b.rank || b.score - a.score)
+                : [];
+            const leaders = noPointsScored
+              ? []
+              : view.standings.filter((s) => s.rank === 1);
             const soloLeader = leaders.length === 1 ? (leaders[0] ?? null) : null;
+            const standingRows = noPointsScored
+              ? view.standings.map((player, idx) => ({ ...player, rank: idx + 1 }))
+              : view.standings;
             return (
-              <section className="lp-podium-winner" aria-label="Match winner">
-                <span className="lp-podium-trophy" aria-hidden="true">
-                  <Trophy size={26} />
-                </span>
-                <span className="lp-kicker" style={{ color: "var(--lp-gold-text)" }}>
-                  {topTeam
-                    ? "Winning Squad"
-                    : leaders.length > 1
+              <section
+                className="lp-podium-winner"
+                aria-label={noPointsScored ? "Match summary" : "Match winner"}
+                style={
+                  noPointsScored
+                    ? {
+                        background: "var(--lp-card)",
+                        borderColor: "var(--lp-border-strong)",
+                      }
+                    : undefined
+                }
+              >
+                {noPointsScored ? null : (
+                  <span className="lp-podium-trophy" aria-hidden="true">
+                    <Trophy size={26} />
+                  </span>
+                )}
+                <span
+                  className="lp-kicker"
+                  style={{
+                    color: noPointsScored ? "var(--lp-muted)" : "var(--lp-gold-text)",
+                  }}
+                >
+                  {noPointsScored
+                    ? "No Points Scored"
+                    : championTeams.length > 1
                       ? "Tied Champions"
-                      : "Match Champion"}
+                      : championTeams.length === 1
+                        ? "Winning Squad"
+                        : leaders.length > 1
+                          ? "Tied Champions"
+                          : "Match Champion"}
                 </span>
-                {topTeam ? (
+                {noPointsScored ? (
+                  <div
+                    className="lp-wrap"
+                    style={{ fontSize: 13, fontWeight: 700, color: "var(--lp-muted)" }}
+                  >
+                    Nobody found the mark this match. Rematch to run it back.
+                  </div>
+                ) : championTeams.length > 0 ? (
                   <>
                     <div
                       className="lp-display lp-wrap"
                       style={{ fontSize: 26, fontWeight: 900, lineHeight: 1.08 }}
                     >
-                      {topTeam.name}
+                      {championTeams.map((team) => team.name).join(" & ")}
                     </div>
-                    <div className="lp-tabular" style={{ fontSize: 14, fontWeight: 800 }}>
-                      {topTeam.score} pts · {topTeam.hits} hits · {topTeam.dodges} dodges
-                    </div>
+                    {championTeams.map((team) => (
+                      <div
+                        key={team.teamId}
+                        className="lp-tabular"
+                        style={{ fontSize: 14, fontWeight: 800 }}
+                      >
+                        {championTeams.length > 1 ? `${team.name} · ` : ""}
+                        {team.score} pts · {team.hits} hits · {team.dodges} dodges
+                      </div>
+                    ))}
                   </>
                 ) : soloLeader ? (
                   <>
@@ -1229,16 +1276,26 @@ export function LastPeekModeratorView({
               </span>
             </div>
             <div className="lp-standings-list">
-              {view.standings.map((player) => (
-                <div
-                  key={player.id}
-                  className={`lp-standing-row${player.id === view.myId ? " lp-standing-row--me" : ""}`}
-                >
-                  <span
-                    className={`lp-standing-rank${player.rank === 1 ? " lp-standing-rank--1" : ""}`}
+              {(() => {
+                const topScore = Math.max(
+                  0,
+                  ...view.standings.map((entry) => entry.score),
+                  ...view.teamStandings.map((team) => team.score),
+                );
+                const noPointsScored = topScore <= 0;
+                const standingRows = noPointsScored
+                  ? view.standings.map((player, idx) => ({ ...player, rank: idx + 1 }))
+                  : view.standings;
+                return standingRows.map((player) => (
+                  <div
+                    key={player.id}
+                    className={`lp-standing-row${player.id === view.myId ? " lp-standing-row--me" : ""}`}
                   >
-                    {player.rank}
-                  </span>
+                    <span
+                      className={`lp-standing-rank${!noPointsScored && player.rank === 1 ? " lp-standing-rank--1" : ""}`}
+                    >
+                      {player.rank}
+                    </span>
                   <AvatarBadge
                     color={player.avatarColor}
                     icon={player.avatarIcon}
@@ -1269,7 +1326,8 @@ export function LastPeekModeratorView({
                     </div>
                   </div>
                 </div>
-              ))}
+                ));
+              })()}
             </div>
           </section>
 

@@ -157,6 +157,13 @@ export interface RiddlesState {
 /* Config normalization (handles Room Teams string team IDs)                  */
 /* -------------------------------------------------------------------------- */
 
+/** Zero-width format characters render blank but slip past trim/length checks (P3-7). */
+const ZERO_WIDTH_CHARS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+function stripZeroWidth(value: string): string {
+  return value.replace(ZERO_WIDTH_CHARS, "");
+}
+
 function resolveTeamIndexRef(ref: unknown, rawTeamNames?: unknown): number | null {
   if (typeof ref === "number" && Number.isInteger(ref) && ref >= 0 && ref < TEAM_PRESETS.length) {
     return ref;
@@ -371,10 +378,90 @@ function buildTeams(config: RiddlesConfig, competingIds: readonly string[]): Rid
   return teams;
 }
 
+/** Drop stale rank history for team ids that were just freshly created. */
+function withoutTeamHistory<T>(
+  map: Record<string, T>,
+  teamIds: readonly string[],
+): Record<string, T> {
+  if (teamIds.length === 0) return map;
+  let changed = false;
+  for (const id of teamIds) {
+    if (map[id] !== undefined) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return map;
+  const next = { ...map };
+  for (const id of teamIds) delete next[id];
+  return next;
+}
+
+function teamCompetingMemberCount(
+  team: RiddlesTeamRecord,
+  roster: Record<string, GameParticipant>,
+): number {
+  let count = 0;
+  for (const id of team.memberIds) {
+    const participant = roster[id];
+    if (participant !== undefined && isCompetingParticipant(participant)) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Build a brand-new 0-score squad from an unused TEAM_PRESETS slot so a
+ * newcomer never inherits points from a retained score-only squad (R9-01).
+ * Falls back to a unique synthetic id if every preset is already in use.
+ */
+function createFreshTeam(
+  teams: readonly RiddlesTeamRecord[],
+  config: RiddlesConfig,
+): RiddlesTeamRecord | null {
+  const usedIds = new Set(teams.map((team) => team.id));
+  const presetIndex = TEAM_PRESETS.findIndex((preset) => !usedIds.has(preset.id));
+  let preset: (typeof TEAM_PRESETS)[number] | undefined;
+  let id: string;
+  let nameIndex: number;
+  if (presetIndex >= 0) {
+    preset = TEAM_PRESETS[presetIndex];
+    if (!preset) return null;
+    id = preset.id;
+    nameIndex = presetIndex;
+  } else {
+    const fallback = TEAM_PRESETS[0];
+    if (!fallback) return null;
+    let suffix = teams.length + 1;
+    id = `squad-${suffix}`;
+    while (usedIds.has(id)) {
+      suffix += 1;
+      id = `squad-${suffix}`;
+    }
+    preset = fallback;
+    nameIndex = 0;
+  }
+  const customName = config.teamNames?.[nameIndex]?.trim();
+  const baseName = customName && customName.length > 0 ? customName : preset.name;
+  return {
+    index: teams.length,
+    id,
+    name: presetIndex >= 0 ? baseName : `${preset.name} ${id.replace(/^squad-/, "")}`,
+    colorId: preset.colorId as AvatarColorId,
+    color: preset.hex,
+    memberIds: [],
+    score: 0,
+    solves: 0,
+    steals: 0,
+    streak: 0,
+  };
+}
+
 function addParticipantToTeams(
   teams: RiddlesTeamRecord[],
   participantId: string,
   config: RiddlesConfig,
+  roster: Record<string, GameParticipant>,
+  onFreshTeam?: (teamId: string) => void,
 ): RiddlesTeamRecord[] {
   if (teams.length === 0) return teams;
   if (teams.some((team) => team.memberIds.includes(participantId))) return teams;
@@ -386,10 +473,33 @@ function addParticipantToTeams(
         : team,
     );
   }
-  let smallest = teams[0];
+  // Never auto-balance a newcomer onto a retained score-only squad (no
+  // competing members but carried points) — they would inherit prior points
+  // (R9-01). Freshly created empty squads stay eligible for normal balancing.
+  const eligible = teams.filter(
+    (team) => !(teamCompetingMemberCount(team, roster) === 0 && team.score > 0),
+  );
+  let candidates = eligible;
+  if (candidates.length === 0) {
+    const fresh = createFreshTeam(teams, config);
+    if (fresh) {
+      onFreshTeam?.(fresh.id);
+      teams = [...teams, fresh];
+      candidates = [fresh];
+    }
+  }
+  let smallest = candidates[0];
   if (!smallest) return teams;
-  for (const team of teams) {
-    if (team.memberIds.length < smallest.memberIds.length) smallest = team;
+  for (const team of candidates) {
+    if (
+      teamCompetingMemberCount(team, roster) <
+        teamCompetingMemberCount(smallest, roster) ||
+      (teamCompetingMemberCount(team, roster) ===
+        teamCompetingMemberCount(smallest, roster) &&
+        team.memberIds.length < smallest.memberIds.length)
+    ) {
+      smallest = team;
+    }
   }
   return teams.map((team) =>
     team.index === smallest.index
@@ -425,6 +535,29 @@ function teamHasConnectedMember(state: RiddlesState, teamIndex: number): boolean
     const participant = state.roster[id];
     return participant !== undefined && isCompetingParticipant(participant) && participant.connected;
   });
+}
+
+/**
+ * Unified Squad & Moderator Invariant:
+ * A participant counts toward standings, summaries, squads, and awards only
+ * while still in the room AND either actively competing or already holding
+ * earned points from before switching to Moderating. Departed (kicked/left)
+ * players never count, and a 0-score moderating GM never counts.
+ */
+function isActivePlayerInStandings(state: RiddlesState, participantId: string): boolean {
+  const participant = state.roster[participantId];
+  if (!participant) return false;
+  if (isCompetingParticipant(participant)) return true;
+  const record = state.players[participantId];
+  return (record?.score ?? 0) > 0;
+}
+
+function activeTeamMemberIds(state: RiddlesState, team: RiddlesTeamRecord): string[] {
+  return team.memberIds.filter((id) => isActivePlayerInStandings(state, id));
+}
+
+function isActiveTeam(state: RiddlesState, team: RiddlesTeamRecord): boolean {
+  return activeTeamMemberIds(state, team).length > 0;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -807,18 +940,13 @@ function snapshotPreviousRanks(state: RiddlesState): Record<string, number> {
   const ranks: Record<string, number> = {};
   if (state.config.mode === "teams") {
     const rows = state.teams
-      .filter(
-        (team) =>
-          team.memberIds.some((id) => state.roster[id] !== undefined) ||
-          team.score > 0 ||
-          team.solves > 0,
-      )
+      .filter((team) => isActiveTeam(state, team))
       .map((team) => ({ id: team.id, score: team.score }));
     for (const row of rankScoreEntries(rows)) ranks[row.id] = row.rank;
     return ranks;
   }
   const rows = Object.values(state.players)
-    .filter((player) => state.roster[player.participantId] !== undefined)
+    .filter((player) => isActivePlayerInStandings(state, player.participantId))
     .map((player) => ({ id: player.participantId, score: player.score }));
   for (const row of rankScoreEntries(rows)) ranks[row.id] = row.rank;
   return ranks;
@@ -945,11 +1073,11 @@ function resolveCorrect(
 function buildAwards(state: RiddlesState): RiddlesAwardView[] {
   const awards: RiddlesAwardView[] = [];
   const entries = Object.values(state.players)
+    .filter((player) => isActivePlayerInStandings(state, player.participantId))
     .map((player) => ({
       player,
       name: state.roster[player.participantId]?.nickname ?? "Player",
-    }))
-    .filter((entry) => state.roster[entry.player.participantId] !== undefined);
+    }));
 
   const topSolver = [...entries].sort(
     (a, b) =>
@@ -1010,18 +1138,13 @@ function buildStandings(state: RiddlesState): GameStandingResult[] {
   const isTeams = state.config.mode === "teams";
   if (isTeams) {
     const teamRows = state.teams
-      .filter(
-        (team) =>
-          team.memberIds.some((id) => state.roster[id] !== undefined) ||
-          team.score > 0 ||
-          team.solves > 0,
-      )
+      .filter((team) => isActiveTeam(state, team))
       .map((team) => ({
         id: team.id,
         name: team.name,
         score: team.score,
         solves: team.solves,
-        memberIds: team.memberIds.filter((id) => state.roster[id] !== undefined),
+        memberIds: activeTeamMemberIds(state, team),
       }))
       .sort(
         (a, b) => b.score - a.score || b.solves - a.solves || a.name.localeCompare(b.name),
@@ -1048,7 +1171,7 @@ function buildStandings(state: RiddlesState): GameStandingResult[] {
   }
 
   const playerRows = Object.values(state.players)
-    .filter((player) => state.roster[player.participantId] !== undefined)
+    .filter((player) => isActivePlayerInStandings(state, player.participantId))
     .map((player) => ({
       id: player.participantId,
       name: state.roster[player.participantId]?.nickname ?? "Player",
@@ -1072,14 +1195,16 @@ function buildSummaryText(state: RiddlesState): string {
   const isTeams = state.config.mode === "teams";
   const topRows = (
     isTeams
-      ? state.teams.map((team) => ({
-          id: team.id,
-          name: team.name,
-          score: team.score,
-          solves: team.solves,
-        }))
+      ? state.teams
+          .filter((team) => isActiveTeam(state, team))
+          .map((team) => ({
+            id: team.id,
+            name: team.name,
+            score: team.score,
+            solves: team.solves,
+          }))
       : Object.values(state.players)
-          .filter((player) => state.roster[player.participantId] !== undefined)
+          .filter((player) => isActivePlayerInStandings(state, player.participantId))
           .map((player) => ({
             id: player.participantId,
             name: state.roster[player.participantId]?.nickname ?? "Player",
@@ -1107,6 +1232,20 @@ function buildSummaryText(state: RiddlesState): string {
   return champions.length > 1
     ? `${championNames} share the crown with ${topScore} points!`
     : `${championNames} takes the crown with ${topScore} points!`;
+}
+
+/**
+ * Recomputes the stored podium awards + summary from the current active roster
+ * so a player kicked or demoted while the podium is showing is never left
+ * crowned or named as an award winner. Never re-emits commit_result.
+ */
+function refreshPodiumOutcomes(state: RiddlesState): RiddlesState {
+  if (state.phase !== "finished") return state;
+  return {
+    ...state,
+    awards: buildAwards(state),
+    summaryText: buildSummaryText(state),
+  };
 }
 
 function finishGame(
@@ -1177,6 +1316,7 @@ function finishGame(
 function buildPlayerSummaries(state: RiddlesState): RiddlesParticipantSummary[] {
   const teams = state.teams;
   return Object.values(state.players)
+    .filter((player) => isActivePlayerInStandings(state, player.participantId))
     .map((player) => {
       const participant = state.roster[player.participantId];
       if (!participant) return null;
@@ -1206,8 +1346,10 @@ function buildPlayerSummaries(state: RiddlesState): RiddlesParticipantSummary[] 
 
 function buildTeamViews(state: RiddlesState): RiddlesTeamView[] {
   if (state.config.mode !== "teams") return [];
-  return state.teams.map((team) => {
-    const memberIds = team.memberIds.filter((id) => state.roster[id] !== undefined);
+  return state.teams
+    .filter((team) => isActiveTeam(state, team))
+    .map((team) => {
+    const memberIds = activeTeamMemberIds(state, team);
     const memberNames = memberIds.map((id) => state.roster[id]?.nickname ?? "Player");
     const connectedCount = memberIds.filter((id) => {
       const p = state.roster[id];
@@ -1289,7 +1431,13 @@ function buildAttemptViews(
 ): RiddlesAttemptView[] {
   const mode = state.config.mode;
   const hideFfaGuesses = mode === "free_for_all" && state.phase === "answering";
-  return state.attempts.map((attempt) => {
+  return state.attempts
+    .filter(
+      (attempt) =>
+        attempt.participantId.length === 0 ||
+        state.roster[attempt.participantId] !== undefined,
+    )
+    .map((attempt) => {
     const team = state.config.mode === "teams" && attempt.teamIndex !== null
       ? state.teams[attempt.teamIndex]
       : undefined;
@@ -1597,7 +1745,7 @@ export const riddlesServerModule = defineServerGameModule<
       }
       const riddle = state.riddles[state.riddleIndex];
       if (!riddle) return { state, error: "No riddle is available." };
-      const guess = action.guess.trim();
+      const guess = stripZeroWidth(action.guess).trim();
       if (!guess) return { state, error: "Type an answer first." };
 
       const mode = state.config.mode;
@@ -1870,6 +2018,12 @@ export const riddlesServerModule = defineServerGameModule<
           return { state, error: "That attempt was not found on this riddle." };
         }
         if (
+          attempt.participantId.length > 0 &&
+          state.roster[attempt.participantId] === undefined
+        ) {
+          return { state, error: "That player is no longer in the room." };
+        }
+        if (
           attempt.kind !== "wrong" &&
           attempt.kind !== "pass" &&
           attempt.kind !== "timeout"
@@ -2088,13 +2242,22 @@ export const riddlesServerModule = defineServerGameModule<
     let roster = state.roster;
     let players = state.players;
     let teams = state.teams;
+    let attempts = state.attempts;
+    let reveal = state.reveal;
     let riddleModeratedByIds = state.riddleModeratedByIds;
+    const freshTeamIds: string[] = [];
+    const noteFreshTeam = (teamId: string): void => {
+      freshTeamIds.push(teamId);
+    };
 
     switch (event.type) {
       case "joined":
       case "profile_updated": {
         roster = { ...roster, [event.participant.id]: { ...event.participant } };
-        if (isCompetingParticipant(event.participant)) {
+        if (
+          isCompetingParticipant(event.participant) &&
+          state.phase !== "finished"
+        ) {
           if (!players[event.participant.id]) {
             players = {
               ...players,
@@ -2102,7 +2265,13 @@ export const riddlesServerModule = defineServerGameModule<
             };
           }
           if (isTeams) {
-            teams = addParticipantToTeams(teams, event.participant.id, state.config);
+            teams = addParticipantToTeams(
+              teams,
+              event.participant.id,
+              state.config,
+              roster,
+              noteFreshTeam,
+            );
           }
         }
         break;
@@ -2139,6 +2308,12 @@ export const riddlesServerModule = defineServerGameModule<
         if (isTeams) {
           teams = removeParticipantFromTeams(teams, event.participantId);
         }
+        attempts = attempts.filter(
+          (attempt) => attempt.participantId !== event.participantId,
+        );
+        if (reveal?.winnerParticipantId === event.participantId) {
+          reveal = { ...reveal, winnerParticipantId: null };
+        }
         riddleModeratedByIds = riddleModeratedByIds.filter(
           (id) => id !== event.participantId,
         );
@@ -2154,14 +2329,36 @@ export const riddlesServerModule = defineServerGameModule<
           };
           roster = { ...roster, [event.participantId]: updated };
           if (isCompetingParticipant(updated)) {
-            if (!players[event.participantId]) {
-              players = {
-                ...players,
-                [event.participantId]: createEmptyPlayer(event.participantId),
-              };
+            if (state.phase !== "finished") {
+              if (!players[event.participantId]) {
+                players = {
+                  ...players,
+                  [event.participantId]: createEmptyPlayer(event.participantId),
+                };
+              }
+              if (isTeams) {
+                teams = addParticipantToTeams(
+                  teams,
+                  event.participantId,
+                  state.config,
+                  roster,
+                  noteFreshTeam,
+                );
+              }
             }
-            if (isTeams) {
-              teams = addParticipantToTeams(teams, event.participantId, state.config);
+            // Solo mode with no other competing players: switching
+            // Playing -> Moderating -> Playing cannot be used to cheat, so
+            // clear the anti-peek lock instead of trapping the sole player on
+            // an unanswerable riddle.
+            if (
+              state.config.mode === "solo" &&
+              competingIdsFromRoster(roster).every(
+                (id) => id === event.participantId,
+              )
+            ) {
+              riddleModeratedByIds = riddleModeratedByIds.filter(
+                (id) => id !== event.participantId,
+              );
             }
           } else {
             if (
@@ -2170,20 +2367,9 @@ export const riddlesServerModule = defineServerGameModule<
             ) {
               riddleModeratedByIds = [...riddleModeratedByIds, event.participantId];
             }
-            if (!isTeams && players[event.participantId]) {
-              const record = players[event.participantId]!;
-              if (
-                record.score === 0 &&
-                record.solves === 0 &&
-                record.steals === 0 &&
-                record.streak === 0 &&
-                record.bestStreak === 0
-              ) {
-                const { [event.participantId]: _removedPlayer, ...restPlayers } = players;
-                void _removedPlayer;
-                players = restPlayers;
-              }
-            }
+            // Preserve solo player records on moderating so a real competitor's
+            // zero-score record survives a Playing -> Moderating -> Playing
+            // podium round-trip (inactive while moderating via standings filter).
           }
         }
         break;
@@ -2197,8 +2383,16 @@ export const riddlesServerModule = defineServerGameModule<
       roster,
       players,
       teams,
+      attempts,
+      reveal,
       riddleModeratedByIds,
     };
+    if (freshTeamIds.length > 0) {
+      nextState = {
+        ...nextState,
+        previousRanks: withoutTeamHistory(nextState.previousRanks, freshTeamIds),
+      };
+    }
     const effects: GameEffect[] = [];
 
     // In solo mode, the sole player switching to Moderating pauses the live
@@ -2245,6 +2439,15 @@ export const riddlesServerModule = defineServerGameModule<
     });
     nextState = revalidated.state;
     effects.push(...revalidated.effects);
+
+    if (
+      nextState.phase === "finished" &&
+      (event.type === "left" ||
+        event.type === "gm_changed" ||
+        event.type === "profile_updated")
+    ) {
+      nextState = refreshPodiumOutcomes(nextState);
+    }
 
     return effects.length > 0 ? { state: nextState, effects } : { state: nextState };
   },
@@ -2368,14 +2571,9 @@ export const riddlesServerModule = defineServerGameModule<
 
     if (state.config.mode === "teams") {
       const baseRows = state.teams
-        .filter(
-          (team) =>
-            team.memberIds.some((id) => state.roster[id] !== undefined) ||
-            team.score > 0 ||
-            team.solves > 0,
-        )
+        .filter((team) => isActiveTeam(state, team))
         .map((team) => {
-          const memberIds = team.memberIds.filter((id) => state.roster[id] !== undefined);
+          const memberIds = activeTeamMemberIds(state, team);
           return {
             id: team.id,
             label: team.name,
@@ -2423,6 +2621,7 @@ export const riddlesServerModule = defineServerGameModule<
     }
 
     const baseRows = Object.values(state.players)
+      .filter((player) => isActivePlayerInStandings(state, player.participantId))
       .map((player) => {
         const participant = state.roster[player.participantId];
         if (!participant) return null;

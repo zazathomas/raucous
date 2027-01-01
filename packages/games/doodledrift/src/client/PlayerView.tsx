@@ -33,6 +33,7 @@ import type { CSSProperties, FormEvent, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  DOODLEDRIFT_MANIFEST,
   EMPTY_DOODLE_DRAWING,
   type DoodleDriftAction,
   type DoodleDriftAward,
@@ -785,6 +786,13 @@ function StepPromptBanner({
   );
 }
 
+/** Zero-width format characters render blank, so strip them before validating (P3-7). */
+const ZERO_WIDTH_CHARS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+function stripZeroWidth(value: string): string {
+  return value.replace(ZERO_WIDTH_CHARS, "");
+}
+
 /* -------------------------------------------------------------------------- */
 /* Interpret                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -806,7 +814,7 @@ function InterpretStep({
   const [caption, setCaption] = useState("");
   const [pending, setPending] = useSubmitGate(resetKey, task.submitted);
 
-  const trimmed = caption.trim();
+  const trimmed = stripZeroWidth(caption).trim();
   const canSend = !paused && !pending && trimmed.length > 0;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -1344,6 +1352,8 @@ function PremierePanel({
               {premiere.identifierName ? premiere.identifierName + " guessed " : "Final guess: "}
               <strong>{premiere.finalGuessText}</strong>
             </div>
+          ) : premiere.identifyHidden ? (
+            <div className="dd-card-sub dd-wrap">Guess hidden by host</div>
           ) : premiere.identifierName ? (
             <div className="dd-card-sub dd-wrap">
               {premiere.identifierName} ran out of time.
@@ -1366,11 +1376,11 @@ function awardIcon(key: DoodleDriftAward["key"]): ReactNode {
   return <Zap size={14} />;
 }
 
-function rankBadgeStyle(rank: number): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, scoreless = false): CSSProperties {
+  if (!scoreless && rank === 1) {
     return {
-      background: "var(--g-ochre-soft, #FFF4D6)",
-      color: "var(--g-ochre, #885700)",
+      background: "var(--dd-gold-soft)",
+      color: "var(--dd-gold-ink)",
       borderColor: "var(--dd-border-strong)",
     };
   }
@@ -1393,22 +1403,14 @@ export function PodiumPanel({
   dispatch: (action: DoodleDriftAction) => void;
 }) {
   const playerById = new Map(view.players.map((p) => [p.id, p] as const));
-  const soloOrdered = [...view.players].sort(
+  const activePlayers = view.players.filter((p) => !p.departed);
+  const soloPool = activePlayers.length > 0 ? activePlayers : view.players;
+  const soloOrdered = [...soloPool].sort(
     (a, b) =>
       b.score - a.score ||
       b.correctGuesses - a.correctGuesses ||
       b.survivedCount - a.survivedCount,
   );
-
-  let lastScore: number | undefined;
-  let lastRank = 1;
-  const soloRanked = soloOrdered.map((player, index) => {
-    const rank =
-      lastScore !== undefined && player.score === lastScore ? lastRank : index + 1;
-    lastScore = player.score;
-    lastRank = rank;
-    return { player, rank };
-  });
 
   const squadMode = view.mode === "teams" && view.teams.length > 0;
   const sortedSquads = [...view.teams].sort(
@@ -1418,6 +1420,39 @@ export function PodiumPanel({
       b.chainsRecovered - a.chainsRecovered,
   );
   const topSquad = sortedSquads[0] ?? null;
+  const topScore = squadMode ? (topSquad?.score ?? 0) : (soloOrdered[0]?.score ?? 0);
+  const scoreless = topScore <= 0;
+
+  let lastScore: number | undefined;
+  let lastRank = 1;
+  const soloRanked = scoreless
+    ? soloOrdered.map((player, index) => ({ player, rank: index + 1 }))
+    : soloOrdered.map((player, index) => {
+        const rank =
+          lastScore !== undefined && player.score === lastScore ? lastRank : index + 1;
+        lastScore = player.score;
+        lastRank = rank;
+        return { player, rank };
+      });
+
+  // Squads tie only when both the displayed score and raw points match.
+  let lastSquadScore: number | undefined;
+  let lastSquadRaw: number | undefined;
+  let lastSquadRank = 1;
+  const squadRanks = scoreless
+    ? sortedSquads.map((_, index) => index + 1)
+    : sortedSquads.map((team, index) => {
+        const rank =
+          lastSquadScore !== undefined &&
+          team.score === lastSquadScore &&
+          team.rawPoints === lastSquadRaw
+            ? lastSquadRank
+            : index + 1;
+        lastSquadScore = team.score;
+        lastSquadRaw = team.rawPoints;
+        lastSquadRank = rank;
+        return rank;
+      });
   const winningTeam =
     view.winningTeamIndex !== null
       ? (view.teams.find((team) => team.teamIndex === view.winningTeamIndex) ?? null)
@@ -1430,9 +1465,8 @@ export function PodiumPanel({
   const championNames = view.winnerIds
     .map((id) => playerById.get(id)?.nickname)
     .filter((name): name is string => Boolean(name));
-  const topScore = squadMode ? (topSquad?.score ?? 0) : (soloOrdered[0]?.score ?? 0);
   let titleText: string;
-  if (topScore <= 0) {
+  if (scoreless) {
     titleText = "No Points Scored";
   } else if (squadMode) {
     if (winningTeam) {
@@ -1446,8 +1480,8 @@ export function PodiumPanel({
     titleText =
       championNames.length > 0 ? championNames.join(" & ") : "No champion yet";
   }
-  const connectedCount = view.players.filter((p) => p.connected).length;
-  const canRematch = connectedCount >= 2;
+  const rematchMinPlayers = DOODLEDRIFT_MANIFEST.minPlayers;
+  const canRematch = view.canRematch;
   const topSolo = soloRanked.slice(0, 3);
   const mySoloRow =
     myPlayerId !== null
@@ -1493,8 +1527,10 @@ export function PodiumPanel({
             display: "inline-flex",
             alignItems: "center",
             justifyContent: "center",
-            background: "var(--g-ochre-soft, #FFF4D6)",
-            color: "var(--g-ochre, #885700)",
+            background: scoreless
+              ? "var(--dd-card-alt)"
+              : "var(--dd-gold-soft)",
+            color: scoreless ? "var(--dd-muted)" : "var(--dd-gold-ink)",
             border: "2px solid var(--dd-border-strong)",
             flexShrink: 0,
           }}
@@ -1510,8 +1546,14 @@ export function PodiumPanel({
             {titleText}
           </h2>
           <div className="dd-card-sub" style={{ fontSize: 11.5 }}>
-            {squadMode ? "Winning squad" : "Champion"} ·{" "}
-            <strong className="dd-tabular">{topScore} pts</strong>
+            {topScore <= 0 ? (
+              "Nobody scored this match"
+            ) : (
+              <>
+                {squadMode ? "Winning squad" : "Champion"} ·{" "}
+                <strong className="dd-tabular">{topScore} pts</strong>
+              </>
+            )}
             {view.rematchNumber > 0 ? (
               <span>
                 {" "}
@@ -1535,7 +1577,7 @@ export function PodiumPanel({
           </button>
           {!canRematch ? (
             <div className="dd-card-sub" role="status" style={{ textAlign: "center" }}>
-              Need at least 2 connected players for a rematch.
+              Need at least {rematchMinPlayers} connected players for a rematch.
             </div>
           ) : null}
         </div>
@@ -1566,7 +1608,9 @@ export function PodiumPanel({
             <span className="dd-eyebrow">Top {Math.min(3, sortedSquads.length)}</span>
           </div>
           <div className="dd-stack" style={{ gap: 4 }}>
-            {visibleSquads.map((team, index) => (
+            {visibleSquads.map((team, index) => {
+              const rank = squadRanks[index] ?? index + 1;
+              return (
               <div
                 key={team.teamIndex}
                 className="dd-card"
@@ -1591,10 +1635,10 @@ export function PodiumPanel({
                     fontWeight: 900,
                     border: "1px solid",
                     flexShrink: 0,
-                    ...rankBadgeStyle(index + 1),
+                    ...rankBadgeStyle(rank, scoreless),
                   }}
                 >
-                  {index + 1}
+                  {rank}
                 </span>
                 <span
                   aria-hidden="true"
@@ -1622,7 +1666,8 @@ export function PodiumPanel({
                   <span style={{ fontSize: 9.5, marginLeft: 2 }}>pts</span>
                 </span>
               </div>
-            ))}
+              );
+            })}
             {sortedSquads.length > visibleSquads.length ? (
               <div className="dd-card-sub dd-tabular" style={{ fontSize: 11 }}>
                 +{sortedSquads.length - visibleSquads.length} more{" "}
@@ -1648,6 +1693,7 @@ export function PodiumPanel({
                   key={player.id}
                   player={player}
                   rank={rank}
+                  scoreless={scoreless}
                   isMe={player.id === myPlayerId}
                 />
               ))
@@ -1867,10 +1913,12 @@ function PlayerStandingRow({
   player,
   rank,
   isMe,
+  scoreless = false,
 }: {
   player: DoodleDriftView["players"][number];
   rank: number;
   isMe: boolean;
+  scoreless?: boolean;
 }) {
   return (
     <div
@@ -1902,7 +1950,7 @@ function PlayerStandingRow({
           fontWeight: 900,
           border: "1px solid",
           flexShrink: 0,
-          ...rankBadgeStyle(rank),
+          ...rankBadgeStyle(rank, scoreless),
         }}
       >
         {rank}

@@ -24,6 +24,8 @@ import type { CSSProperties, ReactNode } from "react";
 import {
   NAWHO_DEFEND_TIMER_ID,
   NAWHO_VOTING_TIMER_ID,
+  naWhoDefendEndedPhoneCopy,
+  naWhoDefendOutcome,
 } from "../shared/index.js";
 import type { NaWhoAction, NaWhoView } from "../shared/index.js";
 import {
@@ -90,7 +92,7 @@ function ModeratorHeader({ view }: { view: NaWhoView }) {
           className="nawho-chip"
           style={{
             background: PALETTE.terracottaSoft,
-            color: PALETTE.terracotta,
+            color: PALETTE.rust,
             border: `1px solid ${PALETTE.terracottaBorder}`,
           }}
         >
@@ -283,7 +285,13 @@ function ModeratorControls({
         {canSkip ? (
           <ActionButton
             variant="ghost"
-            onClick={() => dispatch({ type: "gm_skip_prompt" })}
+            onClick={() =>
+              dispatch({
+                type: "gm_skip_prompt",
+                expectedPhase: view.phase,
+                expectedPromptId: view.prompt?.id,
+              })
+            }
             style={{ flex: "0 1 auto" }}
           >
             <SkipForward size={14} />
@@ -670,8 +678,10 @@ function ModeratorRevealSummary({ view }: { view: NaWhoView }) {
               {view.defend.winnerNames.join(" & ")} {view.defend.winnerNames.length === 1 ? "is" : "are"}{" "}
               defending themselves for {view.defend.seconds}s!
             </>
-          ) : (
+          ) : naWhoDefendOutcome(view.defend) === "timer" ? (
             <>Defence countdown finished — advance whenever the laughter dies down.</>
+          ) : (
+            <>{naWhoDefendEndedPhoneCopy(view.defend)}</>
           )}
         </div>
       ) : null}
@@ -768,7 +778,7 @@ function RosterPanel({ view }: { view: NaWhoView }) {
                 >
                   {player.nickname}
                   {!player.connected ? (
-                    <span style={{ fontSize: 10, color: PALETTE.terracotta }}>offline</span>
+                    <span style={{ fontSize: 10, color: PALETTE.rust }}>offline</span>
                   ) : null}
                 </div>
                 <div
@@ -956,16 +966,18 @@ export function ModeratorView(props: GameViewProps<NaWhoView, NaWhoAction>) {
                     {view.defend.winnerNames.join(" & ")} — {view.defend.seconds}s spotlight
                   </div>
                 </div>
-                <span
-                  className="nawho-tabular tabular-nums"
-                  style={{
-                    fontSize: 28,
-                    fontWeight: 900,
-                    color: view.defend.active ? "#8A6012" : PALETTE.muted,
-                  }}
-                >
-                  {Math.max(0, Math.ceil(defendTimer.remainingMs / 1000))}s
-                </span>
+                {view.defend.active ? (
+                  <span
+                    className="nawho-tabular tabular-nums"
+                    style={{
+                      fontSize: 28,
+                      fontWeight: 900,
+                      color: "#8A6012",
+                    }}
+                  >
+                    {Math.max(0, Math.ceil(defendTimer.remainingMs / 1000))}s
+                  </span>
+                ) : null}
               </div>
               {view.defend.active ? (
                 <CountdownDisplay

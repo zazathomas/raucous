@@ -189,7 +189,7 @@ function difficultyMeta(difficulty: RiddlesCardView["difficulty"]): {
     return {
       label: "Hard",
       bg: PALETTE.dangerSoft,
-      fg: PALETTE.danger,
+      fg: PALETTE.rust,
       border: PALETTE.dangerBorder,
     };
   }
@@ -287,15 +287,15 @@ function SectionLabel({
   );
 }
 
-function rankBadgeStyle(rank: number): {
+function rankBadgeStyle(rank: number, scoreless = false): {
   background: string;
   color: string;
   border: string;
 } {
-  if (rank === 1) {
+  if (!scoreless && rank === 1) {
     return {
       background: PALETTE.gold,
-      color: "var(--rdl-gold-text, #1E1814)",
+      color: "var(--g-on-ochre, #FFFFFF)",
       border: `1px solid var(--rdl-gold-border, #EBD39A)`,
     };
   }
@@ -311,6 +311,21 @@ function rankBadgeStyle(rank: number): {
     color: PALETTE.muted,
     border: `1px solid ${PALETTE.border}`,
   };
+}
+
+/** Shared tie ranks by score equality, matching engine rankScoreEntries. */
+function computeTieRanks(rows: readonly { score: number }[]): number[] {
+  let previousScore: number | undefined;
+  let previousRank = 0;
+  return rows.map((row, index) => {
+    const rank =
+      previousScore !== undefined && row.score === previousScore
+        ? previousRank
+        : index + 1;
+    previousScore = row.score;
+    previousRank = rank;
+    return rank;
+  });
 }
 
 function TimerPill({
@@ -1379,6 +1394,7 @@ function AnsweringPhase({
             type="button"
             className={`rdl-btn ${skipConfirm.armed ? "rdl-btn-armed" : "rdl-btn-ghost"}`}
             onClick={handleSkip}
+            disabled={view.paused}
             aria-label={skipConfirm.armed ? "Confirm skip riddle" : "Skip riddle"}
             style={{ flex: 1, minHeight: 44, padding: "8px 10px", fontSize: 12.5 }}
           >
@@ -1450,6 +1466,18 @@ function RevealPhase({
   const overrideConfirm = useArmedKey(
     `override:${view.riddleIndex}:${view.phase}:${view.attempts.length}`,
   );
+  const nextLockRef = useRef(0);
+  const handleNext = () => {
+    if (!view.canActAsGm) return;
+    const now = Date.now();
+    if (now - nextLockRef.current < 350) return;
+    nextLockRef.current = now;
+    dispatch({
+      type: "gm_next",
+      expectedPhase: "reveal",
+      expectedRiddleIndex: view.riddleIndex,
+    });
+  };
 
   if (!reveal) {
     return (
@@ -1847,13 +1875,7 @@ function RevealPhase({
         <button
           type="button"
           className="rdl-btn rdl-btn-primary"
-          onClick={() =>
-            dispatch({
-              type: "gm_next",
-              expectedPhase: "reveal",
-              expectedRiddleIndex: view.riddleIndex,
-            })
-          }
+          onClick={handleNext}
           style={{
             width: "100%",
             minHeight: 52,
@@ -1916,6 +1938,13 @@ function FinishedPhase({ view }: { view: RiddlesPlayerViewState }) {
   const summaryText =
     view.summaryText?.trim() ||
     `${view.totalRiddles} riddles · ${MODE_NAMES[view.mode] ?? view.modeLabel} · ${topScore} top pts`;
+  const scoreless = topScore <= 0;
+  const teamRanks = scoreless
+    ? sortedTeams.map((_, index) => index + 1)
+    : computeTieRanks(sortedTeams);
+  const playerRanks = scoreless
+    ? sortedPlayers.map((_, index) => index + 1)
+    : computeTieRanks(sortedPlayers);
 
   return (
     <>
@@ -2011,8 +2040,9 @@ function FinishedPhase({ view }: { view: RiddlesPlayerViewState }) {
         {useTeams ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 7, minWidth: 0 }}>
             {sortedTeams.map((team, index) => {
-              const rank = index + 1;
-              const rankStyle = rankBadgeStyle(rank);
+              const rank = teamRanks[index] ?? index + 1;
+              const isGold = !scoreless && rank === 1;
+              const rankStyle = rankBadgeStyle(rank, scoreless);
               return (
                 <div
                   key={team.id}
@@ -2020,8 +2050,8 @@ function FinishedPhase({ view }: { view: RiddlesPlayerViewState }) {
                     display: "flex",
                     alignItems: "center",
                     gap: 9,
-                    background: rank === 1 ? PALETTE.goldSoft : PALETTE.cardAlt,
-                    border: `1px solid ${rank === 1 ? PALETTE.goldBorder : PALETTE.border}`,
+                    background: isGold ? PALETTE.goldSoft : PALETTE.cardAlt,
+                    border: `1px solid ${isGold ? PALETTE.goldBorder : PALETTE.border}`,
                     borderRadius: 13,
                     padding: "8px 10px",
                     minWidth: 0,
@@ -2102,8 +2132,9 @@ function FinishedPhase({ view }: { view: RiddlesPlayerViewState }) {
               </div>
             ) : (
               sortedPlayers.map((player, index) => {
-                const rank = index + 1;
-                const rankStyle = rankBadgeStyle(rank);
+                const rank = playerRanks[index] ?? index + 1;
+                const isGold = !scoreless && rank === 1;
+                const rankStyle = rankBadgeStyle(rank, scoreless);
                 return (
                   <div
                     key={player.participantId}
@@ -2111,8 +2142,8 @@ function FinishedPhase({ view }: { view: RiddlesPlayerViewState }) {
                       display: "flex",
                       alignItems: "center",
                       gap: 9,
-                      background: rank === 1 ? PALETTE.goldSoft : PALETTE.cardAlt,
-                      border: `1px solid ${rank === 1 ? PALETTE.goldBorder : PALETTE.border}`,
+                      background: isGold ? PALETTE.goldSoft : PALETTE.cardAlt,
+                      border: `1px solid ${isGold ? PALETTE.goldBorder : PALETTE.border}`,
                       borderRadius: 13,
                       padding: "8px 10px",
                       minWidth: 0,

@@ -52,9 +52,12 @@ export interface WheelSpinEvent {
   spinId: string;
   candidates: string[];
   winnerGameId: string;
+  /** Server wall-clock start; informational only — animations anchor to receivedAtLocal. */
   startedAt: number;
   durationMs: number;
   triggeredBy: string;
+  /** Client wall-clock time when this device received the spin broadcast. */
+  receivedAtLocal: number;
 }
 
 export type RoomSocketStatus = "connecting" | "connected" | "reconnecting" | "error";
@@ -387,6 +390,7 @@ export function useRoomSocket(options: UseRoomSocketOptions): {
             startedAt: msg.startedAt,
             durationMs: msg.durationMs,
             triggeredBy: msg.triggeredBy,
+            receivedAtLocal: Date.now(),
           });
           break;
         }

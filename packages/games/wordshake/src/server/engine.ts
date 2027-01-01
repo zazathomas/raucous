@@ -322,10 +322,90 @@ function buildTeams(config: WordShakeConfig, competingIds: readonly string[]): W
   return teams;
 }
 
+/** Drop stale rank/delta history for team ids that were just freshly created. */
+function withoutTeamHistory<T>(
+  map: Record<string, T>,
+  teamIds: readonly string[],
+): Record<string, T> {
+  if (teamIds.length === 0) return map;
+  let changed = false;
+  for (const id of teamIds) {
+    if (map[id] !== undefined) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return map;
+  const next = { ...map };
+  for (const id of teamIds) delete next[id];
+  return next;
+}
+
+function teamCompetingMemberCount(
+  team: WordShakeTeamState,
+  roster: Record<string, GameParticipant>,
+): number {
+  let count = 0;
+  for (const id of team.memberIds) {
+    const participant = roster[id];
+    if (participant !== undefined && isCompetingParticipant(participant)) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Build a brand-new 0-score squad from an unused TEAM_PRESETS slot so a
+ * newcomer never inherits points from a retained score-only squad (R9-01).
+ * Falls back to a unique synthetic id if every preset is already in use.
+ */
+function createFreshTeam(
+  teams: readonly WordShakeTeamState[],
+  config: WordShakeConfig,
+): WordShakeTeamState | null {
+  const usedIds = new Set(teams.map((team) => team.id));
+  const presetIndex = TEAM_PRESETS.findIndex((preset) => !usedIds.has(preset.id));
+  let preset: (typeof TEAM_PRESETS)[number] | undefined;
+  let id: string;
+  let nameIndex: number;
+  if (presetIndex >= 0) {
+    preset = TEAM_PRESETS[presetIndex];
+    if (!preset) return null;
+    id = preset.id;
+    nameIndex = presetIndex;
+  } else {
+    const fallback = TEAM_PRESETS[0];
+    if (!fallback) return null;
+    let suffix = teams.length + 1;
+    id = `squad-${suffix}`;
+    while (usedIds.has(id)) {
+      suffix += 1;
+      id = `squad-${suffix}`;
+    }
+    preset = fallback;
+    nameIndex = 0;
+  }
+  const customName = config.teamNames?.[nameIndex]?.trim();
+  const baseName = customName && customName.length > 0 ? customName : preset.name;
+  return {
+    id,
+    name: presetIndex >= 0 ? baseName : `${preset.name} ${id.replace(/^squad-/, "")}`,
+    colorId: preset.colorId,
+    hex: preset.hex,
+    memberIds: [],
+    totalScore: 0,
+    uniqueWordCount: 0,
+    cancelledWordCount: 0,
+    bestWord: null,
+    longestWord: null,
+  };
+}
+
 function addParticipantToTeams(
   teams: WordShakeTeamState[],
   participantId: string,
   config: WordShakeConfig,
+  roster: Record<string, GameParticipant>,
+  onFreshTeam?: (teamId: string) => void,
 ): WordShakeTeamState[] {
   if (teams.length === 0) return teams;
   if (teams.some((team) => team.memberIds.includes(participantId))) return teams;
@@ -339,10 +419,31 @@ function addParticipantToTeams(
     );
   }
 
-  let smallest = teams[0];
+  // Never auto-balance a newcomer onto a retained score-only squad (no
+  // competing members but carried points) — they would inherit prior points
+  // (R9-01). Freshly created empty squads stay eligible for normal balancing.
+  const eligible = teams.filter(
+    (team) => !(teamCompetingMemberCount(team, roster) === 0 && team.totalScore > 0),
+  );
+  let candidates = eligible;
+  if (candidates.length === 0) {
+    const fresh = createFreshTeam(teams, config);
+    if (fresh) {
+      onFreshTeam?.(fresh.id);
+      teams = [...teams, fresh];
+      candidates = [fresh];
+    }
+  }
+  let smallest = candidates[0];
   if (!smallest) return teams;
-  for (const team of teams) {
-    if (team.memberIds.length < smallest.memberIds.length) {
+  for (const team of candidates) {
+    if (
+      teamCompetingMemberCount(team, roster) <
+        teamCompetingMemberCount(smallest, roster) ||
+      (teamCompetingMemberCount(team, roster) ===
+        teamCompetingMemberCount(smallest, roster) &&
+        team.memberIds.length < smallest.memberIds.length)
+    ) {
       smallest = team;
     }
   }
@@ -373,10 +474,34 @@ function findTeamForParticipant(
   return teams.find((team) => team.memberIds.includes(participantId));
 }
 
+/**
+ * Unified Squad & Moderator Invariant:
+ * A squad member counts only while still in the room AND either actively
+ * competing or already holding earned words/points from before switching to
+ * Moderating. Departed (kicked/left) members never count, and a 0-score
+ * moderating GM never keeps a squad alive or wins team points/crowns.
+ */
+function isActiveInStandings(state: WordShakeState, participantId: string): boolean {
+  const participant = state.roster[participantId];
+  if (!participant) return false;
+  if (isCompetingParticipant(participant)) return true;
+  const record = state.players[participantId];
+  return (record?.totalScore ?? 0) > 0 || (record?.uniqueWordCount ?? 0) > 0;
+}
+
+function isTeamMemberActive(state: WordShakeState, participantId: string): boolean {
+  return isActiveInStandings(state, participantId);
+}
+
+function activeTeamMemberIds(
+  state: WordShakeState,
+  team: WordShakeTeamState,
+): string[] {
+  return team.memberIds.filter((id) => isTeamMemberActive(state, id));
+}
+
 function teamsWithCompetingMembers(state: WordShakeState): WordShakeTeamState[] {
-  return state.teams.filter((team) =>
-    team.memberIds.some((id) => Boolean(state.roster[id])),
-  );
+  return state.teams.filter((team) => activeTeamMemberIds(state, team).length > 0);
 }
 
 function isParticipantCompeting(
@@ -395,7 +520,7 @@ function isMatchAwardOwnerActive(
   if (isTeams) {
     return teamsWithCompetingMembers(state).some((team) => team.id === ownerId);
   }
-  return isParticipantCompeting(state, ownerId);
+  return isActiveInStandings(state, ownerId);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -474,7 +599,7 @@ function buildStandings(state: WordShakeState): {
   const players: WordShakePlayerStanding[] = [];
   for (const [participantId, record] of Object.entries(state.players)) {
     const participant = state.roster[participantId];
-    if (!participant || !isCompetingParticipant(participant)) continue;
+    if (!participant || !isActiveInStandings(state, participantId)) continue;
     const team = isTeams ? findTeamForParticipant(state.teams, participantId) : undefined;
     const subs = state.roundSubmissions[participantId] ?? [];
     const livePoints = subs.reduce((sum, sub) => sum + sub.points, 0);
@@ -526,7 +651,7 @@ function buildStandings(state: WordShakeState): {
   const teams: WordShakeTeamStanding[] = [];
   if (isTeams) {
     for (const team of teamsWithCompetingMembers(state)) {
-      const memberIds = team.memberIds.filter((id) => state.roster[id] !== undefined);
+      const memberIds = activeTeamMemberIds(state, team);
       if (memberIds.length === 0) continue;
       const memberNames = memberIds.map((id) => state.roster[id]?.nickname ?? "Player");
       const pool: WordShakeSubmission[] = [];
@@ -698,7 +823,7 @@ function scoreCurrentRound(
     for (const row of rankScoreEntries(rows)) previousRanks[row.id] = row.rank;
   } else {
     const rows = Object.values(state.players)
-      .filter((player) => isParticipantCompeting(state, player.participantId))
+      .filter((player) => isActiveInStandings(state, player.participantId))
       .map((player) => ({ id: player.participantId, score: player.totalScore }));
     for (const row of rankScoreEntries(rows)) previousRanks[row.id] = row.rank;
   }
@@ -878,10 +1003,17 @@ function startRound(
 
   let players = syncPlayers(state.players, state.roster);
   let teams = state.teams;
+  const freshTeamIds: string[] = [];
   if (config.mode === "teams") {
     for (const participant of Object.values(state.roster)) {
       if (isCompetingParticipant(participant)) {
-        teams = addParticipantToTeams(teams, participant.id, config);
+        teams = addParticipantToTeams(
+          teams,
+          participant.id,
+          config,
+          state.roster,
+          (teamId) => freshTeamIds.push(teamId),
+        );
       }
     }
   }
@@ -918,6 +1050,7 @@ function startRound(
     roundSubmissions: {},
     lastRoundWordMeta: {},
     lastRoundDeltas: {},
+    previousRanks: withoutTeamHistory(state.previousRanks, freshTeamIds),
     players,
     teams,
     reveal: null,
@@ -993,7 +1126,7 @@ function buildAwards(
   } else {
     for (const [participantId, record] of Object.entries(state.players)) {
       const participant = state.roster[participantId];
-      if (!participant || !isCompetingParticipant(participant)) continue;
+      if (!participant || !isActiveInStandings(state, participantId)) continue;
       if (
         record.uniqueWordCount > 0 &&
         (!mostUniqueWords || record.uniqueWordCount > mostUniqueWords.count)
@@ -1025,7 +1158,7 @@ function buildFinalStandings(state: WordShakeState): GameStandingResult[] {
         name: team.name,
         score: team.totalScore,
         unique: team.uniqueWordCount,
-        memberIds: team.memberIds.filter((id) => state.roster[id] !== undefined),
+        memberIds: activeTeamMemberIds(state, team),
       }))
       .sort(
         (a, b) =>
@@ -1053,7 +1186,7 @@ function buildFinalStandings(state: WordShakeState): GameStandingResult[] {
   }
 
   const playerRows = Object.values(state.players)
-    .filter((player) => isParticipantCompeting(state, player.participantId))
+    .filter((player) => isActiveInStandings(state, player.participantId))
     .map((player) => ({
       id: player.participantId,
       name: state.roster[player.participantId]?.nickname ?? "Player",
@@ -1083,14 +1216,16 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
 
-function finishGame(
-  ctx: GameContext,
-  state: WordShakeState,
-  extraEffects: GameEffect[] = [],
-): TransitionResult<WordShakeState> {
-  void ctx;
+/**
+ * Builds the match awards + highlights (champion label included) from the live
+ * roster so a player kicked or demoted while the podium is showing is never
+ * left crowned or named as an award winner.
+ */
+function computeFinalAwardsOutcome(state: WordShakeState): {
+  awards: WordShakeMatchAwards;
+  highlights: Array<{ label: string; value: string }>;
+} {
   const awardsCore = buildAwards(state);
-  const standings = buildFinalStandings(state);
   const isTeams = state.config.mode === "teams";
 
   const topRows = (
@@ -1102,7 +1237,7 @@ function finishGame(
           name: team.name,
         }))
       : Object.values(state.players)
-          .filter((player) => isParticipantCompeting(state, player.participantId))
+          .filter((player) => isActiveInStandings(state, player.participantId))
           .map((player) => ({
             id: player.participantId,
             score: player.totalScore,
@@ -1175,6 +1310,31 @@ function finishGame(
     });
   }
   highlights.push({ label: "Rounds played", value: String(state.roundsScored) });
+
+  return { awards, highlights };
+}
+
+/**
+ * Recomputes the stored podium awards from the current active roster when
+ * someone leaves or changes role during the final podium. Never re-emits
+ * commit_result.
+ */
+function refreshPodiumOutcomes(state: WordShakeState): WordShakeState {
+  if (state.phase !== "final_podium") return state;
+  const { awards } = computeFinalAwardsOutcome(state);
+  return { ...state, awards };
+}
+
+function finishGame(
+  ctx: GameContext,
+  state: WordShakeState,
+  extraEffects: GameEffect[] = [],
+): TransitionResult<WordShakeState> {
+  void ctx;
+  const { awards, highlights } = computeFinalAwardsOutcome(state);
+  const { summary } = awards;
+  const standings = buildFinalStandings(state);
+  const hasScoredRounds = state.roundsScored > 0;
 
   const effects: GameEffect[] = [
     ...extraEffects,
@@ -1564,15 +1724,29 @@ export const wordshakeServerModule = defineServerGameModule<
             players[participant.id] = createEmptyPlayer(participant.id);
           }
         }
-        const teams = state.teams.map((team) => ({
+        let teams: WordShakeTeamState[] = state.teams.map((team) => ({
           ...team,
-          memberIds: team.memberIds.filter((id) => state.roster[id] !== undefined),
+          memberIds: team.memberIds.filter((id) => isParticipantCompeting(state, id)),
           totalScore: 0,
           uniqueWordCount: 0,
           cancelledWordCount: 0,
           bestWord: null,
           longestWord: null,
         }));
+        // Roster members who joined during the podium were never seated on a
+        // squad; seat them now so a fresh rematch includes everyone (QA7-02).
+        for (const participant of Object.values(state.roster)) {
+          if (!isCompetingParticipant(participant)) continue;
+          if (!players[participant.id]) {
+            players[participant.id] = createEmptyPlayer(participant.id);
+          }
+          if (
+            state.config.mode === "teams" &&
+            !teams.some((team) => team.memberIds.includes(participant.id))
+          ) {
+            teams = addParticipantToTeams(teams, participant.id, state.config, state.roster);
+          }
+        }
         const nextState: WordShakeState = {
           ...state,
           phase: "ready",
@@ -1646,12 +1820,16 @@ export const wordshakeServerModule = defineServerGameModule<
     let roundSubmissions = state.roundSubmissions;
     let roundModeratedByIds = state.roundModeratedByIds;
     const effects: GameEffect[] = [];
+    const freshTeamIds: string[] = [];
+    const noteFreshTeam = (teamId: string): void => {
+      freshTeamIds.push(teamId);
+    };
 
     switch (event.type) {
       case "joined":
       case "profile_updated": {
         roster = { ...roster, [event.participant.id]: { ...event.participant } };
-        if (isCompetingParticipant(event.participant)) {
+        if (isCompetingParticipant(event.participant) && state.phase !== "final_podium") {
           if (!players[event.participant.id]) {
             players = {
               ...players,
@@ -1659,7 +1837,13 @@ export const wordshakeServerModule = defineServerGameModule<
             };
           }
           if (isTeams) {
-            teams = addParticipantToTeams(teams, event.participant.id, state.config);
+            teams = addParticipantToTeams(
+              teams,
+              event.participant.id,
+              state.config,
+              roster,
+              noteFreshTeam,
+            );
           }
         }
         break;
@@ -1717,14 +1901,22 @@ export const wordshakeServerModule = defineServerGameModule<
           };
           roster = { ...roster, [event.participantId]: updated };
           if (isCompetingParticipant(updated)) {
-            if (!players[event.participantId]) {
-              players = {
-                ...players,
-                [event.participantId]: createEmptyPlayer(event.participantId),
-              };
-            }
-            if (isTeams) {
-              teams = addParticipantToTeams(teams, event.participantId, state.config);
+            if (state.phase !== "final_podium") {
+              if (!players[event.participantId]) {
+                players = {
+                  ...players,
+                  [event.participantId]: createEmptyPlayer(event.participantId),
+                };
+              }
+              if (isTeams) {
+                teams = addParticipantToTeams(
+                  teams,
+                  event.participantId,
+                  state.config,
+                  roster,
+                  noteFreshTeam,
+                );
+              }
             }
           } else {
             // Never delete players[event.participantId] — preserve prior-round
@@ -1764,6 +1956,13 @@ export const wordshakeServerModule = defineServerGameModule<
       roundSubmissions,
       roundModeratedByIds,
     };
+    if (freshTeamIds.length > 0) {
+      nextState = {
+        ...nextState,
+        previousRanks: withoutTeamHistory(nextState.previousRanks, freshTeamIds),
+        lastRoundDeltas: withoutTeamHistory(nextState.lastRoundDeltas, freshTeamIds),
+      };
+    }
 
     if (event.type === "left") {
       // Drop match superlatives owned by a departed player/team so awards
@@ -1824,6 +2023,15 @@ export const wordshakeServerModule = defineServerGameModule<
         };
         nextState = { ...revealBase, reveal: buildReveal(revealBase) };
       }
+    }
+
+    if (
+      nextState.phase === "final_podium" &&
+      (event.type === "left" ||
+        event.type === "gm_changed" ||
+        event.type === "profile_updated")
+    ) {
+      nextState = refreshPodiumOutcomes(nextState);
     }
 
     return effects.length > 0 ? { state: nextState, effects } : { state: nextState };
@@ -1902,7 +2110,7 @@ export const wordshakeServerModule = defineServerGameModule<
     if (state.config.mode === "teams") {
       const baseRows = teamsWithCompetingMembers(state)
         .map((team) => {
-          const memberIds = team.memberIds.filter((id) => state.roster[id] !== undefined);
+          const memberIds = activeTeamMemberIds(state, team);
           const pool: WordShakeSubmission[] = [];
           for (const id of memberIds) {
             const subs = state.roundSubmissions[id];
@@ -1959,7 +2167,7 @@ export const wordshakeServerModule = defineServerGameModule<
     const baseRows = Object.values(state.players)
       .map((player) => {
         const participant = state.roster[player.participantId];
-        if (!participant || !isCompetingParticipant(participant)) return null;
+        if (!participant || !isActiveInStandings(state, player.participantId)) return null;
         const subs = state.roundSubmissions[player.participantId] ?? [];
         const live = subs.reduce((sum, sub) => sum + sub.points, 0);
         return {

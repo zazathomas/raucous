@@ -19,6 +19,7 @@ import type { CSSProperties, ReactNode } from "react";
 export const WARM = {
   cream: "var(--g-cream, #FAF6EF)",
   card: "var(--g-card, #FFFDF9)",
+  cardAlt: "var(--g-card-alt, #F3ECDF)",
   espresso: "var(--g-ink, #1F1A17)",
   stone: "var(--g-muted, #6E655D)",
   border: "var(--g-border, #E5DDD2)",
@@ -74,7 +75,7 @@ export const ANSWER_PALETTE = [
     key: "C",
     bg: "var(--g-ochre, #D99B26)",
     soft: "var(--g-ochre-soft, #FBF2DD)",
-    fg: "#1F1A17",
+    fg: "var(--g-on-ochre, #ffffff)",
   },
   {
     key: "D",
@@ -92,7 +93,9 @@ export const ANSWER_PALETTE = [
 ] as const;
 
 export function answerPalette(index: number) {
-  return ANSWER_PALETTE[index % ANSWER_PALETTE.length] ?? ANSWER_PALETTE[0];
+  const base = ANSWER_PALETTE[index % ANSWER_PALETTE.length] ?? ANSWER_PALETTE[0];
+  if (index < ANSWER_PALETTE.length) return base;
+  return { ...base, key: String.fromCharCode(65 + index) };
 }
 
 export const QUESTION_TIMER_ID = "question";

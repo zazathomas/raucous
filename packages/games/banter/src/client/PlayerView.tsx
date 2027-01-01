@@ -223,7 +223,7 @@ function IntroPhase({
               className="banter-chip"
               style={{
                 background: PALETTE.ochre,
-                color: PALETTE.ink,
+                color: PALETTE.onOchre,
                 border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
               }}
             >
@@ -612,8 +612,7 @@ function WritingPhase({
             <div>
               <div style={{ fontWeight: 800, fontSize: 15 }}>You joined mid-round</div>
               <div style={{ fontSize: 13, color: PALETTE.muted, fontWeight: 600, lineHeight: 1.45 }}>
-                Sit tight: you'll vote on this round's anonymous punchlines, then jump into the
-                writing in the next round.
+                Sit tight: you'll join next round's writing and voting.
               </div>
             </div>
           </div>
@@ -956,7 +955,7 @@ function VotingPhase({
               className="banter-chip"
               style={{
                 background: PALETTE.ochre,
-                color: PALETTE.ink,
+                color: PALETTE.onOchre,
                 border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
               }}
             >
@@ -1122,7 +1121,7 @@ function RevealPhase({ view, dispatch }: { view: BanterView; dispatch: BanterDis
                 height: 38,
                 borderRadius: 12,
                 background: PALETTE.ochre,
-                color: PALETTE.ink,
+                color: PALETTE.onOchre,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -1225,7 +1224,7 @@ function RoundScoresPhase({
                 height: 40,
                 borderRadius: 13,
                 background: PALETTE.ochre,
-                color: PALETTE.ink,
+                color: PALETTE.onOchre,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -1329,7 +1328,7 @@ function PodiumPhase({ view }: { view: BanterView }) {
             className="banter-chip"
             style={{
               background: PALETTE.ochre,
-              color: PALETTE.ink,
+              color: PALETTE.onOchre,
               border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
               letterSpacing: "0.08em",
             }}

@@ -24,6 +24,7 @@ export const PALETTE = {
   sageBorder: "var(--g-sage-border, #BFE0D3)",
   terracotta: "var(--g-terracotta, #DF5435)",
   terracottaSoft: "var(--g-terracotta-soft, #FCE9E3)",
+  rust: "var(--g-rust, #B5442A)",
   terracottaBorder: "var(--g-terracotta-border, #F0BFB1)",
   ochre: "var(--g-ochre, #D79A19)",
   onOchre: "var(--g-on-ochre, #ffffff)",

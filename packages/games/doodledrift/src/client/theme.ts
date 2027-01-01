@@ -23,12 +23,12 @@ export const DISPLAY_FONT_STACK =
   'var(--g-font-display, "Fraunces", "Iowan Old Style", "Palatino Linotype", "Georgia", serif)';
 
 export const PALETTE = {
-  accent: "var(--dd-accent, #D94F2B)",
+  accent: "var(--dd-accent, #B83F20)",
   accentStrong: "var(--dd-accent-strong, #A9391D)",
   accentSoft:
-    "var(--dd-accent-soft, color-mix(in srgb, #D94F2B 12%, var(--g-card, #FFFFFF)))",
+    "var(--dd-accent-soft, color-mix(in srgb, #B83F20 12%, var(--g-card, #FFFFFF)))",
   accentBorder:
-    "var(--dd-accent-border, color-mix(in srgb, #D94F2B 42%, var(--g-border, #E3D9C8)))",
+    "var(--dd-accent-border, color-mix(in srgb, #B83F20 42%, var(--g-border, #E3D9C8)))",
   paper: "var(--dd-paper, #FFFDF7)",
   paperLine: "var(--dd-paper-line, #E7DCC8)",
   card: "var(--dd-card, var(--g-card, #FFFFFF))",
@@ -55,14 +55,19 @@ export const PALETTE = {
 } as const;
 
 export const DOODLEDRIFT_CSS = `
+:root {
+  --dd-gold-soft: var(--g-ochre-soft, #FFF4D6);
+  --dd-gold-ink: #8A6012;
+}
+
 .dd-shell,
 .dd-stage-root,
 .dd-svg-frame,
 .dd-canvas-shell {
-  --dd-accent: #D94F2B;
+  --dd-accent: #B83F20;
   --dd-accent-strong: #A9391D;
-  --dd-accent-soft: color-mix(in srgb, #D94F2B 12%, var(--g-card, #FFFFFF));
-  --dd-accent-border: color-mix(in srgb, #D94F2B 42%, var(--g-border, #E3D9C8));
+  --dd-accent-soft: color-mix(in srgb, #B83F20 12%, var(--g-card, #FFFFFF));
+  --dd-accent-border: color-mix(in srgb, #B83F20 42%, var(--g-border, #E3D9C8));
   --dd-paper: #FFFDF7;
   --dd-paper-line: #E7DCC8;
   --dd-card: var(--g-card, #FFFFFF);
@@ -71,7 +76,9 @@ export const DOODLEDRIFT_CSS = `
   --dd-muted: var(--g-muted, #6D6258);
   --dd-border: var(--g-border, #E3D9C8);
   --dd-border-strong: var(--g-border-strong, #D0C2AE);
-  --dd-focus: #D94F2B;
+  --dd-focus: #B83F20;
+  --dd-gold-soft: var(--g-ochre-soft, #FFF4D6);
+  --dd-gold-ink: #8A6012;
   --dd-shadow-card: var(--g-card-shadow, 0 2px 0 rgba(30, 24, 20, 0.06), 0 8px 20px rgba(30, 24, 20, 0.05));
   --dd-shadow-btn: var(--g-btn-shadow, 0 3px 0 rgba(30, 24, 20, 0.16));
   --dd-shadow-btn-active: var(--g-btn-shadow-active, 0 1px 0 rgba(30, 24, 20, 0.14));
@@ -101,6 +108,8 @@ html[data-theme="riso"] .dd-canvas-shell {
   --dd-border: var(--g-border, #111111);
   --dd-border-strong: var(--g-border-strong, #111111);
   --dd-focus: var(--g-cobalt, #234DF2);
+  --dd-gold-soft: var(--g-ochre-soft, #FFF4B8);
+  --dd-gold-ink: var(--g-ink, #111111);
   --dd-shadow-card: var(--g-card-shadow, 4px 4px 0 #111111);
   --dd-shadow-btn: var(--g-btn-shadow, 3px 3px 0 #111111);
   --dd-shadow-btn-active: var(--g-btn-shadow-active, 1px 1px 0 #111111);

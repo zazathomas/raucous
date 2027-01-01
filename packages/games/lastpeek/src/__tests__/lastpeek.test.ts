@@ -645,7 +645,7 @@ describe("Last Peek · 1v1 Duel full match loop", () => {
         durationMs: 9000,
       },
     ]);
-    expect(soundCues(started.effects)).toEqual(["round_start"]);
+    expect(soundCues(started.effects)).toEqual(["turn_start"]);
 
     const ada = pView(started.state, p1);
     expect(ada.phase).toBe("aiming");
@@ -2770,12 +2770,11 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
     expect(commits).toHaveLength(1);
     expect(commits[0]?.result.standings).toEqual([
       { participantId: p1.id, rawScore: 2, rank: 1 },
-      { participantId: p2.id, rawScore: 0, rank: 2 },
     ]);
 
     const graceView = pView(finished, p2);
     expect(graceView.phase).toBe("podium");
-    expect(graceView.players.find((player) => player.id === p2.id)?.connected).toBe(false);
+    expect(graceView.players.some((player) => player.id === p2.id)).toBe(false);
     expect(graceView.sightlineTargetIds).toEqual([]);
   });
 
@@ -2808,7 +2807,7 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
     expect(advanced.state.phase).toBe("podium");
     expect(commitResults(advanced.effects)).toHaveLength(1);
     expect(advanced.state.players[p2.id]?.departed).toBe(true);
-    expect(pView(advanced.state, p1).players.map((player) => player.id)).toContain(p2.id);
+    expect(pView(advanced.state, p1).players.map((player) => player.id)).not.toContain(p2.id);
   });
 
   it("removes a never-played leaver from the roster during briefing", () => {
@@ -2876,10 +2875,8 @@ describe("Last Peek · timers, pause/resume & presence changes", () => {
     const sideRed = view.teamStandings.find((team) => team.name === "Side Red");
     const sideBlue = view.teamStandings.find((team) => team.name === "Side Blue");
     expect(sideRed?.memberIds).toEqual([p1.id]);
-    expect(sideBlue?.memberIds).toEqual([]);
-    expect(view.players.map((player) => player.id).sort()).toEqual(
-      [p1.id, p2.id, p3.id, p4.id].sort(),
-    );
+    expect(sideBlue).toBeUndefined();
+    expect(view.players.map((player) => player.id)).toEqual([p1.id]);
   });
 
   it("rejects starting or shooting in the wrong phase and surfaces GM guard errors", () => {
@@ -3137,7 +3134,7 @@ describe("Last Peek · gm_end_match & gm_rematch", () => {
         durationMs: 12000,
       },
     ]);
-    expect(soundCues(rematch.effects)).toEqual(["round_start"]);
+    expect(soundCues(rematch.effects)).toEqual(["turn_start"]);
     expect(pView(second, p1).canSubmit).toBe(true);
     expect(pView(second, p1).myOverchargeAvailable).toBe(true);
 
@@ -3860,6 +3857,8 @@ describe("Last Peek · novel QA fixes", () => {
     const leaderboard = lastpeekServerModule.getLeaderboard(step.state);
     expect(leaderboard?.mode).toBe("team");
     expect(leaderboard?.entries.map((entry) => entry.rank)).toEqual([1, 1]);
+    const tiedView = pView(step.state, p1);
+    expect(tiedView.teamStandings.map((team) => team.rank)).toEqual([1, 1]);
 
     const ended = apply(step.state, ctx, actorFor(modGm), { type: "gm_end_match" });
     const commits = commitResults(ended.effects);
@@ -3950,6 +3949,279 @@ describe("Last Peek · novel QA fixes", () => {
     expect(view.players.some((player) => player.id === offlineModGm.id)).toBe(false);
   });
 
+  it("LP-1: rebalances a 2v1 squad briefing leave so both sides have a connected player before gm_start", () => {
+    const { ctx, state } = newGame({
+      participants: [modGm, p1, p2, p3],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Jets"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+      },
+    });
+    expect(state.phase).toBe("briefing");
+    expect(state.teams[1]?.memberIds).toEqual([p3.id]);
+
+    const left = changeParticipant(state, ctx, {
+      type: "left",
+      participantId: p3.id,
+    });
+    expect(left.state.teams[1]?.memberIds).toEqual([]);
+
+    const started = apply(left.state, ctx, actorFor(modGm), { type: "gm_start" });
+    expect(started.state.phase).toBe("aiming");
+    expect(started.state.formatLabel).toBe("Squad Battle");
+    for (const team of started.state.teams) {
+      expect(team.memberIds.length).toBeGreaterThanOrEqual(1);
+      for (const id of team.memberIds) {
+        expect(started.state.players[id]?.teamId).toBe(team.teamId);
+      }
+    }
+    const p1Targets = pView(started.state, p1).sightlineTargetIds;
+    expect(p1Targets.length).toBeGreaterThan(0);
+    expect(p1Targets.every((id) => id !== p1.id)).toBe(true);
+  });
+
+  it("LP-2: strips a flipped Moderating GM from sightlines, projections and shot validation", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p3, playingGm],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+      gm: playingGm,
+    });
+
+    // Exchange 1: everyone plays so the playing GM has a persisted player record.
+    let step = lock(state, ctx, p1, {
+      peekWindow: 0,
+      targetId: playingGm.id,
+      aimWindow: 2,
+    });
+    step = lock(step.state, ctx, p3, { peekWindow: 1, targetId: p1.id, aimWindow: 0 });
+    step = lock(step.state, ctx, playingGm, {
+      peekWindow: 2,
+      targetId: p1.id,
+      aimWindow: 0,
+    });
+    expect(step.state.phase).toBe("reveal");
+    const advanced = apply(step.state, ctx, actorFor(playingGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.exchangeNumber).toBe(2);
+    expect(advanced.state.sightlines[p1.id]).toContain(playingGm.id);
+
+    const moderated = changeParticipant(advanced.state, ctx, {
+      type: "gm_changed",
+      participantId: playingGm.id,
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(moderated.state.phase).toBe("aiming");
+    expect(moderated.state.sightlines[playingGm.id]).toBeUndefined();
+    for (const targets of Object.values(moderated.state.sightlines)) {
+      expect(targets).not.toContain(playingGm.id);
+    }
+    expect(pView(moderated.state, p1).sightlineTargetIds).not.toContain(playingGm.id);
+    expect(pView(moderated.state, p3).sightlineTargetIds).not.toContain(playingGm.id);
+
+    expect(
+      expectError(moderated.state, ctx, actorFor(p3), {
+        type: "submit_shot",
+        peekWindow: 0,
+        targetId: playingGm.id,
+        aimWindow: 1,
+      }),
+    ).toBe("That rival isn't in your sightline this exchange.");
+  });
+
+  it("LP-3: aligns solo summary co-champion ties with score, hits and dodges", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    const step = apply(state, ctx, actorFor(modGm), { type: "gm_force_fire" });
+    expect(step.state.phase).toBe("reveal");
+    expect(step.state.exchangesCompleted).toBe(1);
+
+    const patched: LastPeekState = {
+      ...step.state,
+      players: {
+        ...step.state.players,
+        [p1.id]: {
+          ...step.state.players[p1.id]!,
+          score: 2,
+          hits: 1,
+          dodges: 0,
+        },
+        [p2.id]: {
+          ...step.state.players[p2.id]!,
+          score: 2,
+          hits: 1,
+          dodges: 1,
+        },
+        [p3.id]: { ...step.state.players[p3.id]!, score: 0, hits: 0, dodges: 0 },
+        [p4.id]: { ...step.state.players[p4.id]!, score: 0, hits: 0, dodges: 0 },
+      },
+    };
+    const ended = apply(patched, ctx, actorFor(modGm), { type: "gm_end_match" });
+    const commits = commitResults(ended.effects);
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.result.summary).toBe(
+      "Grace takes the Last Peek crown with 2 points!",
+    );
+  });
+
+  it("excludes a departed high-scorer and crowns the top live player", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p2.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p1.id, aimWindow: 2 });
+    expect(step.state.phase).toBe("reveal");
+    expect(step.state.players[p1.id]?.score).toBe(2);
+
+    const left = changeParticipant(step.state, ctx, {
+      type: "left",
+      participantId: p1.id,
+    });
+    expect(left.state.players[p1.id]?.departed).toBe(true);
+    const advanced = apply(left.state, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.phase).toBe("podium");
+
+    const view = pView(advanced.state, p2);
+    expect(view.standings.map((entry) => [entry.id, entry.rank])).toEqual([[p2.id, 1]]);
+    const leaderboard = lastpeekServerModule.getLeaderboard(advanced.state);
+    expect(leaderboard?.entries.map((entry) => [entry.id, entry.rank])).toEqual([
+      [p2.id, 1],
+    ]);
+    const commits = commitResults(advanced.effects);
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.result.standings).toEqual([
+      { participantId: p2.id, rawScore: 0, rank: 1 },
+    ]);
+  });
+
+  it("drops a fully departed squad so the live squad wins rank 1 everywhere", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Squad A", "Squad B"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p3.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p3.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p3, { peekWindow: 0, targetId: p1.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p4, { peekWindow: 1, targetId: p1.id, aimWindow: 2 });
+    expect(step.state.phase).toBe("reveal");
+
+    let current = changeParticipant(step.state, ctx, {
+      type: "left",
+      participantId: p1.id,
+    }).state;
+    current = changeParticipant(current, ctx, { type: "left", participantId: p2.id }).state;
+    const advanced = apply(current, ctx, actorFor(modGm), {
+      type: "gm_next_exchange",
+    });
+    expect(advanced.state.phase).toBe("podium");
+
+    const view = pView(advanced.state, p3);
+    expect(view.teamStandings.map((team) => [team.name, team.rank])).toEqual([
+      ["Squad B", 1],
+    ]);
+    const leaderboard = lastpeekServerModule.getLeaderboard(advanced.state);
+    expect(
+      leaderboard?.entries.map((entry) => [entry.label, entry.rank]),
+    ).toEqual([["Squad B", 1]]);
+    const commits = commitResults(advanced.effects);
+    expect(commits).toHaveLength(1);
+    const standings = commits[0]?.result.standings ?? [];
+    expect(standings.map((row) => row.participantId).sort()).toEqual(
+      [p3.id, p4.id].sort(),
+    );
+    expect(standings.every((row) => row.rank === 1 && row.teamName === "Squad B")).toBe(
+      true,
+    );
+  });
+
+  it("excludes a 0-score playing GM who flips to moderating during reveal", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, playingGm],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Squad A", "Squad B"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, [playingGm.id]: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+      gm: playingGm,
+    });
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p3.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p3.id, aimWindow: 2 });
+    step = lock(step.state, ctx, p3, { peekWindow: 0, targetId: p1.id, aimWindow: 2 });
+    step = lock(step.state, ctx, playingGm, {
+      peekWindow: 1,
+      targetId: p1.id,
+      aimWindow: 2,
+    });
+    expect(step.state.phase).toBe("reveal");
+    expect(step.state.players[playingGm.id]?.score).toBe(0);
+
+    const moderated = changeParticipant(step.state, ctx, {
+      type: "gm_changed",
+      participantId: playingGm.id,
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(moderated.state.phase).toBe("reveal");
+    expect(moderated.state.players[playingGm.id]).toBeUndefined();
+
+    const view = pView(moderated.state, p1);
+    expect(view.players.some((player) => player.id === playingGm.id)).toBe(false);
+    const squadB = view.teamStandings.find((team) => team.name === "Squad B");
+    expect(squadB?.memberIds).toEqual([p3.id]);
+    const leaderboard = lastpeekServerModule.getLeaderboard(moderated.state);
+    const squadBEntry = leaderboard?.entries.find((entry) => entry.label === "Squad B");
+    expect(squadBEntry?.memberIds).toEqual([p3.id]);
+
+    const ended = apply(moderated.state, ctx, actorFor(modGm), {
+      type: "gm_end_match",
+    });
+    const commits = commitResults(ended.effects);
+    expect(commits).toHaveLength(1);
+    const ids = (commits[0]?.result.standings ?? []).map((row) => row.participantId);
+    expect(ids).not.toContain(playingGm.id);
+    expect(ids.sort()).toEqual([p1.id, p2.id, p3.id].sort());
+  });
+
   it("keeps the 1v1 Duel format label stable while a mid-exchange joiner sits out", () => {
     const { ctx, state } = startGame({
       participants: [modGm, p1, p2],
@@ -3991,5 +4263,226 @@ describe("Last Peek · novel QA fixes", () => {
     expect(advanced.state.exchangeNumber).toBe(2);
     expect(advanced.state.formatLabel).toBe("Free-for-All");
     expect(pView(advanced.state, p1).formatLabel).toBe("Free-for-All");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 3 all-zero podium fixes                                              */
+/* -------------------------------------------------------------------------- */
+
+describe("Last Peek · Round 3 all-zero podium", () => {
+  function playScorelessExchange(
+    participants: GameParticipant[],
+    config: Partial<LastPeekConfig>,
+  ): { ctx: GameContext; state: LastPeekState; summary: string | undefined } {
+    const { ctx, state } = startGame({
+      participants,
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+        ...config,
+      },
+    });
+    // Both players peek window 1 and aim at window 0, so every shot misses.
+    let step = lock(state, ctx, p1, { peekWindow: 1, targetId: p2.id, aimWindow: 0 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p1.id, aimWindow: 0 });
+    expect(step.state.phase).toBe("reveal");
+    expect(step.state.players[p1.id]?.score).toBe(0);
+    expect(step.state.players[p2.id]?.score).toBe(0);
+    const ended = apply(step.state, ctx, actorFor(modGm), { type: "gm_end_match" });
+    expect(ended.state.phase).toBe("podium");
+    const commits = commitResults(ended.effects);
+    expect(commits).toHaveLength(1);
+    return { ctx, state: ended.state, summary: commits[0]?.result.summary };
+  }
+
+  it("reports nobody scored instead of crowning a 0-point solo champion", () => {
+    const { state, summary } = playScorelessExchange([modGm, p1, p2], {});
+    const view = pView(state, p1);
+    expect(view.phase).toBe("podium");
+    expect(summary).toBe("Last Peek complete — nobody scored!");
+    expect(summary).not.toContain("0 points");
+  });
+
+  it("reports nobody scored instead of a 0-point Tie in Squad Battle", () => {
+    const { state, summary } = playScorelessExchange([modGm, p1, p2], {
+      mode: "teams",
+      teamCount: 2,
+      teamNames: ["Red Rockets", "Blue Bolts"],
+      teamAssignments: { p1: "team-1", p2: "team-2" },
+    });
+    const view = pView(state, p1);
+    expect(view.phase).toBe("podium");
+    expect(summary).toBe("Last Peek complete — nobody scored!");
+    expect(summary).not.toContain("share the Last Peek crown");
+    expect(summary).not.toContain("claim the Last Peek crown");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 6 regressions                                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("Last Peek · Round 6 regressions", () => {
+  it("R6-06: refreshes stored awards when a podium player is kicked or changes role", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2],
+      config: {
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    // p1 lands a hit on p2; p2 misses p1.
+    let step = lock(state, ctx, p1, { peekWindow: 0, targetId: p2.id, aimWindow: 1 });
+    step = lock(step.state, ctx, p2, { peekWindow: 1, targetId: p1.id, aimWindow: 2 });
+    expect(step.state.phase).toBe("reveal");
+    expect(step.state.players[p1.id]?.hits ?? 0).toBeGreaterThan(0);
+    expect(step.state.players[p2.id]?.hits ?? 0).toBe(0);
+
+    const ended = apply(step.state, ctx, actorFor(modGm), { type: "gm_end_match" });
+    expect(ended.state.phase).toBe("podium");
+    expect(commitResults(ended.effects)).toHaveLength(1);
+    expect(awardById(ended.state.awards, "deadeye")?.participantId).toBe(p1.id);
+
+    // Kick the Deadeye winner while the podium is showing.
+    const kicked = changeParticipant(ended.state, ctx, {
+      type: "left",
+      participantId: p1.id,
+    });
+    expect(kicked.state.phase).toBe("podium");
+    expect(commitResults(kicked.effects)).toHaveLength(0);
+    expect(kicked.state.awards).toEqual([]);
+    const view = pView(kicked.state, p2);
+    expect(view.phase).toBe("podium");
+    expect(view.awards).toEqual([]);
+    expect(JSON.stringify(view.awards)).not.toContain("Ada");
+
+    // A 0-score player switching to moderating refreshes without re-committing.
+    const gmChanged = changeParticipant(kicked.state, ctx, {
+      type: "gm_changed",
+      participantId: p2.id,
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(commitResults(gmChanged.effects)).toHaveLength(0);
+    expect(gmChanged.state.phase).toBe("podium");
+    expect(gmChanged.state.awards).toEqual([]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium squad stability (QA7-01, R7-01)                                */
+/* -------------------------------------------------------------------------- */
+
+describe("Last Peek · post-podium squad stability", () => {
+  it("keeps 2v2 squad podium standings stable when a late joiner or moderating GM switches to Playing (QA7-01)", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2, p3, p4],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Foxes", "Owls"],
+        teamAssignments: { p1: 0, p2: 0, p3: 1, p4: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    const scored: LastPeekState = {
+      ...state,
+      teams: state.teams.map((team) =>
+        team.name === "Foxes"
+          ? { ...team, rawPoints: 40, score: 40 }
+          : { ...team, rawPoints: 30, score: 30 },
+      ),
+    };
+    const ended = apply(scored, ctx, actorFor(modGm), { type: "gm_end_match" });
+    expect(ended.state.phase).toBe("podium");
+    expect(pView(ended.state, p1).teamStandings[0]).toMatchObject({
+      name: "Foxes",
+      score: 40,
+      rank: 1,
+    });
+    expect(pView(ended.state, p1).teamStandings[1]).toMatchObject({
+      name: "Owls",
+      score: 30,
+      rank: 2,
+    });
+
+    // A brand-new joiner during the podium must not be seated or rescale squads.
+    const late = makeParticipant("p9", "Late");
+    const joined = changeParticipant(ended.state, ctx, {
+      type: "joined",
+      participant: late,
+    }).state;
+    expect(joined.roster["p9"]).toBeDefined();
+    expect(joined.teams.some((team) => team.memberIds.includes("p9"))).toBe(false);
+    expect(joined.teams.find((team) => team.name === "Foxes")?.score).toBe(40);
+    const afterJoin = pView(joined, p1).teamStandings;
+    expect(afterJoin[0]).toMatchObject({ name: "Foxes", score: 40, rank: 1 });
+    expect(afterJoin[1]).toMatchObject({ name: "Owls", score: 30, rank: 2 });
+
+    // A moderating GM switching to Playing during the podium must not add a
+    // ghost competitor or rescale squad scores either.
+    const gmPlaying = changeParticipant(joined, ctx, {
+      type: "gm_changed",
+      participantId: modGm.id,
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster[modGm.id]?.gmMode).toBe("playing");
+    expect(gmPlaying.teams.some((team) => team.memberIds.includes(modGm.id))).toBe(false);
+    const afterGm = pView(gmPlaying, p1).teamStandings;
+    expect(afterGm[0]).toMatchObject({ name: "Foxes", score: 40, rank: 1 });
+    expect(afterGm[1]).toMatchObject({ name: "Owls", score: 30, rank: 2 });
+    expect(lastpeekServerModule.getLeaderboard(gmPlaying)?.entries[0]).toMatchObject({
+      label: "Foxes",
+      score: 40,
+      rank: 1,
+    });
+
+    // A fresh rematch still seats the late-joined roster member.
+    const rematch = apply(gmPlaying, ctx, actorFor(modGm), { type: "gm_rematch" });
+    expect(rematch.state.playerOrder).toContain("p9");
+    expect(rematch.state.teams.some((team) => team.memberIds.includes("p9"))).toBe(true);
+  });
+
+  it("keeps a real played competitor and squad seat through Playing -> Moderating -> Playing at the podium", () => {
+    const { ctx, state } = startGame({
+      participants: [modGm, p1, p2],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Foxes", "Owls"],
+        teamAssignments: { p1: 0, p2: 1 },
+        exchangeCount: 4,
+        hotWindowEnabled: false,
+        overchargeEnabled: false,
+        autoAdvance: false,
+      },
+    });
+    const ended = apply(state, ctx, actorFor(modGm), { type: "gm_end_match" });
+    expect(ended.state.phase).toBe("podium");
+    const moderating = changeParticipant(ended.state, ctx, {
+      type: "gm_changed",
+      participantId: p1.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const restored = changeParticipant(moderating, ctx, {
+      type: "gm_changed",
+      participantId: p1.id,
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(restored.players[p1.id]).toBeDefined();
+    expect(restored.teams.find((team) => team.name === "Foxes")?.memberIds).toContain(p1.id);
+    expect(pView(restored, p1).isCompeting).toBe(true);
+    expect(pView(restored, p1).standings.map((row) => row.id)).toContain(p1.id);
   });
 });

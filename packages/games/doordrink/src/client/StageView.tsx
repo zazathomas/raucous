@@ -744,7 +744,9 @@ function StageCardActive({
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 2 }}>
-            {view.players.map((player) => {
+            {view.players
+              .filter((player) => player.isCompeting)
+              .map((player) => {
               const responded = respondedSet.has(player.id);
               return (
                 <span

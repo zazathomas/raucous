@@ -4,6 +4,7 @@ import type { Env } from "./env";
 
 const TV_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const TV_CODE_LENGTH = 4;
+const MAX_WAITING_TV_SOCKETS = 256;
 
 interface TvSocketAttachment {
   tvCode: string;
@@ -80,6 +81,17 @@ export class TvPairingDO extends DurableObject<Env> {
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const preferred = url.searchParams.get("code") ?? undefined;
       const active = this.getActiveCodes();
+      if (active.size >= MAX_WAITING_TV_SOCKETS) {
+        const pair = new WebSocketPair();
+        const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
+        this.ctx.acceptWebSocket(server);
+        try {
+          server.close(4008, "TOO_MANY_CONNECTIONS");
+        } catch {
+          /* ignore */
+        }
+        return new Response(null, { status: 101, webSocket: client });
+      }
       const normalizedPreferred = preferred ? normalizeTvCode(preferred) : "";
       const tvCode =
         isValidTvCode(normalizedPreferred) && !active.has(normalizedPreferred)

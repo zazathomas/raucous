@@ -6,7 +6,8 @@ import type {
   NaWhoSpice,
 } from "@raucous/shared";
 
-import { makeId, parseLastPeekPalette } from "./types";
+import { clampText } from "./importNormalizers";
+import { makeId, parseAcceptedLines, parseLastPeekPalette } from "./types";
 import type {
   BanterDraft,
   CharadesDraft,
@@ -540,11 +541,13 @@ export function parseBulkRiddles(
     const riddle = parts[0] ?? "";
     const answer = parts[1] ?? "";
     if (riddle.length < 4 || !answer) continue;
-    const aliasesText = (parts[2] ?? "")
-      .split(",")
-      .map((alias) => alias.trim())
-      .filter((alias) => alias.length > 0)
-      .join(", ");
+    const aliasesText = parseAcceptedLines(
+      (parts[2] ?? "")
+        .split(",")
+        .map((alias) => alias.trim())
+        .filter((alias) => alias.length > 0)
+        .join("\n"),
+    ).join("\n");
     const hint = parts[3] ?? "";
     const explanation = parts[4] ?? "";
     const category =
@@ -586,24 +589,24 @@ export function parseBulkLastPeekArenas(raw: string): LastPeekArenaDraft[] {
   for (const line of lines) {
     const parts = line.split("|").map((part) => part.trim());
     // Clamp to server schema limits so bulk-pasted rows never fail with an opaque 400.
-    const name = (parts[0] ?? "").slice(0, 60).trim();
-    const location = (parts[1] ?? "").slice(0, 80).trim();
+    const name = clampText((parts[0] ?? "").trim(), 60);
+    const location = clampText((parts[1] ?? "").trim(), 80);
     const labelsPart = parts[2] ?? "";
     if (!name || !location || !labelsPart) continue;
     const labels = labelsPart.split(",").map((label) => label.trim());
     const windowLabels: [string, string, string] = [
-      (labels[0] || "Left").slice(0, 20).trim(),
-      (labels[1] || "Center").slice(0, 20).trim(),
-      (labels[2] || "Right").slice(0, 20).trim(),
+      clampText((labels[0] || "Left").trim(), 20),
+      clampText((labels[1] || "Center").trim(), 20),
+      clampText((labels[2] || "Right").trim(), 20),
     ];
     // Extra pipes belong to the flavor line; keep an optional trailing palette column intact.
     const tail = (parts[parts.length - 1] ?? "").toLowerCase();
     const hasPaletteColumn =
       parts.length > 4 && LASTPEEK_PALETTE_KEYS.includes(tail);
-    const flavor = (hasPaletteColumn ? parts.slice(3, -1) : parts.slice(3))
-      .join("|")
-      .slice(0, 160)
-      .trim();
+    const flavor = clampText(
+      (hasPaletteColumn ? parts.slice(3, -1) : parts.slice(3)).join("|").trim(),
+      160,
+    );
     if (!flavor) continue;
     result.push({
       id: makeId("lp"),
@@ -629,13 +632,13 @@ export function parseBulkDoodleDriftPrompts(
   for (const line of lines) {
     const parts = line.split("|").map((part) => part.trim());
     // Clamp to server schema limits so bulk-pasted rows never fail with an opaque 400.
-    const prompt = (parts[0] ?? "").slice(0, 120).trim();
+    const prompt = clampText((parts[0] ?? "").trim(), 120);
     const decoysPart = parts[1] ?? "";
     if (prompt.length < 3 || !decoysPart) continue;
     const seen = new Set<string>([prompt.toLowerCase()]);
     const decoys: string[] = [];
     for (const piece of decoysPart.split(",")) {
-      const decoy = piece.trim().slice(0, 120).trim();
+      const decoy = clampText(piece.trim(), 120);
       if (decoy.length < 3) continue;
       const key = decoy.toLowerCase();
       if (seen.has(key)) continue;
@@ -650,7 +653,7 @@ export function parseBulkDoodleDriftPrompts(
       rawDifficulty === "easy" || rawDifficulty === "medium" || rawDifficulty === "hard"
         ? rawDifficulty
         : defaultDifficulty;
-    const tag = (parts[3] ?? "").slice(0, 32).trim();
+    const tag = clampText((parts[3] ?? "").trim(), 32);
     result.push({
       id: makeId("dd"),
       prompt,
@@ -697,7 +700,13 @@ export function parseBulkTaboo(
     const parts = line.split("|").map((part) => part.trim());
     const word = parts[0] ?? "";
     if (!word) continue;
-    const forbiddenText = parts[1] ?? "";
+    const forbiddenText = parseAcceptedLines(
+      (parts[1] ?? "")
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+        .join("\n"),
+    ).join("\n");
     const category =
       parts[2] && parts[2].length > 0 ? parts[2] : defaultCategory || "Naija Classics";
     const rawDifficulty = (parts[3] ?? "").toLowerCase();

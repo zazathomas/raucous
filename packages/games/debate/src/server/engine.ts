@@ -7,6 +7,7 @@ import type {
   GmMode,
   LeaderboardEntry,
   LeaderboardSnapshot,
+  TeamPreset,
 } from "@raucous/shared";
 import { DEFAULT_AVATAR_ICON_ID, DebateTopicSchema, TEAM_PRESETS } from "@raucous/shared";
 import type { z } from "zod";
@@ -83,6 +84,8 @@ export interface DebateRosterEntry {
   connected: boolean;
   /** Team the participant competed on before switching to moderating mid-game. */
   formerTeamId?: string;
+  /** True only when that former squad already had points when they stepped out. */
+  formerTeamScored?: boolean;
 }
 
 export interface DebateTeamState {
@@ -145,6 +148,8 @@ export interface DebateState {
   packTitles: string[];
   roster: DebateRosterEntry[];
   teams: DebateTeamState[];
+  /** Participants who actually competed during this match (incl. 0-pt players). */
+  playedParticipantIds: string[];
   topicPools: DebateTopicPoolState[];
   packCursor: number;
   currentTopic: DebateTopicInternal | null;
@@ -236,6 +241,7 @@ function cloneState(state: DebateState): DebateState {
     packTitles: [...state.packTitles],
     roster: state.roster.map((p) => ({ ...p })),
     teams: state.teams.map((t) => ({ ...t, memberIds: [...t.memberIds] })),
+    playedParticipantIds: [...state.playedParticipantIds],
     topicPools: state.topicPools.map((pool) => ({
       ...pool,
       deck: pool.deck.map((t) => ({ ...t })),
@@ -273,6 +279,232 @@ function findTeam(state: DebateState, id: string): DebateTeamState | undefined {
   return state.teams.find((t) => t.id === id);
 }
 
+/**
+ * True when an emptied squad still has a former member in the room who
+ * already earned points on it before switching to moderating. Kicked/left
+ * players are removed from the roster, so 0-roster ghost squads are never
+ * preserved (R4); moderating GMs who never earned points never keep a squad.
+ */
+function teamHasRetainedScoredMember(state: DebateState, teamId: string): boolean {
+  return state.roster.some(
+    (p) =>
+      !p.competing &&
+      p.formerTeamId === teamId &&
+      p.formerTeamScored === true,
+  );
+}
+
+function isRetainedScoredTeam(state: DebateState, team: DebateTeamState): boolean {
+  if (team.memberIds.length > 0) return false;
+  const score = state.entityScores[team.id] ?? team.score;
+  return score > 0 && teamHasRetainedScoredMember(state, team.id);
+}
+
+function teamFromPreset(
+  config: DebateConfig,
+  preset: TeamPreset,
+  index: number,
+): DebateTeamState {
+  const customName = config.teamNames?.[index]?.trim();
+  return {
+    id: preset.id,
+    name: customName && customName.length > 0 ? customName : preset.name,
+    colorId: preset.colorId,
+    hex: preset.hex,
+    memberIds: [],
+    score: 0,
+    lastDelta: 0,
+  };
+}
+
+function teamPresetIndex(teamId: string): number {
+  return TEAM_PRESETS.findIndex((preset) => preset.id === teamId);
+}
+
+function clearFormerTeamHistory(entry: DebateRosterEntry): void {
+  delete entry.formerTeamId;
+  entry.formerTeamScored = false;
+}
+
+/**
+ * Wipe stale team-keyed history and former-member links whenever a fresh,
+ * rebuilt, or restored squad claims a preset id.
+ */
+function clearStaleTeamHistory(
+  state: DebateState,
+  teamId: string,
+  exceptParticipantId?: string,
+): void {
+  delete state.entityScores[teamId];
+  delete state.entityLastDeltas[teamId];
+  delete state.previousRanks[teamId];
+  for (const entry of state.roster) {
+    if (entry.id === exceptParticipantId) continue;
+    if (entry.formerTeamId === teamId) clearFormerTeamHistory(entry);
+  }
+}
+
+/**
+ * Build a brand-new 0-score squad from an unused TEAM_PRESETS slot so a
+ * newcomer never inherits points from a retained score-only squad (R9-01).
+ * Falls back to a unique synthetic id if every preset is already in use.
+ */
+function createFreshTeam(state: DebateState): DebateTeamState | null {
+  const usedIds = new Set(state.teams.map((team) => team.id));
+  const presetIndex = TEAM_PRESETS.findIndex((preset) => !usedIds.has(preset.id));
+  let fresh: DebateTeamState | null = null;
+  if (presetIndex >= 0) {
+    const preset = TEAM_PRESETS[presetIndex];
+    if (preset) fresh = teamFromPreset(state.config, preset, presetIndex);
+  } else {
+    const fallback = TEAM_PRESETS[0];
+    if (!fallback) return null;
+    let suffix = state.teams.length + 1;
+    let id = `squad-${suffix}`;
+    while (usedIds.has(id)) {
+      suffix += 1;
+      id = `squad-${suffix}`;
+    }
+    fresh = {
+      ...teamFromPreset(state.config, fallback, 0),
+      id,
+      name: `${fallback.name} ${suffix}`,
+    };
+  }
+  if (!fresh) return null;
+  // A stale score keyed under a reused preset id must never revive on a fresh
+  // squad.
+  clearStaleTeamHistory(state, fresh.id);
+  return fresh;
+}
+
+/**
+ * Give a competing participant a squad. Prefer the squad they left; recreate
+ * it when it was pruned while empty (up to the configured squad count) rather
+ * than merging them into a rival squad (R2-01).
+ */
+function placeCompetingParticipant(
+  state: DebateState,
+  participantId: string,
+  formerTeamId: string | undefined,
+  isReturning = false,
+): void {
+  if (state.teams.some((team) => team.memberIds.includes(participantId))) return;
+  if (formerTeamId) {
+    const existing = state.teams.find((team) => team.id === formerTeamId);
+    if (existing) {
+      existing.memberIds.push(participantId);
+      return;
+    }
+    const competingCount = state.roster.filter((p) => p.competing).length;
+    const targetTeamCount = Math.max(
+      1,
+      Math.min(state.config.teamCount, competingCount, TEAM_PRESETS.length),
+    );
+    const presetIndex = teamPresetIndex(formerTeamId);
+    const preset = presetIndex >= 0 ? TEAM_PRESETS[presetIndex] : undefined;
+    // Retained score-only squads must not consume a slot against a returning
+    // competitor restoring their own pruned squad (R9-01).
+    const activeTeamCount = state.teams.filter(
+      (team) => teamCompetingMemberCount(state, team) > 0,
+    ).length;
+    if (preset && activeTeamCount < targetTeamCount) {
+      const restored = teamFromPreset(state.config, preset, presetIndex);
+      restored.memberIds.push(participantId);
+      state.teams.push(restored);
+      state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      // A pruned squad's leftover score belongs to departed players; never
+      // revive it for the freshly recreated squad.
+      clearStaleTeamHistory(state, restored.id, participantId);
+      return;
+    }
+  }
+  if (isReturning || state.phase === "podium") {
+    // Returning from a pruned 0-pt squad (whether formerTeamId was a synthetic
+    // `squad-N`, full active slots, OR cleared by `clearStaleTeamHistory` when a
+    // fresh/restored squad reused its preset id): never merge into a rival squad
+    // that already has points — join a 0-pt squad if mid-game, or mint a fresh
+    // 0-pt squad (and on podium, always mint a fresh 0-pt squad).
+    if (state.phase !== "podium") {
+      const zeroScoreSquads = state.teams.filter(
+        (team) => (state.entityScores[team.id] ?? team.score) === 0,
+      );
+      if (zeroScoreSquads.length > 0) {
+        let smallest = zeroScoreSquads[0]!;
+        for (const team of zeroScoreSquads) {
+          if (teamCompetingMemberCount(state, team) < teamCompetingMemberCount(state, smallest)) {
+            smallest = team;
+          }
+        }
+        smallest.memberIds.push(participantId);
+        return;
+      }
+    }
+    const fresh = createFreshTeam(state);
+    if (fresh) {
+      fresh.memberIds.push(participantId);
+      state.teams.push(fresh);
+      if (teamPresetIndex(fresh.id) >= 0) {
+        state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      }
+      return;
+    }
+  }
+  if (state.teams.length === 0) {
+    state.teams = buildTeams(
+      state.config,
+      state.roster.filter((p) => p.competing).map((p) => p.id),
+    );
+    for (const team of state.teams) {
+      clearStaleTeamHistory(state, team.id, participantId);
+    }
+    return;
+  }
+  // Never auto-balance a newcomer onto a retained score-only squad (no
+  // competing members but carried points) — they would inherit prior points
+  // (R5-05). Freshly created empty squads stay eligible for normal balancing.
+  const eligible = state.teams.filter(
+    (team) =>
+      !(
+        teamCompetingMemberCount(state, team) === 0 &&
+        (state.entityScores[team.id] ?? team.score) > 0
+      ),
+  );
+  let candidates = eligible;
+  if (candidates.length === 0) {
+    const fresh = createFreshTeam(state);
+    if (fresh) {
+      state.teams.push(fresh);
+      if (teamPresetIndex(fresh.id) >= 0) {
+        state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      }
+      candidates = [fresh];
+    }
+  }
+  let smallest = candidates[0];
+  if (!smallest) return;
+  for (const team of candidates) {
+    const count = teamCompetingMemberCount(state, team);
+    const smallestCount = teamCompetingMemberCount(state, smallest);
+    if (
+      count < smallestCount ||
+      (count === smallestCount && team.memberIds.length < smallest.memberIds.length)
+    ) {
+      smallest = team;
+    }
+  }
+  smallest.memberIds.push(participantId);
+}
+
+function teamCompetingMemberCount(state: DebateState, team: DebateTeamState): number {
+  let count = 0;
+  for (const id of team.memberIds) {
+    const entry = state.roster.find((p) => p.id === id);
+    if (entry !== undefined && entry.competing) count += 1;
+  }
+  return count;
+}
+
 function buildTeams(config: DebateConfig, competingIds: readonly string[]): DebateTeamState[] {
   if (config.mode !== "teams" || competingIds.length === 0) {
     return [];
@@ -284,18 +516,9 @@ function buildTeams(config: DebateConfig, competingIds: readonly string[]): Deba
   );
   const presets = TEAM_PRESETS.slice(0, targetCount);
 
-  const teams: DebateTeamState[] = presets.map((preset, index) => {
-    const customName = config.teamNames?.[index]?.trim();
-    return {
-      id: preset.id,
-      name: customName && customName.length > 0 ? customName : preset.name,
-      colorId: preset.colorId,
-      hex: preset.hex,
-      memberIds: [],
-      score: 0,
-      lastDelta: 0,
-    };
-  });
+  const teams: DebateTeamState[] = presets.map((preset, index) =>
+    teamFromPreset(config, preset, index),
+  );
 
   if (teams.length === 0) return [];
 
@@ -945,11 +1168,12 @@ function advanceSpeakerOrSummary(state: DebateState, effects: GameEffect[]): voi
   }
 
   if (nextIndex < state.speakerQueue.length) {
+    const wasPaused = state.paused;
     state.speakerIndex = nextIndex;
     state.currentSpeakerEntityId = state.speakerQueue[nextIndex] ?? null;
     state.currentVotes = {};
     state.phase = "speaking";
-    state.paused = false;
+    state.paused = wasPaused;
 
     effects.push({ type: "clear_timer", timerId: DEBATE_JUDGING_TIMER_ID });
     if (state.config.speakDurationSec > 0) {
@@ -959,6 +1183,9 @@ function advanceSpeakerOrSummary(state: DebateState, effects: GameEffect[]): voi
         durationMs: state.config.speakDurationSec * 1000,
         label: "Speaking timer",
       });
+    }
+    if (wasPaused) {
+      effects.push({ type: "pause_timer", timerId: DEBATE_SPEAKING_TIMER_ID });
     }
     effects.push({ type: "cue_sound", cue: "turn_start" });
     return;
@@ -970,6 +1197,29 @@ function advanceSpeakerOrSummary(state: DebateState, effects: GameEffect[]): voi
 interface PodiumOutcome {
   podium: DebatePodiumView;
   result: GameFinalResult;
+}
+
+/**
+ * True when a participant actually took part in the finished match, so a post-
+ * podium role switch never inserts a brand-new late joiner / never-competing
+ * moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedDebateMatch(state: DebateState, participantId: string): boolean {
+  if (state.playedParticipantIds.includes(participantId)) return true;
+  if ((state.participantScores[participantId] ?? 0) > 0) return true;
+  if ((state.entityScores[participantId] ?? 0) > 0) return true;
+  if (state.teams.some((team) => team.memberIds.includes(participantId))) return true;
+  const entry = state.roster.find((p) => p.id === participantId);
+  // A stale/cleared former link (or an unscored ex-member) never counts as
+  // having played a recreated squad.
+  return entry?.formerTeamId !== undefined && entry.formerTeamScored === true;
+}
+
+function rememberPlayedParticipant(state: DebateState, participantId: string): void {
+  if (state.phase === "podium") return;
+  if (!state.playedParticipantIds.includes(participantId)) {
+    state.playedParticipantIds.push(participantId);
+  }
 }
 
 function computePodiumOutcome(state: DebateState): PodiumOutcome {
@@ -999,7 +1249,7 @@ function computePodiumOutcome(state: DebateState): PodiumOutcome {
           (p) =>
             !p.competing &&
             p.formerTeamId === row.team.id &&
-            (state.participantScores[p.id] ?? 0) > 0,
+            p.formerTeamScored === true,
         )
         .map((p) => p.id);
       for (const memberId of [...memberIds, ...formerMemberIds]) {
@@ -1177,6 +1427,7 @@ export function createInitialState(
     packTitles,
     roster,
     teams,
+    playedParticipantIds: competing.map((p) => p.id),
     topicPools: pools,
     packCursor: 0,
     currentTopic: null,
@@ -1227,11 +1478,11 @@ export function handleAction(
     case "submit_verdict":
       return handleSubmitVerdict(ctx, state, actor, action.vote);
     case "gm_flip_stance":
-      return handleGmFlipStance(state, actor, action.targetId);
+      return handleGmFlipStance(ctx, state, actor, action.targetId);
     case "gm_next":
       return handleGmNext(ctx, state, actor, action.expectedPhase);
     case "gm_pause_toggle":
-      return handleGmPauseToggle(state, actor);
+      return handleGmPauseToggle(ctx, state, actor);
     case "gm_skip_topic":
       return handleGmSkipTopic(ctx, state, actor);
     default:
@@ -1300,6 +1551,9 @@ function handleFinishSpeaking(
 ): TransitionResult<DebateState> {
   if (state.phase !== "speaking") {
     return { state, error: "No debate speech is in progress right now." };
+  }
+  if (state.paused) {
+    return { state, error: "The round is paused." };
   }
   const actorEntityId = resolveEntityForParticipant(state, actor.participantId);
   const isOnActiveSide =
@@ -1372,6 +1626,7 @@ function handleSubmitVerdict(
 }
 
 function handleGmFlipStance(
+  ctx: GameContext,
   state: DebateState,
   actor: GameActor,
   targetId: string,
@@ -1396,13 +1651,13 @@ function handleGmFlipStance(
   const next = cloneState(state);
   next.stances = { ...next.stances, [targetId]: nextStance };
   delete next.stancePickerByEntityId[targetId];
-  return {
-    state: next,
-    effects: [{ type: "cue_sound", cue: "buzz" }],
-  };
+  const effects: GameEffect[] = [{ type: "cue_sound", cue: "buzz" }];
+  maybeAutoAdvanceFromStance(ctx, next, effects);
+  return { state: next, effects };
 }
 
 function handleGmPauseToggle(
+  ctx: GameContext,
   state: DebateState,
   actor: GameActor,
 ): TransitionResult<DebateState> {
@@ -1426,17 +1681,21 @@ function handleGmPauseToggle(
     };
   }
   if (state.phase === "judging") {
+    void ctx;
     const next = cloneState(state);
     next.paused = !next.paused;
-    return {
-      state: next,
-      effects: [
-        {
-          type: next.paused ? "pause_timer" : "resume_timer",
-          timerId: DEBATE_JUDGING_TIMER_ID,
-        },
-      ],
-    };
+    const effects: GameEffect[] = [];
+    if (next.paused) {
+      effects.push({ type: "pause_timer", timerId: DEBATE_JUDGING_TIMER_ID });
+    } else {
+      // Resuming must honour autoAdvanceOnAllJudged when every connected voter
+      // already locked in their verdict while the timer was paused (R4-01).
+      maybeAutoCloseJudging(next, effects);
+      if (next.phase === "judging") {
+        effects.push({ type: "resume_timer", timerId: DEBATE_JUDGING_TIMER_ID });
+      }
+    }
+    return { state: next, effects };
   }
   return { state, error: "There is no active timer to pause right now." };
 }
@@ -1575,6 +1834,7 @@ function maybeAutoAdvanceFromStance(
 
 function maybeAutoCloseJudging(next: DebateState, effects: GameEffect[]): void {
   if (next.phase !== "judging") return;
+  if (next.paused) return;
   if (!next.config.autoAdvanceOnAllJudged) return;
   if (!next.currentSpeakerEntityId) return;
   if (buildSpeakerInfo(next, next.currentSpeakerEntityId) === null) return;
@@ -1605,29 +1865,27 @@ export function handleParticipantChange(
       const entry = rosterEntryFromParticipant(event.participant);
       const existingIndex = next.roster.findIndex((p) => p.id === entry.id);
       if (existingIndex >= 0) {
+        const previous = next.roster[existingIndex];
+        if (previous?.formerTeamId && !entry.competing) {
+          entry.formerTeamId = previous.formerTeamId;
+          entry.formerTeamScored = previous.formerTeamScored === true;
+        }
+        if (next.phase === "podium" && previous) {
+          entry.competing = previous.competing;
+        }
         next.roster[existingIndex] = entry;
       } else {
+        if (next.phase === "podium") entry.competing = false;
         next.roster.push(entry);
         if (entry.competing && next.config.mode === "teams" && next.phase !== "podium") {
-          if (next.teams.length === 0) {
-            next.teams = buildTeams(
-              next.config,
-              next.roster.filter((p) => p.competing).map((p) => p.id),
-            );
-          } else if (!next.teams.some((t) => t.memberIds.includes(entry.id))) {
-            let smallest = next.teams[0];
-            if (smallest) {
-              for (const team of next.teams) {
-                if (team.memberIds.length < smallest.memberIds.length) {
-                  smallest = team;
-                }
-              }
-              smallest.memberIds.push(entry.id);
-            }
-          }
+          placeCompetingParticipant(next, entry.id, undefined);
           ensureTeamSpokespeople(next);
           syncTeamScores(next);
         }
+      }
+      if (entry.competing) rememberPlayedParticipant(next, entry.id);
+      if (next.phase === "podium") {
+        next.podium = computePodiumOutcome(next).podium;
       }
       return { state: next };
     }
@@ -1655,7 +1913,18 @@ export function handleParticipantChange(
       const wasCompeting = entry.competing;
       entry.isGm = event.isGm;
       entry.gmMode = event.gmMode;
-      entry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
+      const desiredCompeting = isCompetingParticipant({
+        isGm: event.isGm,
+        gmMode: event.gmMode,
+      });
+      entry.competing =
+        next.phase === "podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedDebateMatch(state, entry.id)
+          ? false
+          : desiredCompeting;
+      if (entry.competing) rememberPlayedParticipant(next, entry.id);
       const effects: GameEffect[] = [];
 
       if (wasCompeting && !entry.competing) {
@@ -1663,25 +1932,35 @@ export function handleParticipantChange(
         delete next.stancePickerByEntityId[entry.id];
         delete next.currentVotes[entry.id];
         if (next.config.mode === "teams") {
+          const currentTeam = next.teams.find((team) => team.memberIds.includes(entry.id));
           for (const team of next.teams) {
-            if (team.memberIds.includes(entry.id)) {
-              entry.formerTeamId = team.id;
-              team.memberIds = team.memberIds.filter((id) => id !== entry.id);
-              if (next.teamSpokespeople[team.id] === entry.id) {
-                const replacement = team.memberIds.find((id) => {
-                  const candidate = findRosterEntry(next, id);
-                  return candidate !== undefined && candidate.competing;
-                });
-                if (replacement) next.teamSpokespeople[team.id] = replacement;
-                else delete next.teamSpokespeople[team.id];
-              }
+            if (!team.memberIds.includes(entry.id)) continue;
+            team.memberIds = team.memberIds.filter((id) => id !== entry.id);
+            if (next.teamSpokespeople[team.id] === entry.id) {
+              const replacement = team.memberIds.find((id) => {
+                const candidate = findRosterEntry(next, id);
+                return candidate !== undefined && candidate.competing;
+              });
+              if (replacement) next.teamSpokespeople[team.id] = replacement;
+              else delete next.teamSpokespeople[team.id];
             }
           }
+          if (currentTeam) {
+            entry.formerTeamId = currentTeam.id;
+            entry.formerTeamScored =
+              (next.entityScores[currentTeam.id] ?? currentTeam.score) > 0;
+          } else {
+            clearFormerTeamHistory(entry);
+          }
           const removedTeamIds = next.teams
-            .filter((team) => team.memberIds.length === 0)
+            .filter(
+              (team) =>
+                team.memberIds.length === 0 && !isRetainedScoredTeam(next, team),
+            )
             .map((team) => team.id);
           if (removedTeamIds.length > 0) {
-            next.teams = next.teams.filter((team) => team.memberIds.length > 0);
+            const removedSet = new Set(removedTeamIds);
+            next.teams = next.teams.filter((team) => !removedSet.has(team.id));
             for (const id of removedTeamIds) {
               delete next.stances[id];
               delete next.stancePickerByEntityId[id];
@@ -1693,24 +1972,13 @@ export function handleParticipantChange(
         maybeAutoAdvanceFromStance(ctx, next, effects);
         maybeAutoCloseJudging(next, effects);
       } else if (!wasCompeting && entry.competing) {
-        delete entry.formerTeamId;
-        if (next.config.mode === "teams" && next.phase !== "podium") {
-          if (next.teams.length === 0) {
-            next.teams = buildTeams(
-              next.config,
-              next.roster.filter((p) => p.competing).map((p) => p.id),
-            );
-          } else if (!next.teams.some((t) => t.memberIds.includes(entry.id))) {
-            let smallest = next.teams[0];
-            if (smallest) {
-              for (const team of next.teams) {
-                if (team.memberIds.length < smallest.memberIds.length) {
-                  smallest = team;
-                }
-              }
-              smallest.memberIds.push(entry.id);
-            }
-          }
+        const formerTeamId = entry.formerTeamId;
+        clearFormerTeamHistory(entry);
+        if (
+          next.config.mode === "teams" &&
+          (next.phase !== "podium" || hasPlayedDebateMatch(state, entry.id))
+        ) {
+          placeCompetingParticipant(next, entry.id, formerTeamId, true);
           ensureTeamSpokespeople(next);
           syncTeamScores(next);
         }
@@ -1718,6 +1986,9 @@ export function handleParticipantChange(
       }
 
       void wasCompeting;
+      if (next.phase === "podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1750,16 +2021,23 @@ export function handleParticipantChange(
           }
         }
         const removedTeamIds = next.teams
-          .filter((team) => team.memberIds.length === 0)
+          .filter(
+            (team) => team.memberIds.length === 0 && !isRetainedScoredTeam(next, team),
+          )
           .map((team) => team.id);
         if (removedTeamIds.length > 0) {
-          next.teams = next.teams.filter((team) => team.memberIds.length > 0);
+          const removedSet = new Set(removedTeamIds);
+          next.teams = next.teams.filter((team) => !removedSet.has(team.id));
           for (const id of removedTeamIds) {
             delete next.stances[id];
             delete next.stancePickerByEntityId[id];
             delete next.teamSpokespeople[id];
           }
         }
+      }
+
+      if (next.phase === "podium") {
+        next.podium = computePodiumOutcome(next).podium;
       }
 
       const effects: GameEffect[] = [];
@@ -2108,7 +2386,7 @@ export function projectState(state: DebateState, viewer: StateViewer): DebateVie
     viewer.participantId === currentSpeaker.speakerParticipantId;
 
   const canFinishSpeaking =
-    state.phase === "speaking" && (anyGm || isOnActiveSide);
+    state.phase === "speaking" && !state.paused && (anyGm || isOnActiveSide);
 
   const eligibleVoters = state.phase === "judging" ? getEligibleVoters(state) : [];
   const eligibleVoterIds = eligibleVoters.map((entry) => entry.id);

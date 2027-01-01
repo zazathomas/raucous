@@ -16,7 +16,7 @@ import {
   ROUND_TYPE_OPTIONS,
   SPICE_OPTIONS,
 } from "./gameMeta";
-import { parseForbiddenInput } from "./types";
+import { parseAcceptedLines } from "./types";
 import type {
   BanterDraft,
   DoodleDriftPromptDraft,
@@ -278,15 +278,16 @@ export function RiddleCardEditor({
         </div>
         <div>
           <label className={LABEL_CLASS} htmlFor={"rd-aliases-" + item.id}>
-            Accepted aliases (comma separated)
+            Accepted aliases (one per line)
           </label>
-          <input
+          <textarea
             id={"rd-aliases-" + item.id}
             value={item.aliasesText}
             onChange={(event) => onChange({ aliasesText: event.target.value })}
-            placeholder="map, world map, atlas"
+            placeholder={"map\nworld map\natlas"}
             maxLength={200}
-            className={INPUT_CLASS}
+            rows={2}
+            className={TEXTAREA_CLASS}
           />
         </div>
       </div>
@@ -718,7 +719,7 @@ export function TabooCardEditor({
   onChange: (patch: Partial<TabooDraft>) => void;
   onRemove: () => void;
 }): JSX.Element {
-  const forbidden = parseForbiddenInput(item.forbiddenText);
+  const forbidden = parseAcceptedLines(item.forbiddenText);
   const countOk = forbidden.length >= 3 && forbidden.length <= 6;
 
   return (
@@ -763,7 +764,7 @@ export function TabooCardEditor({
           rows={2}
           value={item.forbiddenText}
           onChange={(event) => onChange({ forbiddenText: event.target.value })}
-          placeholder="Party, Rice, Stew, Naija"
+          placeholder={"Party\nRice\nStew\nNaija"}
           className={TEXTAREA_CLASS}
         />
         <p
@@ -775,7 +776,7 @@ export function TabooCardEditor({
           <span className="font-semibold tabular-nums">
             {forbidden.length} {forbidden.length === 1 ? "word" : "words"}
           </span>
-          <span>· separate with commas or new lines · needs 3 to 6</span>
+          <span>· one per line · needs 3 to 6</span>
         </p>
       </div>
 

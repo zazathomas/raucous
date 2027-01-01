@@ -785,7 +785,7 @@ export function SetupPanel({
           >
             <Users size={18} />
             <span style={{ fontSize: 15 }}>Teams</span>
-            <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.8 }}>
+            <span style={{ fontSize: 11, fontWeight: 600 }}>
               Two to four squads trade turns
             </span>
           </button>
@@ -808,7 +808,7 @@ export function SetupPanel({
           >
             <Sparkles size={18} />
             <span style={{ fontSize: 15 }}>Free-for-All</span>
-            <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.8 }}>
+            <span style={{ fontSize: 11, fontWeight: 600 }}>
               Actors &amp; guessers both score +1
             </span>
           </button>

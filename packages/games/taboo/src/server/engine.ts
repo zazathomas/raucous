@@ -80,6 +80,10 @@ export interface TabooRosterEntry {
   gmMode: GmMode;
   competing: boolean;
   connected: boolean;
+  /** Squad the participant competed on before switching to moderating mid-game. */
+  formerTeamId?: string;
+  /** True only when that former squad already had points when they stepped out. */
+  formerTeamScored?: boolean;
 }
 
 export interface TabooTeamState {
@@ -109,6 +113,8 @@ export interface TabooState {
   packTitles: string[];
   roster: TabooRosterEntry[];
   teams: TabooTeamState[];
+  /** Participants who actually competed during this match (incl. 0-pt players). */
+  playedParticipantIds: string[];
   /** Team ids, one per scheduled turn (rounds × teams). */
   turnQueue: string[];
   turnIndex: number;
@@ -132,6 +138,8 @@ export interface TabooState {
   totalPassed: number;
   bestTurnPoints: number;
   bestTurnTeamId: string | null;
+  /** Best single-turn delta recorded per team id, cleared when a squad retires. */
+  bestTurnByTeam: Record<string, number>;
   turnStartScores: Record<string, number>;
   previousRanks: Record<string, number>;
   lastDeltas: Record<string, number>;
@@ -193,6 +201,7 @@ function cloneState(state: TabooState): TabooState {
     packTitles: [...state.packTitles],
     roster: state.roster.map((p) => ({ ...p })),
     teams: state.teams.map((t) => ({ ...t, memberIds: [...t.memberIds] })),
+    playedParticipantIds: [...state.playedParticipantIds],
     turnQueue: [...state.turnQueue],
     teamTurnCursors: { ...state.teamTurnCursors },
     deck: state.deck.map(cloneCard),
@@ -201,6 +210,7 @@ function cloneState(state: TabooState): TabooState {
     turnHistory: state.turnHistory.map((r) => ({ ...r })),
     lastBuzz: state.lastBuzz ? { ...state.lastBuzz } : null,
     buzzCounts: { ...state.buzzCounts },
+    bestTurnByTeam: { ...state.bestTurnByTeam },
     turnStartScores: { ...state.turnStartScores },
     previousRanks: { ...state.previousRanks },
     lastDeltas: { ...state.lastDeltas },
@@ -232,6 +242,99 @@ function createTeamFromPreset(
     score: 0,
     lastTurnDelta: 0,
   };
+}
+
+function teamPresetIndex(teamId: string): number {
+  return TEAM_PRESETS.findIndex((preset) => preset.id === teamId);
+}
+
+function clearFormerTeamHistory(entry: TabooRosterEntry): void {
+  delete entry.formerTeamId;
+  entry.formerTeamScored = false;
+}
+
+/** Keep derived Best Turn fields in sync with the live squads' best-turn map. */
+function syncBestTurn(state: TabooState): void {
+  let bestPoints = 0;
+  let bestTeamId: string | null = null;
+  for (const team of state.teams) {
+    const points = state.bestTurnByTeam[team.id] ?? 0;
+    if (points > bestPoints) {
+      bestPoints = points;
+      bestTeamId = team.id;
+    }
+  }
+  state.bestTurnPoints = bestPoints;
+  state.bestTurnTeamId = bestTeamId;
+}
+
+function clearStaleTeamHistory(
+  state: TabooState,
+  teamId: string,
+  exceptParticipantId?: string,
+): void {
+  delete state.previousRanks[teamId];
+  delete state.lastDeltas[teamId];
+  delete state.turnStartScores[teamId];
+  delete state.bestTurnByTeam[teamId];
+  for (const entry of state.roster) {
+    if (entry.id === exceptParticipantId) continue;
+    if (entry.formerTeamId === teamId) clearFormerTeamHistory(entry);
+  }
+  if (state.currentTeamId === teamId) {
+    state.currentTeamId = null;
+  }
+  syncBestTurn(state);
+}
+
+/**
+ * Record a moderator's old squad only once the match has started, and only mark
+ * it as scored when that squad actually had points at the moment they stepped
+ * out. Intro-only moderators never earn a former-team link.
+ */
+function recordModeratorFormerTeam(
+  state: TabooState,
+  entry: TabooRosterEntry,
+  prevTeam: TabooTeamState | undefined,
+): void {
+  if (state.phase === "intro" || !prevTeam) {
+    clearFormerTeamHistory(entry);
+    return;
+  }
+  entry.formerTeamId = prevTeam.id;
+  entry.formerTeamScored = prevTeam.score > 0;
+}
+
+/**
+ * Build a brand-new 0-score squad from an unused TEAM_PRESETS slot so a
+ * newcomer never inherits points from a retained score-only squad (R9-01).
+ * Falls back to a unique synthetic id if every preset is already in use.
+ */
+function createFreshSquad(state: TabooState): TabooTeamState | null {
+  const usedIds = new Set(state.teams.map((team) => team.id));
+  const presetIndex = TEAM_PRESETS.findIndex((preset) => !usedIds.has(preset.id));
+  let fresh: TabooTeamState | null = null;
+  if (presetIndex >= 0) {
+    const preset = TEAM_PRESETS[presetIndex];
+    if (preset) fresh = createTeamFromPreset(preset, state.config, presetIndex);
+  } else {
+    const fallback = TEAM_PRESETS[0];
+    if (!fallback) return null;
+    let suffix = state.teams.length + 1;
+    let id = `squad-${suffix}`;
+    while (usedIds.has(id)) {
+      suffix += 1;
+      id = `squad-${suffix}`;
+    }
+    fresh = {
+      ...createTeamFromPreset(fallback, state.config, 0),
+      id,
+      name: `${fallback.name} ${suffix}`,
+    };
+  }
+  if (!fresh) return null;
+  clearStaleTeamHistory(state, fresh.id);
+  return fresh;
 }
 
 function buildTeams(
@@ -297,6 +400,9 @@ function assignParticipantToSmallestTeam(state: TabooState, participantId: strin
   if (state.teams.length === 0) {
     const competing = state.roster.filter((p) => p.competing);
     state.teams = buildTeams(state.config, competing);
+    for (const team of state.teams) {
+      clearStaleTeamHistory(state, team.id);
+    }
     return;
   }
   if (state.teams.some((team) => team.memberIds.includes(participantId))) return;
@@ -308,14 +414,150 @@ function assignParticipantToSmallestTeam(state: TabooState, participantId: strin
     return;
   }
 
-  let smallest = state.teams[0];
+  // Never auto-balance a newcomer onto a retained score-only squad (no
+  // competing members but carried points) — they would inherit prior points
+  // (R5-05). Freshly created empty squads stay eligible for normal balancing.
+  const eligible = state.teams.filter(
+    (team) => !(teamCompetingMemberCount(state, team) === 0 && team.score > 0),
+  );
+  let candidates = eligible;
+  if (candidates.length === 0) {
+    const fresh = createFreshSquad(state);
+    if (fresh) {
+      state.teams.push(fresh);
+      if (teamPresetIndex(fresh.id) >= 0) {
+        state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      }
+      candidates = [fresh];
+    }
+  }
+  let smallest = candidates[0];
   if (!smallest) return;
-  for (const team of state.teams) {
-    if (team.memberIds.length < smallest.memberIds.length) {
+  for (const team of candidates) {
+    const count = teamCompetingMemberCount(state, team);
+    const smallestCount = teamCompetingMemberCount(state, smallest);
+    if (
+      count < smallestCount ||
+      (count === smallestCount && team.memberIds.length < smallest.memberIds.length)
+    ) {
       smallest = team;
     }
   }
   smallest.memberIds.push(participantId);
+}
+
+function teamCompetingMemberCount(state: TabooState, team: TabooTeamState): number {
+  let count = 0;
+  for (const id of team.memberIds) {
+    const entry = state.roster.find((p) => p.id === id);
+    if (entry !== undefined && entry.competing) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Give a participant returning from moderating back to playing their original
+ * squad. Prefer the squad they left; if it was pruned while empty, recreate it
+ * (up to the configured squad count) instead of collapsing two squads into one.
+ */
+function placeReturningCompetitor(
+  state: TabooState,
+  participantId: string,
+  formerTeamId: string | undefined,
+  isReturning = true,
+): void {
+  if (state.teams.some((team) => team.memberIds.includes(participantId))) return;
+  if (formerTeamId) {
+    const existing = state.teams.find((team) => team.id === formerTeamId);
+    if (existing) {
+      existing.memberIds.push(participantId);
+      return;
+    }
+    const competingCount = state.roster.filter((p) => p.competing).length;
+    const targetTeamCount = Math.max(
+      1,
+      Math.min(state.config.teamCount, competingCount, TEAM_PRESETS.length),
+    );
+    const presetIndex = teamPresetIndex(formerTeamId);
+    const preset = presetIndex >= 0 ? TEAM_PRESETS[presetIndex] : undefined;
+    // Retained score-only squads must not consume a slot against a returning
+    // competitor restoring their own pruned squad (R9-01).
+    const activeTeamCount = state.teams.filter(
+      (team) => teamCompetingMemberCount(state, team) > 0,
+    ).length;
+    if (preset && activeTeamCount < targetTeamCount) {
+      const restored = createTeamFromPreset(preset, state.config, presetIndex);
+      restored.memberIds.push(participantId);
+      state.teams.push(restored);
+      state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      // Clear stale links for OTHER roster entries, never the returning player.
+      clearStaleTeamHistory(state, restored.id, participantId);
+      return;
+    }
+  }
+  if (isReturning || state.phase === "final_podium") {
+    // Returning from a pruned 0-pt squad (whether formerTeamId was a synthetic
+    // `squad-N`, full active slots, OR cleared by `clearStaleTeamHistory` when a
+    // fresh/restored squad reused its preset id): never merge into a rival squad
+    // that already has points — join a 0-pt squad if mid-game, or mint a fresh
+    // 0-pt squad (and on final_podium, always mint a fresh 0-pt squad).
+    if (state.phase !== "final_podium") {
+      const zeroScoreSquads = state.teams.filter((team) => team.score === 0);
+      if (zeroScoreSquads.length > 0) {
+        let smallest = zeroScoreSquads[0]!;
+        for (const team of zeroScoreSquads) {
+          if (teamCompetingMemberCount(state, team) < teamCompetingMemberCount(state, smallest)) {
+            smallest = team;
+          }
+        }
+        smallest.memberIds.push(participantId);
+        return;
+      }
+    }
+    const fresh = createFreshSquad(state);
+    if (fresh) {
+      fresh.memberIds.push(participantId);
+      state.teams.push(fresh);
+      if (teamPresetIndex(fresh.id) >= 0) {
+        state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      }
+      return;
+    }
+  }
+  assignParticipantToSmallestTeam(state, participantId);
+}
+
+/**
+ * True when a still-in-room former member of the squad switched to moderating
+ * after the squad earned points, so the scored squad must stay on the board.
+ */
+function teamHasRetainedScorer(state: TabooState, teamId: string): boolean {
+  return state.roster.some(
+    (p) =>
+      p.formerTeamId === teamId &&
+      p.formerTeamScored === true &&
+      !p.competing,
+  );
+}
+
+/** Roster members still credited for a squad's score (R3-01). */
+function creditedMemberIdsForTeam(state: TabooState, team: TabooTeamState): string[] {
+  const ids = new Set<string>();
+  for (const id of team.memberIds) {
+    if (state.roster.some((p) => p.id === id)) ids.add(id);
+  }
+  if (team.score > 0) {
+    for (const p of state.roster) {
+      if (
+        p.formerTeamId === team.id &&
+        p.formerTeamScored === true &&
+        !p.competing
+      ) {
+        ids.add(p.id);
+      }
+    }
+  }
+  return [...ids];
 }
 
 /** Re-expand and rebalance teams against the competing roster (intro/start only). */
@@ -326,7 +568,19 @@ function syncTeamsWithRoster(state: TabooState): void {
       return entry !== undefined && entry.competing;
     });
   }
-  state.teams = state.teams.filter((team) => team.memberIds.length > 0);
+  const keptTeams: TabooTeamState[] = [];
+  for (const team of state.teams) {
+    if (
+      team.memberIds.length > 0 ||
+      (team.score > 0 && teamHasRetainedScorer(state, team.id))
+    ) {
+      keptTeams.push(team);
+    } else {
+      delete state.bestTurnByTeam[team.id];
+    }
+  }
+  state.teams = keptTeams;
+  syncBestTurn(state);
 
   const competing = state.roster.filter((p) => p.competing);
   const targetCount = Math.max(
@@ -340,6 +594,7 @@ function syncTeamsWithRoster(state: TabooState): void {
     if (presetIndex < 0) break;
     const preset = TEAM_PRESETS[presetIndex];
     if (!preset) break;
+    clearStaleTeamHistory(state, preset.id);
     state.teams.push(createTeamFromPreset(preset, state.config, presetIndex));
   }
 
@@ -468,6 +723,17 @@ function builtinFallbackCards(packId?: string): TabooCard[] {
   return pack.items.filter((item) => isPlayableTabooCard(item)).map(cloneCard);
 }
 
+/**
+ * Cards from the configured pack(s), used to recycle the deck once every card
+ * has been played. Built-in fallback cards are only a last resort for an empty
+ * custom pack — never injected just because a tiny custom pack ran out.
+ */
+function configuredPackCards(ctx: GameContext, config: TabooConfig): TabooCard[] {
+  const { cards } = loadDeckCards(ctx, config);
+  if (cards.length > 0) return cards;
+  return builtinFallbackCards(config.packIds[0]);
+}
+
 function loadDeckCards(
   ctx: GameContext,
   config: TabooConfig,
@@ -532,7 +798,7 @@ function drawOpeningCard(state: TabooState, ctx: GameContext): TabooCard | null 
       deck = shuffleArray(discard, ctx.random);
       discard = [];
     } else {
-      const fallback = builtinFallbackCards(state.config.packIds[0]);
+      const fallback = configuredPackCards(ctx, state.config);
       if (fallback.length === 0) return null;
       deck = shuffleArray(fallback, ctx.random);
     }
@@ -558,13 +824,17 @@ function drawNextCardAfterResolution(
   let discard = state.discard;
 
   if (deck.length === 0) {
-    if (discard.length > 0) {
+    const hasOtherDiscard = discard.some((card) => card.id !== resolvedCard.id);
+    if (hasOtherDiscard) {
       deck = shuffleArray(discard, ctx.random);
       discard = [];
     } else {
-      const fallback = builtinFallbackCards(state.config.packIds[0]);
+      // Deck and discard are empty (or only hold the just-resolved card):
+      // recycle the configured pack's cards instead of injecting built-ins.
+      const fallback = configuredPackCards(ctx, state.config);
       if (fallback.length === 0) return null;
       deck = shuffleArray(fallback, ctx.random);
+      discard = [];
     }
   }
 
@@ -578,12 +848,14 @@ function drawNextCardAfterResolution(
       deck[swapIndex] = first;
     }
   } else if (deck.length === 1 && deck[0]?.id === resolvedCard.id) {
-    const alternatives = builtinFallbackCards(state.config.packIds[0]).filter(
+    const alternatives = configuredPackCards(ctx, state.config).filter(
       (card) => card.id !== resolvedCard.id,
     );
-    const extra = alternatives[Math.floor(ctx.random() * alternatives.length)];
-    if (extra) {
-      deck = [...deck, cloneCard(extra)];
+    if (alternatives.length > 0) {
+      const extra = alternatives[Math.floor(ctx.random() * alternatives.length)];
+      if (extra) {
+        deck = [...deck, cloneCard(extra)];
+      }
     }
   }
 
@@ -613,10 +885,11 @@ function enterTurnSummary(state: TabooState): void {
     const team = state.teams.find((t) => t.id === state.currentTeamId);
     if (team) {
       const delta = team.score - (state.turnStartScores[team.id] ?? 0);
-      if (delta > state.bestTurnPoints) {
-        state.bestTurnPoints = delta;
-        state.bestTurnTeamId = team.id;
-      }
+      state.bestTurnByTeam = {
+        ...state.bestTurnByTeam,
+        [team.id]: Math.max(state.bestTurnByTeam[team.id] ?? 0, delta),
+      };
+      syncBestTurn(state);
     }
   }
 }
@@ -624,6 +897,21 @@ function enterTurnSummary(state: TabooState): void {
 interface PodiumOutcome {
   podium: TabooPodiumView;
   result: GameFinalResult;
+}
+
+/**
+ * True when a participant actually took part in the finished match, so a post-
+ * podium role switch never inserts a brand-new late joiner / never-competing
+ * moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedTabooMatch(state: TabooState, participantId: string): boolean {
+  if (state.playedParticipantIds.includes(participantId)) return true;
+  if (state.teams.some((team) => team.memberIds.includes(participantId))) return true;
+  const entry = state.roster.find((p) => p.id === participantId);
+  // Only a still-current former link to a squad that actually scored counts;
+  // intro-only moderators (even if they buzzed as referee) and cleared/zero-score
+  // ex-members never do.
+  return entry?.formerTeamId !== undefined && entry.formerTeamScored === true;
 }
 
 function computePodiumOutcome(state: TabooState): PodiumOutcome {
@@ -636,7 +924,7 @@ function computePodiumOutcome(state: TabooState): PodiumOutcome {
 
   for (const row of rankedTeams) {
     const team = row.team;
-    const memberIds = team.memberIds.filter((id) => state.roster.some((p) => p.id === id));
+    const memberIds = creditedMemberIdsForTeam(state, team);
     for (const memberId of memberIds) {
       standings.push({
         participantId: memberId,
@@ -657,6 +945,9 @@ function computePodiumOutcome(state: TabooState): PodiumOutcome {
   if (winnerNames.length === 0) {
     winnerLabel = "No winner";
     summary = "No teams were on the board — rematch time!";
+  } else if (topScore <= 0) {
+    winnerLabel = "No points scored";
+    summary = "No team landed a point this game — rematch time!";
   } else if (winnerNames.length === 1) {
     winnerLabel = winnerNames[0] ?? "No winner";
     summary = `${winnerNames[0] ?? "Nobody"} won with ${topScore} ${topScore === 1 ? "point" : "points"}!`;
@@ -683,14 +974,20 @@ function computePodiumOutcome(state: TabooState): PodiumOutcome {
     });
   }
 
-  if (state.bestTurnPoints > 0 && state.bestTurnTeamId) {
-    const bestTeam = state.teams.find((team) => team.id === state.bestTurnTeamId);
-    if (bestTeam) {
-      highlights.push({
-        label: "Best Turn",
-        value: `${bestTeam.name} (+${state.bestTurnPoints})`,
-      });
+  let bestTurnTeam: TabooTeamState | undefined;
+  let bestTurnPoints = 0;
+  for (const team of state.teams) {
+    const points = state.bestTurnByTeam[team.id] ?? 0;
+    if (points > bestTurnPoints) {
+      bestTurnPoints = points;
+      bestTurnTeam = team;
     }
+  }
+  if (bestTurnTeam && bestTurnPoints > 0) {
+    highlights.push({
+      label: "Best Turn",
+      value: `${bestTurnTeam.name} (+${bestTurnPoints})`,
+    });
   }
 
   highlights.push({
@@ -730,18 +1027,37 @@ function finishGame(state: TabooState, effects: GameEffect[]): void {
 /* Roster / team event helpers                                                */
 /* -------------------------------------------------------------------------- */
 
+function rememberPlayedParticipant(state: TabooState, participantId: string): void {
+  if (state.phase === "intro" || state.phase === "final_podium") return;
+  if (!state.playedParticipantIds.includes(participantId)) {
+    state.playedParticipantIds.push(participantId);
+  }
+}
+
 function addCompetingParticipant(state: TabooState, participantId: string): void {
-  if (state.phase === "final_podium") return;
+  // Brand-new late joiners and never-competing moderators never enter the
+  // finished match, but a real played competitor restored on the podium keeps
+  // their squad membership and credited standings (R8-02).
+  if (state.phase === "final_podium" && !hasPlayedTabooMatch(state, participantId)) {
+    return;
+  }
+  const entry = state.roster.find((p) => p.id === participantId);
+  const formerTeamId = entry?.formerTeamId;
+  const isReturning =
+    Boolean(formerTeamId) || state.playedParticipantIds.includes(participantId);
+  if (entry) clearFormerTeamHistory(entry);
 
   if (state.phase === "intro") {
-    void participantId;
+    if (formerTeamId) {
+      placeReturningCompetitor(state, participantId, formerTeamId, true);
+    }
     syncTeamsWithRoster(state);
     rebuildIntroQueue(state);
     return;
   }
 
   if (!state.teams.some((team) => team.memberIds.includes(participantId))) {
-    assignParticipantToSmallestTeam(state, participantId);
+    placeReturningCompetitor(state, participantId, formerTeamId, isReturning);
   }
   if (
     state.phase === "handoff" &&
@@ -762,7 +1078,19 @@ function removeCompetitorFromGame(
   for (const team of state.teams) {
     team.memberIds = team.memberIds.filter((id) => id !== participantId);
   }
-  state.teams = state.teams.filter((team) => team.memberIds.length > 0);
+  const keptTeams: TabooTeamState[] = [];
+  for (const team of state.teams) {
+    if (
+      team.memberIds.length > 0 ||
+      (team.score > 0 && teamHasRetainedScorer(state, team.id))
+    ) {
+      keptTeams.push(team);
+    } else {
+      delete state.bestTurnByTeam[team.id];
+    }
+  }
+  state.teams = keptTeams;
+  syncBestTurn(state);
 
   if (state.phase === "intro") {
     rebuildIntroQueue(state);
@@ -798,6 +1126,12 @@ function removeCompetitorFromGame(
   if (state.phase === "turn") {
     enterTurnSummary(state);
     state.currentClueGiverId = null;
+    if (
+      state.currentTeamId &&
+      !state.teams.some((team) => team.id === state.currentTeamId)
+    ) {
+      state.currentTeamId = null;
+    }
     effects.push({ type: "clear_timer", timerId: TABOO_TURN_TIMER_ID });
     effects.push({ type: "cue_sound", cue: "buzz" });
     return { effects };
@@ -853,6 +1187,7 @@ export function createInitialState(
     packTitles,
     roster,
     teams,
+    playedParticipantIds: [],
     turnQueue,
     turnIndex: 0,
     completedTurns: 0,
@@ -872,6 +1207,7 @@ export function createInitialState(
     totalPassed: 0,
     bestTurnPoints: 0,
     bestTurnTeamId: null,
+    bestTurnByTeam: {},
     turnStartScores: {},
     previousRanks: {},
     lastDeltas: {},
@@ -910,7 +1246,7 @@ export function handleAction(
     case "end_turn":
       return handleEndTurn(state, actor, action.expectedPhase);
     case "next_turn":
-      return handleNextTurn(state, actor, action.expectedPhase);
+      return handleNextTurn(state, actor, action.expectedPhase, action.expectedTurnIndex);
     case "end_game":
       return handleEndGame(state, actor);
     case "gm_shuffle_teams":
@@ -974,6 +1310,10 @@ function handleStartGame(
     return { state, error: "At least one competing player is needed to start." };
   }
 
+  next.playedParticipantIds = next.roster
+    .filter((p) => p.competing)
+    .map((p) => p.id);
+
   return { state: next };
 }
 
@@ -1001,7 +1341,7 @@ function handleStartTurn(
   if (!clueGiver.connected) {
     return {
       state,
-      error: "Wait for the clue-giver to reconnect, swap clue-giver, or skip to the next team.",
+      error: "Wait for the clue-giver to reconnect or skip to the next team.",
     };
   }
   if (actor.participantId !== state.currentClueGiverId && !actor.isGm) {
@@ -1317,6 +1657,22 @@ function handleResumeTimer(state: TabooState, actor: GameActor): TransitionResul
   }
   const next = cloneState(state);
   next.paused = false;
+  const clueGiver = next.currentClueGiverId
+    ? next.roster.find((p) => p.id === next.currentClueGiverId)
+    : undefined;
+  if (!clueGiver || !clueGiver.connected) {
+    // The clue-giver went offline while the turn was paused — close it cleanly
+    // instead of resuming a turn nobody can lead.
+    enterTurnSummary(next);
+    next.currentClueGiverId = null;
+    return {
+      state: next,
+      effects: [
+        { type: "clear_timer", timerId: TABOO_TURN_TIMER_ID },
+        { type: "cue_sound", cue: "buzz" },
+      ],
+    };
+  }
   return { state: next, effects: [{ type: "resume_timer", timerId: TABOO_TURN_TIMER_ID }] };
 }
 
@@ -1349,6 +1705,7 @@ function handleNextTurn(
   state: TabooState,
   actor: GameActor,
   expectedPhase?: TabooPhase,
+  expectedTurnIndex?: number,
 ): TransitionResult<TabooState> {
   if (!actor.isGm) {
     return { state, error: "Only a GM can advance the game." };
@@ -1356,11 +1713,28 @@ function handleNextTurn(
   if (expectedPhase !== undefined && expectedPhase !== state.phase) {
     return { state };
   }
+  if (expectedTurnIndex !== undefined && expectedTurnIndex !== state.turnIndex) {
+    // Stale double-tap from an earlier turn — drop it quietly.
+    return { state };
+  }
   if (state.phase === "final_podium") {
     return { state, error: "The game is already finished." };
   }
   if (state.phase !== "turn_summary" && state.phase !== "handoff") {
     return { state, error: "Finish the current turn before continuing." };
+  }
+  if (expectedTurnIndex === undefined && state.phase === "handoff") {
+    // Legacy callers without a turn-index guard may only skip a handoff whose
+    // clue-giver is offline, never an active connected clue-giver.
+    const clueGiver = state.currentClueGiverId
+      ? state.roster.find((p) => p.id === state.currentClueGiverId)
+      : undefined;
+    if (clueGiver?.connected) {
+      return {
+        state,
+        error: "The clue-giver is connected — wait for them to start the turn.",
+      };
+    }
   }
 
   const next = cloneState(state);
@@ -1425,6 +1799,7 @@ function handleGmShuffleTeams(
     if (presetIndex < 0) break;
     const preset = TEAM_PRESETS[presetIndex];
     if (!preset) break;
+    clearStaleTeamHistory(next, preset.id);
     teams.push(createTeamFromPreset(preset, next.config, presetIndex));
     usedIds.add(preset.id);
   }
@@ -1528,19 +1903,43 @@ export function handleParticipantChange(
       const existingIndex = next.roster.findIndex((p) => p.id === entry.id);
       if (existingIndex >= 0) {
         const previous = next.roster[existingIndex];
+        const currentTeam = next.teams.find((team) => team.memberIds.includes(entry.id));
+        if (!entry.competing) {
+          if (currentTeam) {
+            recordModeratorFormerTeam(next, entry, currentTeam);
+          } else if (previous?.formerTeamId) {
+            entry.formerTeamId = previous.formerTeamId;
+            entry.formerTeamScored = previous.formerTeamScored === true;
+          }
+        } else if (previous?.formerTeamId) {
+          entry.formerTeamId = previous.formerTeamId;
+          entry.formerTeamScored = previous.formerTeamScored === true;
+        }
+        if (next.phase === "final_podium" && previous) {
+          entry.competing = previous.competing;
+        }
         next.roster[existingIndex] = entry;
         if (previous && previous.competing && !entry.competing) {
           const { effects } = removeCompetitorFromGame(next, entry.id);
+          if (next.phase === "final_podium") {
+            next.podium = computePodiumOutcome(next).podium;
+          }
           return { state: next, effects: effects.length > 0 ? effects : undefined };
         }
         if (previous && !previous.competing && entry.competing) {
           addCompetingParticipant(next, entry.id);
         }
+        if (entry.competing) rememberPlayedParticipant(next, entry.id);
       } else {
+        if (next.phase === "final_podium") entry.competing = false;
         next.roster.push(entry);
         if (entry.competing) {
           addCompetingParticipant(next, entry.id);
+          rememberPlayedParticipant(next, entry.id);
         }
+      }
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
       }
       return { state: next };
     }
@@ -1563,6 +1962,11 @@ export function handleParticipantChange(
 
       if (next.currentClueGiverId === event.participantId) {
         if (next.phase === "turn") {
+          if (next.paused) {
+            // GM-paused turn: leave it intact so the host decides how to proceed;
+            // resuming with an offline clue-giver closes it gracefully.
+            return { state: next };
+          }
           enterTurnSummary(next);
           return {
             state: next,
@@ -1594,14 +1998,34 @@ export function handleParticipantChange(
       const wasCompeting = nextEntry.competing;
       nextEntry.isGm = event.isGm;
       nextEntry.gmMode = event.gmMode;
-      nextEntry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
+      const desiredCompeting = isCompetingParticipant({
+        isGm: event.isGm,
+        gmMode: event.gmMode,
+      });
+      nextEntry.competing =
+        next.phase === "final_podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedTabooMatch(state, nextEntry.id)
+          ? false
+          : desiredCompeting;
+
+      if (nextEntry.competing) rememberPlayedParticipant(next, nextEntry.id);
 
       if (wasCompeting && !nextEntry.competing) {
+        const currentTeam = next.teams.find((team) => team.memberIds.includes(nextEntry.id));
+        recordModeratorFormerTeam(next, nextEntry, currentTeam);
         const { effects } = removeCompetitorFromGame(next, nextEntry.id);
+        if (next.phase === "final_podium") {
+          next.podium = computePodiumOutcome(next).podium;
+        }
         return { state: next, effects: effects.length > 0 ? effects : undefined };
       }
       if (!wasCompeting && nextEntry.competing) {
         addCompetingParticipant(next, nextEntry.id);
+      }
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
       }
       return { state: next };
     }
@@ -1617,6 +2041,9 @@ export function handleParticipantChange(
       const { effects } = removeCompetitorFromGame(next, participantId);
       if (next.phase === "turn_summary" && next.currentClueGiverId === participantId) {
         next.currentClueGiverId = null;
+      }
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
       }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
@@ -1810,6 +2237,7 @@ export function projectState(state: TabooState, viewer: StateViewer): TabooView 
     packTitles: [...state.packTitles],
     roundNumber,
     totalRounds,
+    turnIndex: state.turnIndex,
     turnNumber,
     totalTurns,
     hasNextPlayableTurn,
@@ -1887,14 +2315,15 @@ export function getLeaderboard(state: TabooState): LeaderboardSnapshot {
     ...(row.rank === 1 && row.score > 0 ? { badge: "Leading" } : {}),
   }));
 
-  // Every player on a team gets their team's score, rank and team details.
+  // Every player on a team gets their team's score, rank and team details,
+  // including a still-in-room former member who scored before moderating.
   const secondaryEntries: LeaderboardEntry[] = [];
   for (const row of rankedTeams) {
     const team = state.teams.find((t) => t.id === row.id);
     if (!team) continue;
-    for (const memberId of team.memberIds) {
+    for (const memberId of creditedMemberIdsForTeam(state, team)) {
       const entry = state.roster.find((p) => p.id === memberId);
-      if (!entry || !entry.competing) continue;
+      if (!entry) continue;
       secondaryEntries.push({
         id: entry.id,
         label: entry.nickname,

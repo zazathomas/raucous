@@ -23,10 +23,25 @@ import { AvatarBadge, AvatarPicker, Button, Pill, SheetModal } from "./ui";
 
 const HANDLE_PATTERN = /^[a-zA-Z0-9_-]{2,20}$/;
 const PIN_PATTERN = /^\d{4}$/;
-const GAME_LABELS: Record<string, string> = { trivia: "Trivia", charades: "Charades" };
+const GAME_LABELS: Record<string, string> = {
+  trivia: "Trivia",
+  charades: "Charades",
+  imposter: "Imposter",
+  debate: "Debate",
+  npat: "Name · Place · Animal · Thing",
+  taboo: "Taboo",
+  nawho: "Most Likely To…",
+  banter: "Banter Battle",
+  doordrink: "Do or Drink",
+  wavelength: "On The Dial",
+  wordshake: "Word Shake",
+  riddles: "Riddle Me This",
+  lastpeek: "Last Peek",
+  doodledrift: "Doodle Drift",
+};
 
 const INPUT_CLASS =
-  "min-h-[48px] w-full rounded-xl border border-line-strong bg-card px-3.5 py-3 text-[15px] text-ink placeholder:text-stone/55 focus:border-terracotta focus:outline-none focus:ring-2 focus:ring-terracotta/25";
+  "min-h-[48px] w-full rounded-xl border border-line-strong bg-card px-3.5 py-3 text-base text-ink placeholder:text-stone focus:border-terracotta focus:outline-none focus:ring-2 focus:ring-terracotta/25";
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -227,6 +242,9 @@ export function ClubProfileModal({
   );
 
   const handleSignOut = useCallback(() => {
+    if (onLinkToRoom && isLinkedInRoom) {
+      onLinkToRoom(null);
+    }
     clearClubAuth();
     onAuthChange(null);
     setStats(null);
@@ -234,7 +252,7 @@ export function ClubProfileModal({
     setFormMode("signin");
     setPin("");
     setFormError(null);
-  }, [onAuthChange]);
+  }, [onAuthChange, onLinkToRoom, isLinkedInRoom]);
 
   const handlePinChange = useCallback((raw: string) => {
     setPin(raw.replace(/\D/g, "").slice(0, 4));

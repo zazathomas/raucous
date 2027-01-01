@@ -37,9 +37,13 @@ import { PALETTE } from "./theme.js";
 /* Shared helpers                                                             */
 /* -------------------------------------------------------------------------- */
 
-function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
-  if (rank === 1) {
-    return { background: PALETTE.ochre, color: PALETTE.espresso, border: "1px solid #B8841A" };
+function rankBadgeStyle(rank: number, dark: boolean, hasPositiveScore: boolean): CSSProperties {
+  if (rank === 1 && hasPositiveScore) {
+    return {
+      background: PALETTE.ochre,
+      color: "var(--g-on-ochre, #ffffff)",
+      border: "1px solid #B8841A",
+    };
   }
   if (rank === 2) {
     return {
@@ -137,10 +141,11 @@ export function LockProgress({
           {competitors.map((row) => {
             const locked = row.lockedIn;
             const submitted = row.submitted;
+            const submittedColor = dark ? PALETTE.stageOchre : "#7A5300";
             const stateColor = locked
               ? PALETTE.sage
               : submitted
-                ? PALETTE.ochre
+                ? submittedColor
                 : dark
                   ? PALETTE.feltBorder
                   : PALETTE.border;
@@ -155,21 +160,28 @@ export function LockProgress({
                   background: dark ? PALETTE.feltCardAlt : PALETTE.cardAlt,
                   color: dark ? PALETTE.feltText : PALETTE.espresso,
                   border: `${locked ? 2 : 1}px solid ${stateColor}`,
-                  opacity: row.connected ? 1 : 0.45,
                   fontSize: dark ? 12 : 11,
                   paddingBlock: 4,
                 }}
               >
-                <AvatarBadge
-                  color={row.avatarColor}
-                  icon={row.avatarIcon}
-                  size={avatarSize - 10}
-                  ringColor={stateColor}
-                />
+                <span
+                  style={{
+                    display: "inline-flex",
+                    flexShrink: 0,
+                    opacity: row.connected ? 1 : 0.45,
+                  }}
+                >
+                  <AvatarBadge
+                    color={row.avatarColor}
+                    icon={row.avatarIcon}
+                    size={avatarSize - 10}
+                    ringColor={stateColor}
+                  />
+                </span>
                 {showNames ? <span style={{ maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis" }}>{row.nickname}</span> : null}
                 <StateIcon
                   size={13}
-                  color={locked ? PALETTE.sage : submitted ? PALETTE.ochre : dark ? PALETTE.feltMuted : PALETTE.muted}
+                  color={locked ? PALETTE.sage : submitted ? submittedColor : dark ? PALETTE.feltMuted : PALETTE.muted}
                 />
               </span>
             );
@@ -211,6 +223,7 @@ export function RoundScoresList({
           row.previousRank !== undefined && row.previousRank !== row.rank
             ? row.previousRank - row.rank
             : 0;
+        const isRoundLeader = row.rank === 1 && row.roundPoints > 0;
         return (
           <div
             key={row.participantId}
@@ -221,18 +234,18 @@ export function RoundScoresList({
               padding: compact ? "8px 10px" : "10px 12px",
               borderRadius: 15,
               background: dark
-                ? row.rank === 1
+                ? isRoundLeader
                   ? "rgba(217, 155, 38, 0.14)"
                   : PALETTE.feltCardAlt
-                : row.rank === 1
+                : isRoundLeader
                   ? PALETTE.ochreSoft
                   : PALETTE.cardAlt,
               border: `1px solid ${
                 dark
-                  ? row.rank === 1
+                  ? isRoundLeader
                     ? "rgba(217, 155, 38, 0.4)"
                     : PALETTE.feltBorder
-                  : row.rank === 1
+                  : isRoundLeader
                     ? PALETTE.ochreBorder
                     : PALETTE.border
               }`,
@@ -250,7 +263,7 @@ export function RoundScoresList({
                 fontSize: compact ? 12 : 13,
                 fontWeight: 800,
                 flexShrink: 0,
-                ...rankBadgeStyle(row.rank, dark),
+                ...rankBadgeStyle(row.rank, dark, row.roundPoints > 0),
               }}
             >
               {row.rank}
@@ -279,7 +292,7 @@ export function RoundScoresList({
                       padding: "1px 6px",
                       fontSize: dark ? 12 : 10,
                       background: moved > 0 ? "rgba(45, 122, 94, 0.16)" : "rgba(224, 90, 58, 0.14)",
-                      color: moved > 0 ? (dark ? "#8FE0C0" : PALETTE.sage) : dark ? "#FFAD95" : PALETTE.terracotta,
+                      color: moved > 0 ? (dark ? "#8FE0C0" : PALETTE.sage) : dark ? "#FFAD95" : PALETTE.rust,
                       border: "none",
                     }}
                   >
@@ -321,7 +334,7 @@ export function RoundScoresList({
                         padding: "2px 7px",
                         fontSize: dark ? 12 : 10,
                         background: dark ? "rgba(224, 90, 58, 0.18)" : PALETTE.terracottaSoft,
-                        color: dark ? "#FFAD95" : PALETTE.terracotta,
+                        color: dark ? "#FFAD95" : PALETTE.rust,
                         border: `1px solid ${dark ? "rgba(224, 90, 58, 0.4)" : PALETTE.terracottaBorder}`,
                       }}
                     >
@@ -391,6 +404,7 @@ export function PodiumSummary({
   large?: boolean;
 }) {
   const entries = maxEntries ? podium.entries.slice(0, maxEntries) : podium.entries;
+  const hiddenCount = podium.entries.length - entries.length;
   const top = podium.entries[0];
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
@@ -414,7 +428,7 @@ export function PodiumSummary({
             height: large ? 78 : 56,
             borderRadius: "50%",
             background: PALETTE.ochre,
-            color: PALETTE.espresso,
+            color: "var(--g-on-ochre, #ffffff)",
             border: `3px solid ${dark ? PALETTE.stageOchre : "#B8841A"}`,
             display: "inline-flex",
             alignItems: "center",
@@ -462,7 +476,9 @@ export function PodiumSummary({
 
       {entries.length > 0 ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {entries.map((entry) => (
+          {entries.map((entry) => {
+            const isLeader = entry.rank === 1 && entry.score > 0;
+            return (
             <div
               key={entry.participantId}
               style={{
@@ -472,18 +488,18 @@ export function PodiumSummary({
                 padding: large ? "12px 16px" : "10px 12px",
                 borderRadius: 16,
                 background: dark
-                  ? entry.rank === 1
+                  ? isLeader
                     ? "rgba(217, 155, 38, 0.16)"
                     : PALETTE.feltCardAlt
-                  : entry.rank === 1
+                  : isLeader
                     ? PALETTE.ochreSoft
                     : PALETTE.cardAlt,
                 border: `1px solid ${
                   dark
-                    ? entry.rank === 1
+                    ? isLeader
                       ? "rgba(217, 155, 38, 0.45)"
                       : PALETTE.feltBorder
-                    : entry.rank === 1
+                    : isLeader
                       ? PALETTE.ochreBorder
                       : PALETTE.border
                 }`,
@@ -501,7 +517,7 @@ export function PodiumSummary({
                   fontSize: large ? 16 : 13,
                   fontWeight: 800,
                   flexShrink: 0,
-                  ...rankBadgeStyle(entry.rank, dark),
+                  ...rankBadgeStyle(entry.rank, dark, entry.score > 0),
                 }}
               >
                 {entry.rank}
@@ -539,7 +555,21 @@ export function PodiumSummary({
                 </span>
               </span>
             </div>
-          ))}
+          );
+          })}
+          {hiddenCount > 0 ? (
+            <div
+              style={{
+                textAlign: "center",
+                padding: large ? "8px 12px" : "6px 10px",
+                fontSize: large ? "clamp(12px, 1.1vw, 16px)" : 12,
+                fontWeight: 800,
+                color: mutedColor,
+              }}
+            >
+              and {hiddenCount} more {hiddenCount === 1 ? "player" : "players"}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -573,7 +603,7 @@ function VetoVotesRow({ answer, dark = false }: { answer: NpatAnswerView; dark?:
               color: strike
                 ? dark
                   ? "#FFAD95"
-                  : PALETTE.terracotta
+                  : PALETTE.rust
                 : dark
                   ? "#9BE8CB"
                   : PALETTE.sage,
@@ -658,7 +688,10 @@ export function ReviewBoardList({ view, dispatch, dark = false }: ReviewBoardLis
                 ? answer.votes.find((vote) => vote.voterId === viewerId)?.vote
                 : undefined;
               const canChallengeAnswer =
-                canFlag && !isMine && answer.startsWithLetter && !answer.struck;
+                canFlag &&
+                !isMine &&
+                answer.startsWithLetter &&
+                !answer.struck;
               const showVetoPrompt =
                 canChallengeAnswer && answer.flagged && myVote === undefined;
               const showFlagButton = canChallengeAnswer && !answer.flagged;
@@ -739,7 +772,7 @@ export function ReviewBoardList({ view, dispatch, dark = false }: ReviewBoardLis
                               padding: "2px 7px",
                               fontSize: 10,
                               background: dark ? "rgba(224, 90, 58, 0.18)" : PALETTE.terracottaSoft,
-                              color: dark ? "#FFAD95" : PALETTE.terracotta,
+                              color: dark ? "#FFAD95" : PALETTE.rust,
                               border: `1px solid ${dark ? "rgba(224, 90, 58, 0.4)" : PALETTE.terracottaBorder}`,
                             }}
                           >
@@ -866,7 +899,7 @@ export function ReviewBoardList({ view, dispatch, dark = false }: ReviewBoardLis
                                 myVote === "strike"
                                   ? dark
                                     ? "#FFAD95"
-                                    : PALETTE.terracotta
+                                    : PALETTE.rust
                                   : dark
                                     ? "#9BE8CB"
                                     : PALETTE.sage,

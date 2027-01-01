@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   WAVELENGTH_BUILTIN_PACK_IDS,
@@ -152,7 +152,7 @@ function SegmentedButton<T extends string | number>({
   accent?: string;
   disabled?: boolean;
 }) {
-  const activeText = accent === PALETTE.ochre ? PALETTE.ink : "#FFFFFF";
+  const activeText = accent === PALETTE.ochre ? "var(--g-on-ochre, #FFFFFF)" : "#FFFFFF";
   return (
     <button
       type="button"
@@ -171,6 +171,61 @@ function SegmentedButton<T extends string | number>({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * Local draft input for a team name: keeps spaces and in-progress edits while
+ * typing, then commits the trimmed name on blur or Enter.
+ */
+function TeamNameInput({
+  value,
+  ariaLabel,
+  disabled,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  disabled?: boolean;
+  onCommit: (raw: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    const cleaned = draft.trim();
+    if (cleaned.length === 0) {
+      setDraft(value);
+      return;
+    }
+    if (cleaned === value) {
+      setDraft(value);
+      return;
+    }
+    onCommit(cleaned);
+  };
+
+  return (
+    <input
+      className="wl-input"
+      aria-label={ariaLabel}
+      value={draft}
+      maxLength={28}
+      disabled={disabled}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+          event.currentTarget.blur();
+        }
+      }}
+      style={{ background: PALETTE.card, minHeight: 40 }}
+    />
   );
 }
 
@@ -424,6 +479,39 @@ export function SetupPanel({
   const usingRoomTeams = roomTeamsAvailable && config.useRoomTeams !== false;
   const isTeams = config.mode === "teams";
 
+  const latestConfigRef = useRef(config);
+  latestConfigRef.current = config;
+  const emitConfig = (next: WavelengthConfig) => {
+    latestConfigRef.current = next;
+    onChange(next);
+  };
+
+  // Smart default: follow Room Teams when enabled on an untouched default
+  // setup (or when Room Teams flips on later). Explicit solo toggle sets
+  // useRoomTeams=false so it is preserved.
+  const prevRoomTeamsEnabledRef = useRef(roomTeamsAvailable);
+  const smartDefaultInitializedRef = useRef(false);
+  useEffect(() => {
+    const wasEnabled = prevRoomTeamsEnabledRef.current;
+    prevRoomTeamsEnabledRef.current = roomTeamsAvailable;
+    if (!isGm) return;
+    if (!smartDefaultInitializedRef.current) {
+      smartDefaultInitializedRef.current = true;
+      if (roomTeamsAvailable) {
+        const current = latestConfigRef.current;
+        if (current.mode === "solo" && current.useRoomTeams !== false) {
+          emitConfig({ ...current, mode: "teams", useRoomTeams: true });
+        }
+      }
+      return;
+    }
+    if (roomTeamsAvailable && !wasEnabled) {
+      const current = latestConfigRef.current;
+      emitConfig({ ...current, mode: "teams", useRoomTeams: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomTeamsAvailable, isGm]);
+
   const wlPacks = packs.filter((p) => p.gameId === WAVELENGTH_GAME_ID);
   const deckOptions =
     wlPacks.length > 0
@@ -486,7 +574,7 @@ export function SetupPanel({
   );
 
   const update = (patch: Partial<WavelengthConfig>) => {
-    onChange({ ...config, ...patch });
+    emitConfig({ ...latestConfigRef.current, ...patch });
   };
 
   const toggleDeck = (packId: string) => {
@@ -552,10 +640,10 @@ export function SetupPanel({
   };
 
   const updateTeamName = (index: number, rawValue: string) => {
-    const trimmed = rawValue.slice(0, 28);
+    const trimmed = rawValue.trim().slice(0, 28);
     const names = teamDefs.map((team, i) => {
       if (i !== index) return team.name;
-      return trimmed.trim().length > 0 ? trimmed : team.preset.name;
+      return trimmed.length > 0 ? trimmed : team.preset.name;
     });
     update({ teamNames: names });
   };
@@ -609,13 +697,15 @@ export function SetupPanel({
         <div role="group" aria-label="Play mode" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <SegmentedButton
             active={config.mode === "solo"}
-            onClick={() => update({ mode: "solo" })}
+            onClick={() => update({ mode: "solo", useRoomTeams: false })}
           >
             <Users size={15} /> Solo Psychics
           </SegmentedButton>
           <SegmentedButton
             active={config.mode === "teams"}
-            onClick={() => update({ mode: "teams" })}
+            onClick={() =>
+              update({ mode: "teams", ...(roomTeamsAvailable ? { useRoomTeams: true } : {}) })
+            }
             accent={PALETTE.cobalt}
           >
             <UsersRound size={15} /> Team Showdown
@@ -948,13 +1038,10 @@ export function SetupPanel({
                         gap: 10,
                       }}
                     >
-                      <input
-                        className="wl-input"
-                        aria-label={`Team ${index + 1} name`}
+                      <TeamNameInput
                         value={team.name}
-                        maxLength={28}
-                        onChange={(e) => updateTeamName(index, e.target.value)}
-                        style={{ background: PALETTE.card, minHeight: 40 }}
+                        ariaLabel={`Team ${index + 1} name`}
+                        onCommit={(raw) => updateTeamName(index, raw)}
                       />
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                         {members.length === 0 ? (

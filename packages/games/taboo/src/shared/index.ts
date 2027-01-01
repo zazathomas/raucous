@@ -118,7 +118,11 @@ export const TabooActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pause_timer") }),
   z.object({ type: z.literal("resume_timer") }),
   z.object({ type: z.literal("end_turn"), expectedPhase: TabooPhaseSchema.optional() }),
-  z.object({ type: z.literal("next_turn"), expectedPhase: TabooPhaseSchema.optional() }),
+  z.object({
+    type: z.literal("next_turn"),
+    expectedPhase: TabooPhaseSchema.optional(),
+    expectedTurnIndex: z.number().int().min(0).optional(),
+  }),
   z.object({ type: z.literal("end_game") }),
   z.object({ type: z.literal("gm_shuffle_teams") }),
   z.object({
@@ -220,6 +224,8 @@ export interface TabooView {
   /** 1-indexed round currently being played (or recapped). */
   roundNumber: number;
   totalRounds: number;
+  /** Zero-based index into the scheduled turn queue (used to guard stale advances). */
+  turnIndex: number;
   /** 1-indexed turn currently being played (or recapped). */
   turnNumber: number;
   totalTurns: number;

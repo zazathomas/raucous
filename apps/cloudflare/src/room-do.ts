@@ -53,7 +53,7 @@ import { D1ClubService, type StoredStanding } from "./club";
 import { generateDeviceToken, generateId, hashDeviceToken } from "./crypto";
 import { type Env, getSigningSecret } from "./env";
 import { HttpError, isHttpError } from "./errors";
-import { D1PackService, SnapshotPackProvider } from "./packs";
+import { D1PackService, GameCustomPackCache, SnapshotPackProvider } from "./packs";
 import { getServerRegistry } from "./registry";
 
 /* -------------------------------------------------------------------------- */
@@ -137,6 +137,10 @@ type SocketAttachment =
 
 const MIN_ROOM_TEAM_COUNT = 2;
 const MAX_ROOM_TEAM_COUNT = 4;
+/** Hard roster ceiling so a single room can never fan out unbounded sockets/snapshots. */
+const MAX_ROOM_PARTICIPANTS = 64;
+const MAX_SOCKETS_PER_PARTICIPANT = 6;
+const MAX_STAGE_SOCKETS_PER_ROOM = 8;
 const DEFAULT_GM_CLAIM_GRACE_MS = 30_000;
 const MAX_WS_PAYLOAD_BYTES = 65_536;
 const SOCKET_MESSAGE_LIMIT = 80;
@@ -209,16 +213,21 @@ function toGameParticipant(p: ParticipantRecord): GameParticipant {
 export class RoomDO extends DurableObject<Env> {
   private readonly registry = getServerRegistry();
   private readonly packService: D1PackService;
+  private readonly customPackCache: GameCustomPackCache;
   private readonly clubService: D1ClubService;
   private readonly gmClaimGraceMs: number;
   private roomCache: PersistedRoomState | null | undefined = undefined;
   private readonly participantMessageTimestamps = new Map<string, number[]>();
   private readonly stageMessageTimestamps = new WeakMap<WebSocket, number[]>();
   private readonly reactionTimestamps = new Map<string, number[]>();
+  private lockChain: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.packService = new D1PackService(env.DB);
+    this.customPackCache = new GameCustomPackCache((gameId) =>
+      this.packService.loadCustomPacksForGame(gameId),
+    );
     this.clubService = new D1ClubService(env.DB, getSigningSecret(env));
     const parsedGrace = Number(env.GM_CLAIM_GRACE_MS);
     this.gmClaimGraceMs =
@@ -236,6 +245,25 @@ export class RoomDO extends DurableObject<Env> {
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'),
     );
+  }
+
+  /**
+   * Serialize mutating Durable Object entrypoints so async D1/wait boundaries
+   * can never interleave check-then-act room mutations (capacity, nicknames,
+   * tokens, timers, game transitions).
+   */
+  private async withLock<T>(fn: () => Promise<T> | T): Promise<T> {
+    const previous = this.lockChain;
+    let release!: () => void;
+    this.lockChain = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -322,98 +350,99 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    try {
-      const room = this.loadRoom();
-      if (!room || !room.activeGame || room.status === "closed") {
-        // No active game to timer-drive: clear any stray alarm so it cannot loop.
-        await this.ctx.storage.deleteAlarm();
-        return;
-      }
-      const activeGameRef = room.activeGame;
-      const mod = this.registry.get(activeGameRef.gameId);
-      if (!mod) {
-        await this.ctx.storage.deleteAlarm();
-        return;
-      }
+    await this.withLock(async () => {
+      try {
+        const room = this.loadRoom();
+        if (!room || !room.activeGame || room.status === "closed") {
+          // No active game to timer-drive: clear any stray alarm so it cannot loop.
+          await this.ctx.storage.deleteAlarm();
+          return;
+        }
+        const activeGameRef = room.activeGame;
+        const mod = this.registry.get(activeGameRef.gameId);
+        if (!mod) {
+          await this.ctx.storage.deleteAlarm();
+          return;
+        }
 
-      const now = Date.now();
-      const due = activeGameRef.timers
-        .filter((t) => !t.paused && t.endsAt <= now + 50)
-        .sort((a, b) => a.endsAt - b.endsAt);
+        const now = Date.now();
+        const due = activeGameRef.timers
+          .filter((t) => !t.paused && t.endsAt <= now + 50)
+          .sort((a, b) => a.endsAt - b.endsAt);
 
-      if (due.length === 0) {
-        await this.syncAlarm(room);
-        return;
-      }
+        if (due.length === 0) {
+          await this.syncAlarm(room);
+          return;
+        }
 
-      // Capture immutable snapshots before the async D1 hop so a timer that gets
-      // replaced/paused/cleared during the await is never fired by mistake.
-      const gameIdBefore = activeGameRef.gameId;
-      const dueTargets = due.map((t) => ({ timerId: t.timerId, endsAt: t.endsAt }));
+        // Capture immutable snapshots before the async D1 hop so a timer that gets
+        // replaced/paused/cleared during the await is never fired by mistake.
+        const gameIdBefore = activeGameRef.gameId;
+        const dueTargets = due.map((t) => ({ timerId: t.timerId, endsAt: t.endsAt }));
 
-      const customPacks = await this.packService.loadCustomPacksForGame(gameIdBefore);
-      const packProvider = new SnapshotPackProvider(customPacks);
+        const packProvider = await this.getPackProviderForGame(gameIdBefore);
 
-      // Re-check after the D1 await: the active game may have ended, restarted, or
-      // timers may have been replaced by a concurrent action/request.
-      if (
-        !room.activeGame ||
-        room.activeGame !== activeGameRef ||
-        room.activeGame.gameId !== gameIdBefore
-      ) {
-        await this.syncAlarm(room);
-        return;
-      }
+        // Re-check after the D1 await: the active game may have ended, restarted, or
+        // timers may have been replaced by a concurrent action/request.
+        if (
+          !room.activeGame ||
+          room.activeGame !== activeGameRef ||
+          room.activeGame.gameId !== gameIdBefore
+        ) {
+          await this.syncAlarm(room);
+          return;
+        }
 
-      let committedAny = false;
-      let mutated = false;
-      for (const snap of dueTargets) {
-        if (room.activeGame !== activeGameRef) break;
-        const timer = activeGameRef.timers.find(
-          (t) =>
-            t.timerId === snap.timerId &&
-            t.endsAt === snap.endsAt &&
-            !t.paused &&
-            t.endsAt <= Date.now() + 50,
-        );
-        if (!timer) continue;
-        const idx = activeGameRef.timers.findIndex((t) => t.timerId === snap.timerId);
-        if (idx === -1) continue;
-        activeGameRef.timers.splice(idx, 1);
-        room.lastActivityAt = Date.now();
-        mutated = true;
-
-        let result: TransitionResult<unknown>;
-        try {
-          result = mod.handleTimer(
-            this.buildGameContext(room, packProvider),
-            activeGameRef.state,
-            snap.timerId,
+        let committedAny = false;
+        let mutated = false;
+        for (const snap of dueTargets) {
+          if (room.activeGame !== activeGameRef) break;
+          const timer = activeGameRef.timers.find(
+            (t) =>
+              t.timerId === snap.timerId &&
+              t.endsAt === snap.endsAt &&
+              !t.paused &&
+              t.endsAt <= Date.now() + 50,
           );
-        } catch {
-          continue;
-        }
-        if (result.error) continue;
+          if (!timer) continue;
+          const idx = activeGameRef.timers.findIndex((t) => t.timerId === snap.timerId);
+          if (idx === -1) continue;
+          activeGameRef.timers.splice(idx, 1);
+          room.lastActivityAt = Date.now();
+          mutated = true;
 
-        activeGameRef.state = result.state;
-        const outcome = await this.applyEffects(room, activeGameRef, result.effects ?? []);
-        if (outcome.committedResult) committedAny = true;
-      }
+          let result: TransitionResult<unknown>;
+          try {
+            result = mod.handleTimer(
+              this.buildGameContext(room, packProvider),
+              activeGameRef.state,
+              snap.timerId,
+            );
+          } catch {
+            continue;
+          }
+          if (result.error) continue;
 
-      if (mutated) {
-        this.saveRoom(room);
-        await this.syncAlarm(room);
-        if (committedAny) {
-          this.broadcastSnapshots(room);
-        } else {
-          this.broadcastGameUpdate(room);
+          activeGameRef.state = result.state;
+          const outcome = await this.applyEffects(room, activeGameRef, result.effects ?? []);
+          if (outcome.committedResult) committedAny = true;
         }
+
+        if (mutated) {
+          this.saveRoom(room);
+          await this.syncAlarm(room);
+          if (committedAny) {
+            this.broadcastSnapshots(room);
+          } else {
+            this.broadcastGameUpdate(room);
+          }
+        }
+      } catch (err) {
+        // Never leave a mutated, timer-stripped cache behind for Cloudflare's retry.
+        this.roomCache = null;
+        throw err;
       }
-    } catch (err) {
-      // Never leave a mutated, timer-stripped cache behind for Cloudflare's retry.
-      this.roomCache = null;
-      throw err;
-    }
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -426,7 +455,7 @@ export class RoomDO extends DurableObject<Env> {
 
       // WebSocket upgrade: /ws?mode=stage | /ws?token=...
       if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
-        return await this.handleWebSocketUpgrade(url);
+        return await this.withLock(() => this.handleWebSocketUpgrade(url));
       }
 
       if (request.method === "POST" && url.pathname === "/create") {
@@ -435,12 +464,14 @@ export class RoomDO extends DurableObject<Env> {
           input: CreateRoomRequest;
           profile: ClubProfilePublic | null;
         };
-        const created = await this.createRoom(body.code, body.input, body.profile);
+        const created = await this.withLock(() =>
+          this.createRoom(body.code, body.input, body.profile),
+        );
         return Response.json(created);
       }
 
       if (request.method === "GET" && url.pathname === "/preview") {
-        const preview = this.getRoomPreview();
+        const preview = await this.withLock(() => this.getRoomPreview());
         if (!preview) {
           return Response.json({ error: "Room not found.", code: "ROOM_NOT_FOUND" }, { status: 404 });
         }
@@ -452,7 +483,7 @@ export class RoomDO extends DurableObject<Env> {
           input: JoinRoomRequest;
           profile: ClubProfilePublic | null;
         };
-        const joined = await this.joinRoom(body.input, body.profile);
+        const joined = await this.withLock(() => this.joinRoom(body.input, body.profile));
         return Response.json(joined);
       }
 
@@ -486,37 +517,43 @@ export class RoomDO extends DurableObject<Env> {
       );
     }
 
+    const nickname = sanitizeNickname(input.nickname);
+    if (!nickname) {
+      throw new HttpError(400, "A nickname is required to create a room.", "NICKNAME_REQUIRED");
+    }
+
     // If a previous closed room existed in D1 with this code, archive its code so reusable club codes stay valid.
     const existingD1 = await this.env.DB.prepare("SELECT id, status FROM rooms WHERE code = ?")
       .bind(code)
       .first<{ id: string; status: string }>();
-    if (existingD1) {
-      if (existingD1.status !== "closed" && existing !== null) {
-        throw new HttpError(
-          409,
-          `Room code ${code} is already in use. Pick another code or join that room.`,
-          "ROOM_CODE_TAKEN",
-        );
-      }
-      const archivedCode = `${code}~${existingD1.id.slice(0, 8)}`;
-      await this.env.DB.prepare("UPDATE rooms SET code = ? WHERE id = ?")
-        .bind(archivedCode, existingD1.id)
-        .run();
+    if (existingD1 && existingD1.status !== "closed" && existing !== null) {
+      throw new HttpError(
+        409,
+        `Room code ${code} is already in use. Pick another code or join that room.`,
+        "ROOM_CODE_TAKEN",
+      );
     }
 
     const now = Date.now();
     const roomId = generateId();
     const picked = pickRandomAvatar();
-    const nickname = sanitizeNickname(input.nickname);
-    if (!nickname) {
-      throw new HttpError(400, "A nickname is required to create a room.", "NICKNAME_REQUIRED");
-    }
     const name = input.roomName?.trim() || `${nickname}'s Room`;
     const sessionScoringMode: SessionScoringMode = input.sessionScoringMode ?? "placement";
     const roomTeams = createDefaultRoomTeams();
 
     const deviceToken = generateDeviceToken();
     const deviceTokenHash = await hashDeviceToken(deviceToken);
+
+    // Re-validate after the async hash await before touching durable state.
+    const reloaded = this.loadRoom();
+    if (reloaded && reloaded.status !== "closed") {
+      throw new HttpError(
+        409,
+        `Room code ${code} is already in use. Pick another code or join that room.`,
+        "ROOM_CODE_TAKEN",
+      );
+    }
+
     const participant: ParticipantRecord = {
       id: generateId(),
       roomId,
@@ -558,14 +595,31 @@ export class RoomDO extends DurableObject<Env> {
       lastActivityAt: now,
     };
 
-    this.saveRoom(room);
-    await this.ctx.storage.deleteAlarm();
-
-    await this.env.DB.batch([
+    // Persist to D1 first: if D1 rejects, DO cache/local state stay untouched.
+    const statements: D1PreparedStatement[] = [];
+    if (existingD1) {
+      const archivedCode = `${code}~${existingD1.id.slice(0, 8)}`;
+      statements.push(
+        this.env.DB.prepare("UPDATE rooms SET code = ? WHERE id = ?").bind(
+          archivedCode,
+          existingD1.id,
+        ),
+      );
+    }
+    statements.push(
       this.env.DB.prepare(
-        `INSERT INTO rooms (id, code, name, status, session_scoring_mode, room_teams_json, created_at, closed_at)
-         VALUES (?, ?, ?, 'lobby', ?, ?, ?, NULL)`,
-      ).bind(roomId, code, name, sessionScoringMode, JSON.stringify(roomTeams), now),
+        `INSERT INTO rooms (id, code, name, status, session_scoring_mode, host_participant_id, room_teams_json, reaction_audio_mode, created_at, closed_at)
+         VALUES (?, ?, ?, 'lobby', ?, ?, ?, ?, ?, NULL)`,
+      ).bind(
+        roomId,
+        code,
+        name,
+        sessionScoringMode,
+        participant.id,
+        JSON.stringify(roomTeams),
+        room.reactionAudioMode ?? "tv_only",
+        now,
+      ),
       this.env.DB.prepare(
         `INSERT INTO room_participants
           (id, room_id, device_token_hash, club_profile_id, nickname, avatar_color, avatar_icon, is_gm, gm_mode, session_points, games_played, wins, last_game_delta, win_streak, joined_at)
@@ -580,7 +634,11 @@ export class RoomDO extends DurableObject<Env> {
         participant.avatarIcon,
         now,
       ),
-    ]);
+    );
+    await this.env.DB.batch(statements);
+
+    this.saveRoom(room);
+    await this.ctx.storage.deleteAlarm();
 
     return {
       roomCode: code,
@@ -633,51 +691,77 @@ export class RoomDO extends DurableObject<Env> {
     input: JoinRoomRequest,
     profile: ClubProfilePublic | null,
   ): Promise<JoinRoomResponse> {
-    const room = this.loadRoom();
-    if (!room) {
+    const initialRoom = this.loadRoom();
+    if (!initialRoom) {
       throw new HttpError(404, "Room not found.", "ROOM_NOT_FOUND");
     }
-    if (room.status === "closed") {
+    if (initialRoom.status === "closed") {
       throw new HttpError(409, "This room is closed.", "ROOM_CLOSED");
     }
-    room.lastActivityAt = Date.now();
+    const roomId = initialRoom.id;
 
     if (input.deviceToken) {
       const tokenHash = await hashDeviceToken(input.deviceToken);
+      const room = this.loadRoom();
+      if (!room || room.id !== roomId) {
+        throw new HttpError(404, "Room not found.", "ROOM_NOT_FOUND");
+      }
+      if (room.status === "closed") {
+        throw new HttpError(409, "This room is closed.", "ROOM_CLOSED");
+      }
       const existing = room.participants.find((p) => p.deviceTokenHash === tokenHash);
       if (existing) {
-        let changed = false;
+        let nextNickname = existing.nickname;
         if (input.nickname !== undefined) {
           const nickname = sanitizeNickname(input.nickname);
           if (nickname && nickname !== existing.nickname) {
             const unique = this.disambiguateNickname(room, nickname, existing.id);
             if (unique !== existing.nickname) {
-              existing.nickname = unique;
-              changed = true;
+              nextNickname = unique;
             }
           }
         }
-        if (input.avatarColor !== undefined && input.avatarColor !== existing.avatarColor) {
-          existing.avatarColor = input.avatarColor;
-          changed = true;
-        }
-        if (input.avatarIcon !== undefined && input.avatarIcon !== existing.avatarIcon) {
-          existing.avatarIcon = input.avatarIcon;
-          changed = true;
-        }
-        if (profile && existing.clubProfileId !== profile.id) {
-          existing.clubProfileId = profile.id;
-          existing.clubHandle = profile.handle;
-          changed = true;
-        }
+        const nextAvatarColor =
+          input.avatarColor !== undefined ? input.avatarColor : existing.avatarColor;
+        const nextAvatarIcon =
+          input.avatarIcon !== undefined ? input.avatarIcon : existing.avatarIcon;
+        const nextClubProfileId =
+          profile && existing.clubProfileId !== profile.id ? profile.id : existing.clubProfileId;
+        const nextClubHandle =
+          profile && existing.clubProfileId !== profile.id ? profile.handle : existing.clubHandle;
+        const changed =
+          nextNickname !== existing.nickname ||
+          nextAvatarColor !== existing.avatarColor ||
+          nextAvatarIcon !== existing.avatarIcon ||
+          nextClubProfileId !== existing.clubProfileId ||
+          nextClubHandle !== existing.clubHandle;
+
         if (changed) {
+          const previous = {
+            nickname: existing.nickname,
+            avatarColor: existing.avatarColor,
+            avatarIcon: existing.avatarIcon,
+            clubProfileId: existing.clubProfileId,
+            clubHandle: existing.clubHandle,
+          };
+          existing.nickname = nextNickname;
+          existing.avatarColor = nextAvatarColor;
+          existing.avatarIcon = nextAvatarIcon;
+          existing.clubProfileId = nextClubProfileId;
+          existing.clubHandle = nextClubHandle;
+          try {
+            await this.persistParticipantD1(existing);
+          } catch (err) {
+            Object.assign(existing, previous);
+            throw err;
+          }
+          room.lastActivityAt = Date.now();
           await this.dispatchParticipantEvent(room, {
             type: "profile_updated",
             participant: toGameParticipant(existing),
           });
           this.saveRoom(room);
           if (room.activeGame) await this.syncAlarm(room);
-          await this.persistParticipantD1(existing);
           this.broadcastSnapshots(room);
         }
         return {
@@ -690,17 +774,59 @@ export class RoomDO extends DurableObject<Env> {
       }
     }
 
+    let room = this.loadRoom();
+    if (!room || room.id !== roomId) {
+      throw new HttpError(404, "Room not found.", "ROOM_NOT_FOUND");
+    }
+    if (room.status === "closed") {
+      throw new HttpError(409, "This room is closed.", "ROOM_CLOSED");
+    }
     const rawNickname =
       sanitizeNickname(input.nickname ?? "") || sanitizeNickname(profile?.displayName ?? "");
     if (!rawNickname) {
       throw new HttpError(400, "A nickname is required to join.", "NICKNAME_REQUIRED");
     }
-    const nickname = this.disambiguateNickname(room, rawNickname);
+    if (room.participants.length >= MAX_ROOM_PARTICIPANTS) {
+      throw new HttpError(
+        409,
+        `This room is full (${MAX_ROOM_PARTICIPANTS} players max).`,
+        "ROOM_FULL",
+      );
+    }
 
     const picked = pickRandomAvatar();
     const deviceToken =
       input.deviceToken && input.deviceToken.length > 0 ? input.deviceToken : generateDeviceToken();
     const deviceTokenHash = await hashDeviceToken(deviceToken);
+
+    // Re-validate room, capacity, token and nickname after the async hash await.
+    room = this.loadRoom();
+    if (!room || room.id !== roomId) {
+      throw new HttpError(404, "Room not found.", "ROOM_NOT_FOUND");
+    }
+    if (room.status === "closed") {
+      throw new HttpError(409, "This room is closed.", "ROOM_CLOSED");
+    }
+    const duplicate = input.deviceToken
+      ? room.participants.find((p) => p.deviceTokenHash === deviceTokenHash)
+      : undefined;
+    if (duplicate) {
+      return {
+        roomCode: room.code,
+        roomId: room.id,
+        participantId: duplicate.id,
+        deviceToken,
+        reconnected: true,
+      };
+    }
+    if (room.participants.length >= MAX_ROOM_PARTICIPANTS) {
+      throw new HttpError(
+        409,
+        `This room is full (${MAX_ROOM_PARTICIPANTS} players max).`,
+        "ROOM_FULL",
+      );
+    }
+    const nickname = this.disambiguateNickname(room, rawNickname);
     const now = Date.now();
 
     const participant: ParticipantRecord = {
@@ -723,14 +849,7 @@ export class RoomDO extends DurableObject<Env> {
       connected: false,
     };
 
-    room.participants.push(participant);
-    await this.dispatchParticipantEvent(room, {
-      type: "joined",
-      participant: toGameParticipant(participant),
-    });
-    this.saveRoom(room);
-    if (room.activeGame) await this.syncAlarm(room);
-
+    // Persist to D1 before mutating/finalizing DO state so failures leave the cache clean.
     await this.env.DB.prepare(
       `INSERT INTO room_participants
         (id, room_id, device_token_hash, club_profile_id, nickname, avatar_color, avatar_icon, is_gm, gm_mode, session_points, games_played, wins, last_game_delta, win_streak, joined_at)
@@ -747,6 +866,15 @@ export class RoomDO extends DurableObject<Env> {
         now,
       )
       .run();
+
+    room.lastActivityAt = now;
+    room.participants.push(participant);
+    await this.dispatchParticipantEvent(room, {
+      type: "joined",
+      participant: toGameParticipant(participant),
+    });
+    this.saveRoom(room);
+    if (room.activeGame) await this.syncAlarm(room);
 
     this.broadcastSnapshots(room);
 
@@ -795,6 +923,11 @@ export class RoomDO extends DurableObject<Env> {
         safeClose(server, 4004, "ROOM_NOT_FOUND");
         return new Response(null, { status: 101, webSocket: client });
       }
+      if (this.getSocketsByRole().stageSockets.length >= MAX_STAGE_SOCKETS_PER_ROOM) {
+        this.ctx.acceptWebSocket(server);
+        safeClose(server, 4008, "TOO_MANY_CONNECTIONS");
+        return new Response(null, { status: 101, webSocket: client });
+      }
       room.lastActivityAt = Date.now();
       const hadStage = this.getSocketsByRole().stageSockets.length > 0;
       this.ctx.acceptWebSocket(server);
@@ -815,19 +948,37 @@ export class RoomDO extends DurableObject<Env> {
     }
     if (!room) {
       this.ctx.acceptWebSocket(server);
-      safeClose(server, 4001, "INVALID_TOKEN");
+      safeClose(server, 4004, "ROOM_NOT_FOUND");
       return new Response(null, { status: 101, webSocket: client });
     }
 
     const tokenHash = await hashDeviceToken(token);
-    const participant = room.participants.find((p) => p.deviceTokenHash === tokenHash);
+    // Re-validate room + token after the async hash await.
+    const currentRoom = this.loadRoom();
+    if (!currentRoom || currentRoom.status === "closed") {
+      this.ctx.acceptWebSocket(server);
+      if (currentRoom?.status === "closed") {
+        safeClose(server, 4010, "ROOM_CLOSED");
+      } else {
+        safeClose(server, 4004, "ROOM_NOT_FOUND");
+      }
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const participant = currentRoom.participants.find((p) => p.deviceTokenHash === tokenHash);
     if (!participant) {
       this.ctx.acceptWebSocket(server);
       safeClose(server, 4001, "INVALID_TOKEN");
       return new Response(null, { status: 101, webSocket: client });
     }
+    const existingParticipantSockets =
+      this.getSocketsByRole().participantSockets.get(participant.id)?.length ?? 0;
+    if (existingParticipantSockets >= MAX_SOCKETS_PER_PARTICIPANT) {
+      this.ctx.acceptWebSocket(server);
+      safeClose(server, 4008, "TOO_MANY_CONNECTIONS");
+      return new Response(null, { status: 101, webSocket: client });
+    }
 
-    room.lastActivityAt = Date.now();
+    currentRoom.lastActivityAt = Date.now();
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
       kind: "participant",
@@ -836,16 +987,16 @@ export class RoomDO extends DurableObject<Env> {
 
     const wasConnected = participant.connected;
     participant.connected = true;
-    this.refreshGmDisconnectTimer(room);
+    this.refreshGmDisconnectTimer(currentRoom);
 
     if (!wasConnected) {
-      await this.dispatchParticipantEvent(room, {
+      await this.dispatchParticipantEvent(currentRoom, {
         type: "reconnected",
         participantId: participant.id,
       });
     }
-    this.saveRoom(room);
-    await this.syncAlarm(room);
+    this.saveRoom(currentRoom);
+    await this.syncAlarm(currentRoom);
 
     const viewer: StateViewer = {
       kind: "participant",
@@ -853,16 +1004,30 @@ export class RoomDO extends DurableObject<Env> {
       isGm: participant.isGm,
       gmMode: participant.gmMode,
     };
-    safeSend(server, this.buildSnapshotForViewer(room, viewer));
+    safeSend(server, this.buildSnapshotForViewer(currentRoom, viewer));
 
     if (!wasConnected) {
-      this.broadcastSnapshots(room, server);
+      this.broadcastSnapshots(currentRoom, server);
     }
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.withLock(async () => {
+      try {
+        await this.processWebSocketMessage(ws, message);
+      } catch (err) {
+        console.error("[RoomDO] unexpected websocket message error:", err);
+        this.sendError(ws, "INTERNAL_ERROR", "Something went wrong.");
+      }
+    });
+  }
+
+  private async processWebSocketMessage(
+    ws: WebSocket,
+    message: string | ArrayBuffer,
+  ): Promise<void> {
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     const participantKey = att?.kind === "participant" ? att.participantId : null;
     if (!this.allowSocketMessage(participantKey, ws)) {
@@ -956,7 +1121,7 @@ export class RoomDO extends DurableObject<Env> {
         this.handleReact(room, actor, msg);
         break;
       case "room:set_reaction_audio_mode":
-        this.handleSetReactionAudioMode(room, actor, ws, msg);
+        await this.handleSetReactionAudioMode(room, actor, ws, msg);
         break;
       case "room:spin_wheel":
         this.handleSpinWheel(room, actor, ws, msg);
@@ -968,13 +1133,27 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
-    safeClose(ws, code, reason);
-    await this.handleDisconnect(ws);
+    await this.withLock(async () => {
+      try {
+        safeClose(ws, code, reason);
+        await this.handleDisconnect(ws);
+      } catch (err) {
+        console.error("[RoomDO] unexpected websocket close error:", err);
+        this.sendError(ws, "INTERNAL_ERROR", "Something went wrong.");
+      }
+    });
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
-    safeClose(ws, 1011, "SOCKET_ERROR");
-    await this.handleDisconnect(ws);
+    await this.withLock(async () => {
+      try {
+        safeClose(ws, 1011, "SOCKET_ERROR");
+        await this.handleDisconnect(ws);
+      } catch (err) {
+        console.error("[RoomDO] unexpected websocket error:", err);
+        this.sendError(ws, "INTERNAL_ERROR", "Something went wrong.");
+      }
+    });
   }
 
   private async handleDisconnect(ws: WebSocket): Promise<void> {
@@ -1028,6 +1207,8 @@ export class RoomDO extends DurableObject<Env> {
     msg: Extract<ClientMessage, { type: "room:update_settings" }>,
   ): Promise<void> {
     if (!this.requireGm(actor, ws)) return;
+    // Snapshot before mutating so a failed D1 persist can roll back cleanly.
+    const previous = { name: room.name, sessionScoringMode: room.sessionScoringMode };
     let changed = false;
     if (msg.name !== undefined) {
       const name = msg.name.trim();
@@ -1044,8 +1225,14 @@ export class RoomDO extends DurableObject<Env> {
       changed = true;
     }
     if (changed) {
-      this.saveRoom(room);
-      await this.persistRoomD1(room);
+      try {
+        await this.persistRoomD1(room);
+        this.saveRoom(room);
+      } catch (err) {
+        room.name = previous.name;
+        room.sessionScoringMode = previous.sessionScoringMode;
+        throw err;
+      }
     }
     this.broadcastSnapshots(room);
   }
@@ -1057,6 +1244,10 @@ export class RoomDO extends DurableObject<Env> {
     msg: Extract<ClientMessage, { type: "room:update_teams" }>,
   ): Promise<void> {
     if (!this.requireGm(actor, ws)) return;
+    const previousTeamsJson = JSON.stringify(room.roomTeams);
+    const previousSelectedGameId = room.selectedGameId;
+    const previousSelectedGameConfig = room.selectedGameConfig;
+    const previousConfigsByGameId = { ...room.gameConfigsByGameId };
     const teams = room.roomTeams;
     const participantIds = new Set(room.participants.map((p) => p.id));
     let changed = false;
@@ -1126,8 +1317,34 @@ export class RoomDO extends DurableObject<Env> {
     }
 
     if (changed) {
-      this.saveRoom(room);
-      await this.persistRoomD1(room);
+      try {
+        // Mirror Fastify: keep the selected game's config in sync with Room Teams.
+        if (
+          room.selectedGameId &&
+          room.selectedGameConfig !== null &&
+          room.selectedGameConfig !== undefined
+        ) {
+          const mod = this.registry.get(room.selectedGameId);
+          if (mod) {
+            const next = this.normalizeConfigForRoomTeams(
+              room,
+              mod,
+              room.selectedGameConfig,
+              false,
+            );
+            room.selectedGameConfig = next;
+            room.gameConfigsByGameId[room.selectedGameId] = next;
+          }
+        }
+        await this.persistRoomD1(room);
+        this.saveRoom(room);
+      } catch (err) {
+        room.roomTeams = JSON.parse(previousTeamsJson) as RoomTeamsRuntime;
+        room.selectedGameId = previousSelectedGameId;
+        room.selectedGameConfig = previousSelectedGameConfig;
+        room.gameConfigsByGameId = previousConfigsByGameId;
+        throw err;
+      }
     }
     this.broadcastSnapshots(room);
   }
@@ -1223,6 +1440,9 @@ export class RoomDO extends DurableObject<Env> {
     }
 
     actor.isGm = true;
+    // The rescued GM inherits host rights so the abandoned offline seat can be
+    // kicked (the old host keeps CANNOT_KICK_HOST protection forever otherwise).
+    room.hostParticipantId = actor.id;
     room.allGmsDisconnectedSince = null;
     await this.dispatchParticipantEvent(room, {
       type: "gm_changed",
@@ -1287,6 +1507,7 @@ export class RoomDO extends DurableObject<Env> {
     }
     room.participants.splice(targetIdx, 1);
     this.participantMessageTimestamps.delete(target.id);
+    this.reactionTimestamps.delete(target.id);
 
     let teamsChanged = false;
     if (target.id in room.roomTeams.assignments) {
@@ -1460,6 +1681,11 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
 
+    // Cache the active game's custom packs in memory so mid-game actions and
+    // timers recycle custom cards without another D1 read (and lazily reload
+    // after DO hibernation when the map is empty).
+    this.customPackCache.setActive(gameId, customPacks);
+
     const teamsFrozen = this.freezeRoomTeamAssignments(room);
 
     const game: PersistedActiveGame = {
@@ -1510,7 +1736,7 @@ export class RoomDO extends DurableObject<Env> {
               isGm: actor.isGm,
               gmMode: actor.gmMode,
             };
-            const packProvider = new SnapshotPackProvider([]);
+            const packProvider = await this.getPackProviderForGame(game.gameId);
             const transition = mod.handleAction(
               this.buildGameContext(room, packProvider),
               game.state,
@@ -1539,6 +1765,7 @@ export class RoomDO extends DurableObject<Env> {
         }
       }
       room.activeGame = null;
+      this.customPackCache.invalidate(game.gameId);
     }
     if (room.status !== "lobby") {
       room.status = "lobby";
@@ -1647,13 +1874,18 @@ export class RoomDO extends DurableObject<Env> {
     for (const p of room.participants) {
       p.connected = false;
       this.participantMessageTimestamps.delete(p.id);
+      this.reactionTimestamps.delete(p.id);
     }
-    this.saveRoom(room);
-    await this.ctx.storage.deleteAlarm();
-
-    await this.env.DB.prepare("UPDATE rooms SET status = 'closed', closed_at = ? WHERE id = ?")
-      .bind(now, room.id)
-      .run();
+    try {
+      this.saveRoom(room);
+      await this.ctx.storage.deleteAlarm();
+      await this.env.DB.prepare("UPDATE rooms SET status = 'closed', closed_at = ? WHERE id = ?")
+        .bind(now, room.id)
+        .run();
+    } catch (err) {
+      // Never leave connected clients hanging if local/D1 persistence fails.
+      console.error("[RoomDO] failed to persist closed room:", err);
+    }
 
     const message = `${actor.nickname} closed this room for everyone.`;
     for (const s of this.ctx.getWebSockets()) {
@@ -1765,21 +1997,30 @@ export class RoomDO extends DurableObject<Env> {
     });
   }
 
-  private handleSetReactionAudioMode(
+  private async handleSetReactionAudioMode(
     room: PersistedRoomState,
     actor: ParticipantRecord,
     ws: WebSocket,
     msg: Extract<ClientMessage, { type: "room:set_reaction_audio_mode" }>,
-  ): void {
+  ): Promise<void> {
     if (!this.requireGm(actor, ws)) return;
     const current: ReactionAudioMode = room.reactionAudioMode ?? "tv_only";
     if (current === msg.mode) {
       this.broadcastSnapshots(room);
       return;
     }
+    const previousMode = room.reactionAudioMode;
+    const previousActivityAt = room.lastActivityAt;
     room.reactionAudioMode = msg.mode;
     room.lastActivityAt = Date.now();
-    this.saveRoom(room);
+    try {
+      await this.persistRoomD1(room);
+      this.saveRoom(room);
+    } catch (err) {
+      room.reactionAudioMode = previousMode;
+      room.lastActivityAt = previousActivityAt;
+      throw err;
+    }
     this.sendToast(
       room,
       msg.mode === "tv_only"
@@ -1797,10 +2038,7 @@ export class RoomDO extends DurableObject<Env> {
     ws: WebSocket,
     msg: Extract<ClientMessage, { type: "room:spin_wheel" }>,
   ): void {
-    if (!actor.isGm) {
-      this.sendError(ws, "FORBIDDEN", "Only a GM can spin the wheel.");
-      return;
-    }
+    if (!this.requireGm(actor, ws)) return;
     if (room.status !== "lobby") {
       this.sendError(ws, "INVALID_STATE", "The wheel can only be spun in the lobby.");
       return;
@@ -1918,9 +2156,9 @@ export class RoomDO extends DurableObject<Env> {
       isGm: actor.isGm,
       gmMode: actor.gmMode,
     };
-    const packProvider = new SnapshotPackProvider([]);
     let result: TransitionResult<unknown>;
     try {
+      const packProvider = await this.getPackProviderForGame(game.gameId);
       result = mod.handleAction(
         this.buildGameContext(room, packProvider),
         game.state,
@@ -2057,8 +2295,13 @@ export class RoomDO extends DurableObject<Env> {
           b.gamesPlayed - a.gamesPlayed ||
           a.joinedAt - b.joinedAt,
       );
+      let lastPoints: number | null = null;
+      let lastRank = 1;
       ranked.forEach((p, i) => {
-        p.previousRank = i + 1;
+        const rank = lastPoints !== null && p.sessionPoints === lastPoints ? lastRank : i + 1;
+        lastPoints = p.sessionPoints;
+        lastRank = rank;
+        p.previousRank = rank;
       });
     }
 
@@ -2172,7 +2415,7 @@ export class RoomDO extends DurableObject<Env> {
     const sessionTeamLeaderboard = this.buildSessionTeamLeaderboard(room);
     return {
       type: "room:snapshot",
-      room: this.toRoomStatePublic(room),
+      room: this.toRoomStatePublic(room, undefined, now),
       self,
       availableGames: this.registry.listManifests(),
       sessionLeaderboard: this.buildSessionLeaderboard(room),
@@ -2184,7 +2427,7 @@ export class RoomDO extends DurableObject<Env> {
 
   private broadcastSnapshots(room: PersistedRoomState, excludeSocket?: WebSocket): void {
     const now = Date.now();
-    const roomPublic = this.toRoomStatePublic(room, excludeSocket);
+    const roomPublic = this.toRoomStatePublic(room, excludeSocket, now);
     const availableGames = this.registry.listManifests();
     const sessionLeaderboard = this.buildSessionLeaderboard(room);
     const sessionTeamLeaderboard = this.buildSessionTeamLeaderboard(room);
@@ -2380,6 +2623,7 @@ export class RoomDO extends DurableObject<Env> {
   private toRoomStatePublic(
     room: PersistedRoomState,
     excludeSocket?: WebSocket,
+    now: number = Date.now(),
   ): RoomStatePublic {
     const { stageSockets } = this.getSocketsByRole(excludeSocket);
     return {
@@ -2414,6 +2658,8 @@ export class RoomDO extends DurableObject<Env> {
       allGmsDisconnectedSince: room.allGmsDisconnectedSince,
       stageConnected: stageSockets.length > 0,
       reactionAudioMode: room.reactionAudioMode ?? "tv_only",
+      gmClaimGraceMs: this.gmClaimGraceMs,
+      serverNow: now,
     };
   }
 
@@ -2494,15 +2740,21 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   private buildSessionLeaderboard(room: PersistedRoomState): SessionLeaderboardEntry[] {
-    return [...room.participants]
-      .sort(
-        (a, b) =>
-          b.sessionPoints - a.sessionPoints ||
-          b.wins - a.wins ||
-          b.gamesPlayed - a.gamesPlayed ||
-          a.joinedAt - b.joinedAt,
-      )
-      .map((p, index) => ({
+    const sorted = [...room.participants].sort(
+      (a, b) =>
+        b.sessionPoints - a.sessionPoints ||
+        b.wins - a.wins ||
+        b.gamesPlayed - a.gamesPlayed ||
+        a.joinedAt - b.joinedAt,
+    );
+    let lastPoints: number | null = null;
+    let lastRank = 1;
+    return sorted.map((p, index) => {
+      const rank =
+        lastPoints !== null && p.sessionPoints === lastPoints ? lastRank : index + 1;
+      lastPoints = p.sessionPoints;
+      lastRank = rank;
+      return {
         participantId: p.id,
         nickname: p.nickname,
         avatarColor: p.avatarColor,
@@ -2512,10 +2764,11 @@ export class RoomDO extends DurableObject<Env> {
         gamesPlayed: p.gamesPlayed,
         wins: p.wins,
         lastGameDelta: p.lastGameDelta,
-        rank: index + 1,
+        rank,
         winStreak: p.winStreak,
         ...(p.previousRank !== undefined ? { previousRank: p.previousRank } : {}),
-      }));
+      };
+    });
   }
 
   private buildSessionTeamLeaderboard(
@@ -2574,6 +2827,12 @@ export class RoomDO extends DurableObject<Env> {
     }));
   }
 
+  /** Resolve custom packs for a game, caching in memory and reloading from D1 after hibernation. */
+  private async getPackProviderForGame(gameId: string): Promise<SnapshotPackProvider> {
+    const customPacks = await this.customPackCache.get(gameId);
+    return new SnapshotPackProvider(customPacks);
+  }
+
   private buildGameContext(room: PersistedRoomState, packs: SnapshotPackProvider): GameContext {
     return {
       roomId: room.id,
@@ -2595,8 +2854,9 @@ export class RoomDO extends DurableObject<Env> {
     if (!mod) return;
     let result: TransitionResult<unknown>;
     try {
+      const packProvider = await this.getPackProviderForGame(game.gameId);
       result = mod.handleParticipantChange(
-        this.buildGameContext(room, new SnapshotPackProvider([])),
+        this.buildGameContext(room, packProvider),
         game.state,
         event,
       );
@@ -2671,7 +2931,9 @@ export class RoomDO extends DurableObject<Env> {
       mod.manifest.id === "wordshake" ||
       mod.manifest.id === "riddles" ||
       mod.manifest.id === "lastpeek" ||
-      mod.manifest.id === "doodledrift"
+      mod.manifest.id === "doodledrift" ||
+      mod.manifest.id === "debate" ||
+      mod.manifest.id === "wavelength"
     ) {
       const incomingKeys = isRecord(incoming) ? Object.keys(incoming) : [];
       const isUntouched =
@@ -2758,13 +3020,18 @@ export class RoomDO extends DurableObject<Env> {
 
   private async persistRoomD1(room: PersistedRoomState): Promise<void> {
     await this.env.DB.prepare(
-      `UPDATE rooms SET name = ?, status = ?, session_scoring_mode = ?, room_teams_json = ?, closed_at = ? WHERE id = ?`,
+      `UPDATE rooms
+       SET name = ?, status = ?, session_scoring_mode = ?, host_participant_id = ?,
+           room_teams_json = ?, reaction_audio_mode = ?, closed_at = ?
+       WHERE id = ?`,
     )
       .bind(
         room.name,
         room.status,
         room.sessionScoringMode,
+        this.getHostParticipantId(room),
         JSON.stringify(room.roomTeams),
+        room.reactionAudioMode ?? "tv_only",
         room.closedAt,
         room.id,
       )

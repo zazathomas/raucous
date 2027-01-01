@@ -1,7 +1,9 @@
 import {
+  AVATAR_COLORS,
   AVATAR_COLOR_IDS,
   DEFAULT_AVATAR_COLOR_ID,
   DEFAULT_AVATAR_ICON_ID,
+  TEAM_PRESETS,
 } from "@raucous/shared";
 import type {
   AvatarColorId,
@@ -55,11 +57,62 @@ export interface VictoryCeremonyProps {
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function asAvatarColor(value: string | undefined): AvatarColorId {
-  if (value && (AVATAR_COLOR_IDS as readonly string[]).includes(value)) {
-    return value as AvatarColorId;
+export function asAvatarColor(value: string | undefined): AvatarColorId {
+  if (!value) return DEFAULT_AVATAR_COLOR_ID;
+  const trimmed = value.trim();
+  if ((AVATAR_COLOR_IDS as readonly string[]).includes(trimmed)) {
+    return trimmed as AvatarColorId;
+  }
+  const normalized = trimmed.toLowerCase();
+  for (const color of AVATAR_COLORS) {
+    if (color.hex.toLowerCase() === normalized) return color.id;
+  }
+  for (const preset of TEAM_PRESETS) {
+    if (preset.hex.toLowerCase() === normalized) return preset.colorId;
   }
   return DEFAULT_AVATAR_COLOR_ID;
+}
+
+export interface PodiumRankDisplay {
+  numeral: string;
+  label: string;
+}
+
+/** Derives the pedestal numeral and label from the leaderboard entry's rank. */
+export function podiumRankDisplay({
+  rank,
+  place,
+  tiedRank = false,
+  coWinner = false,
+  scoreless = false,
+}: {
+  rank: number;
+  place: 1 | 2 | 3;
+  tiedRank?: boolean;
+  coWinner?: boolean;
+  scoreless?: boolean;
+}): PodiumRankDisplay {
+  if (scoreless) return { numeral: "—", label: "NO SCORE" };
+  const safeRank =
+    Number.isFinite(rank) && rank >= 1 ? Math.floor(rank) : place;
+  if (coWinner) return { numeral: "1", label: "CO-WINNER" };
+  if (safeRank === 1) return { numeral: "1", label: "WINNER" };
+  if (tiedRank) {
+    const suffix =
+      safeRank % 100 >= 11 && safeRank % 100 <= 13
+        ? "TH"
+        : safeRank % 10 === 1
+          ? "ST"
+          : safeRank % 10 === 2
+            ? "ND"
+            : safeRank % 10 === 3
+              ? "RD"
+              : "TH";
+    return { numeral: String(safeRank), label: `TIED ${safeRank}${suffix}` };
+  }
+  if (safeRank === 2) return { numeral: "2", label: "RUNNER-UP" };
+  if (safeRank === 3) return { numeral: "3", label: "THIRD" };
+  return { numeral: String(safeRank), label: `#${safeRank}` };
 }
 
 function formatScore(score: number): string {
@@ -101,6 +154,7 @@ function PodiumPedestal({
   place,
   dark,
   coWinner = false,
+  tiedRank = false,
   scoreless = false,
 }: {
   entry: PodiumEntry | null;
@@ -108,6 +162,8 @@ function PodiumPedestal({
   dark: boolean;
   /** True when this entry tied for rank 1 (even if displayed on a lower step). */
   coWinner?: boolean;
+  /** True when another entry shares this entry's rank (rank 2+). */
+  tiedRank?: boolean;
   /** True when every participant finished with 0 or fewer points. */
   scoreless?: boolean;
 }): JSX.Element {
@@ -115,7 +171,7 @@ function PodiumPedestal({
     place === 1
       ? dark
         ? "h-32 sm:h-40"
-        : "h-24 sm:h-28"
+        : "h-20 sm:h-28"
       : place === 2
         ? dark
           ? "h-24 sm:h-30"
@@ -156,19 +212,17 @@ function PodiumPedestal({
     );
   }
 
-  const placeLabel = scoreless
-    ? "NO SCORE"
-    : coWinner
-      ? "CO-WINNER"
-      : place === 1
-        ? "WINNER"
-        : place === 2
-          ? "RUNNER-UP"
-          : "THIRD";
+  const rankDisplay = podiumRankDisplay({
+    rank: entry.rank,
+    place,
+    tiedRank,
+    coWinner,
+    scoreless,
+  });
 
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-end">
-      <div className="flex max-w-full flex-col items-center gap-1.5 pb-2.5">
+      <div className="flex max-w-full flex-col items-center gap-1 pb-1.5">
         {isWinner ? (
           <Crown
             className={cn(
@@ -215,10 +269,10 @@ function PodiumPedestal({
         )}
       >
         <span className="font-display text-3xl font-black tabular-nums leading-tight sm:text-4xl">
-          {scoreless ? "—" : coWinner ? 1 : place}
+          {rankDisplay.numeral}
         </span>
-        <span className="text-xs font-extrabold uppercase tracking-[0.14em] opacity-90">
-          {placeLabel}
+        <span className="text-xs font-extrabold uppercase tracking-[0.14em]">
+          {rankDisplay.label}
         </span>
       </div>
     </div>
@@ -401,14 +455,25 @@ export function VictoryCeremony({
   );
   const rematchDisabled = Boolean(rematchBlockedReason);
 
+  const rankCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const entry of allEntries) {
+      counts.set(entry.rank, (counts.get(entry.rank) ?? 0) + 1);
+    }
+    return counts;
+  }, [allEntries]);
+
   const isTiedCoWinner = (entry: PodiumEntry | null): boolean =>
     tiedWinners && entry !== null && entry.rank === 1;
+
+  const isTiedRank = (entry: PodiumEntry | null): boolean =>
+    entry !== null && (rankCounts.get(entry.rank) ?? 0) > 1;
 
   return (
     <section
       className={cn(
         "relative flex w-full flex-col items-center overflow-hidden px-4 sm:px-6",
-        dark ? "bg-stage-felt py-4 text-[#FAF6EF] sm:py-5" : "bg-cream py-6 text-ink sm:py-8",
+        dark ? "bg-stage-felt py-4 text-[#FAF6EF] sm:py-5" : "bg-cream py-3 text-ink sm:py-8",
       )}
     >
       <ConfettiBurst
@@ -463,7 +528,7 @@ export function VictoryCeremony({
       {/* Podium: 2nd / 1st / 3rd */}
       <div
         className={cn(
-          "relative z-10 mt-4 flex w-full items-end justify-center gap-2 sm:gap-4",
+          "relative z-10 mt-2 flex w-full items-end justify-center gap-2 sm:gap-4",
           dark ? "max-w-3xl" : "max-w-lg",
         )}
       >
@@ -472,6 +537,7 @@ export function VictoryCeremony({
           place={2}
           dark={dark}
           coWinner={isTiedCoWinner(second)}
+          tiedRank={isTiedRank(second)}
           scoreless={scorelessGame}
         />
         <PodiumPedestal
@@ -479,6 +545,7 @@ export function VictoryCeremony({
           place={1}
           dark={dark}
           coWinner={isTiedCoWinner(first)}
+          tiedRank={isTiedRank(first)}
           scoreless={scorelessGame}
         />
         <PodiumPedestal
@@ -486,6 +553,7 @@ export function VictoryCeremony({
           place={3}
           dark={dark}
           coWinner={isTiedCoWinner(third)}
+          tiedRank={isTiedRank(third)}
           scoreless={scorelessGame}
         />
       </div>
@@ -531,7 +599,7 @@ export function VictoryCeremony({
       {awards.length > 0 ? (
         <div
           className={cn(
-            "relative z-10 mt-4 grid w-full grid-cols-1 gap-2",
+            "relative z-10 mt-3 grid w-full grid-cols-1 gap-1.5",
             dark ? "max-w-3xl sm:grid-cols-3" : "max-w-lg sm:grid-cols-3",
           )}
         >
@@ -542,7 +610,7 @@ export function VictoryCeremony({
               <div
                 key={award.id}
                 className={cn(
-                  "animate-pop flex min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2",
+                  "animate-pop flex min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-1.5",
                   dark ? "border-[#3D332B] bg-[#2A221D]" : "border-line bg-card",
                 )}
               >
@@ -576,7 +644,7 @@ export function VictoryCeremony({
       ) : null}
 
       {/* Actions */}
-      <div className="relative z-10 mt-5 w-full max-w-md">
+      <div className="relative z-10 mt-3 w-full max-w-md">
         {isGm ? (
           <div className="flex flex-col gap-2">
             {showSwitchToPlaying ? (

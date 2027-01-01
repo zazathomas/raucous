@@ -1,7 +1,7 @@
 /**
  * Word Shake visual language — Tactile Ceramic Letter Tiles.
  *
- * The signature accent is a fresh teal-jade (#0F8B6D) that sits beside the
+ * The signature accent is a fresh teal-jade (#0B735A) that sits beside the
  * shared `--g-*` custom properties. Every surface, border and ink colour flows
  * through `--g-*` tokens so both Sunlit Clubhouse and Riso Party Zine look
  * intentional (Clubhouse gets warm ceramic tiles, Riso gets ink-offset tiles).
@@ -10,10 +10,10 @@
 export const WORDSHAKE_STYLE_ID = "wordshake-theme";
 
 export const PALETTE = {
-  accent: "var(--wsh-accent, #0F8B6D)",
+  accent: "var(--wsh-accent, #0B735A)",
   accentStrong: "var(--wsh-accent-strong, #0A6B53)",
-  accentSoft: "var(--wsh-accent-soft, color-mix(in srgb, #0F8B6D 13%, var(--g-card, #FFFFFF)))",
-  accentBorder: "var(--wsh-accent-border, color-mix(in srgb, #0F8B6D 38%, var(--g-border, #E7DDCF)))",
+  accentSoft: "var(--wsh-accent-soft, color-mix(in srgb, #0B735A 13%, var(--g-card, #FFFFFF)))",
+  accentBorder: "var(--wsh-accent-border, color-mix(in srgb, #0B735A 38%, var(--g-border, #E7DDCF)))",
   accentShadow: "var(--wsh-accent-shadow, #085442)",
   cream: "var(--g-cream, #FAF6EF)",
   card: "var(--g-card, #FFFDF9)",
@@ -54,10 +54,10 @@ export const DISPLAY_FONT_STACK =
 
 export const WORDSHAKE_CSS = `
 .wsh-scope {
-  --wsh-accent: #0F8B6D;
+  --wsh-accent: #0B735A;
   --wsh-accent-strong: #0A6B53;
-  --wsh-accent-soft: color-mix(in srgb, #0F8B6D 13%, var(--g-card, #FFFFFF));
-  --wsh-accent-border: color-mix(in srgb, #0F8B6D 38%, var(--g-border, #E7DDCF));
+  --wsh-accent-soft: color-mix(in srgb, #0B735A 13%, var(--g-card, #FFFFFF));
+  --wsh-accent-border: color-mix(in srgb, #0B735A 38%, var(--g-border, #E7DDCF));
   --wsh-accent-shadow: #085442;
   font-family: ${FONT_STACK};
   color: ${PALETTE.ink};
@@ -132,7 +132,7 @@ export const WORDSHAKE_CSS = `
 }
 .wsh-btn-ochre {
   background: ${PALETTE.ochre};
-  color: ${PALETTE.ink};
+  color: var(--g-on-ochre, #FFFFFF);
   box-shadow: 0 4px 0 #A87518;
 }
 .wsh-btn-ghost {
@@ -182,7 +182,7 @@ export const WORDSHAKE_CSS = `
 }
 .wsh-input {
   font-family: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: ${PALETTE.ink};
   background: ${PALETTE.card};
@@ -196,7 +196,7 @@ export const WORDSHAKE_CSS = `
 }
 .wsh-input::placeholder {
   color: ${PALETTE.muted};
-  opacity: 0.75;
+  opacity: 1;
   font-weight: 500;
 }
 .wsh-input:focus {
@@ -353,12 +353,12 @@ export const WORDSHAKE_CSS = `
 .wsh-tile--selected {
   background:
     radial-gradient(circle at 30% 18%, rgba(255, 255, 255, 0.28), transparent 46%),
-    linear-gradient(165deg, color-mix(in srgb, #0F8B6D 82%, #FFFFFF) 0%, #0F8B6D 54%, #0A6B53 100%);
+    linear-gradient(165deg, color-mix(in srgb, #0B735A 82%, #FFFFFF) 0%, #0B735A 54%, #0A6B53 100%);
   color: #FFFFFF;
   border-color: #0A6B53;
   transform: translateY(-2px) scale(1.04);
   box-shadow:
-    0 0 0 3px color-mix(in srgb, #0F8B6D 32%, transparent),
+    0 0 0 3px color-mix(in srgb, #0B735A 32%, transparent),
     0 4px 0 #085442,
     0 10px 20px rgba(15, 139, 109, 0.28);
   z-index: 2;
@@ -418,8 +418,8 @@ html[data-theme="riso"] .wsh-tile.wsh-tile--selected {
   50% { opacity: 0.95; transform: scale(1); }
 }
 @keyframes wshFlashGood {
-  0% { background: #0F8B6D; color: #FFFFFF; transform: translateY(-2px) scale(1.08); }
-  60% { background: color-mix(in srgb, #0F8B6D 55%, #FFFFFF); color: #FFFFFF; transform: scale(1.02); }
+  0% { background: #0B735A; color: #FFFFFF; transform: translateY(-2px) scale(1.08); }
+  60% { background: color-mix(in srgb, #0B735A 55%, #FFFFFF); color: #FFFFFF; transform: scale(1.02); }
   100% { transform: translateY(-2px) scale(1.04); }
 }
 @keyframes wshFlashBad {
@@ -482,11 +482,11 @@ html[data-theme="riso"] .wsh-tile.wsh-tile--selected {
 .wsh-scope select:focus-visible,
 .wsh-scope textarea:focus-visible,
 .wsh-scope [tabindex]:focus-visible {
-  outline: 3px solid #0F8B6D;
+  outline: 3px solid #0B735A;
   outline-offset: 2px;
 }
 .wsh-board-cell:focus-visible .wsh-tile {
-  outline: 3px solid #0F8B6D;
+  outline: 3px solid #0B735A;
   outline-offset: 2px;
 }
 

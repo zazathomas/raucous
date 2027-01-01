@@ -16,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import {
   DEBATE_DEFAULT_PACK_IDS,
@@ -474,6 +474,7 @@ export function SetupPanel({
     judgeOptions.sort((a, b) => a - b);
   }
 
+  const [teamNameDrafts, setTeamNameDrafts] = useState<Record<number, string>>({});
   // Track the newest config so two clicks in the same tick merge both patches.
   const latestConfigRef = useRef(config);
   latestConfigRef.current = config;
@@ -543,12 +544,30 @@ export function SetupPanel({
     update({ teamAssignments: nextMap });
   };
 
-  const updateTeamName = (index: number, rawValue: string) => {
-    const trimmed = rawValue.slice(0, 28);
+  const teamNameValue = (index: number, fallback: string): string => {
+    const draft = teamNameDrafts[index];
+    if (draft !== undefined) return draft;
+    return config.teamNames?.[index]?.trim() || fallback;
+  };
+
+  const setTeamNameDraft = (index: number, rawValue: string) => {
+    const raw = rawValue.slice(0, 28);
+    setTeamNameDrafts((prev) => ({ ...prev, [index]: raw }));
+  };
+
+  const commitTeamName = (index: number) => {
+    const draft = teamNameDrafts[index];
+    if (draft === undefined) return;
+    const normalized = draft.trim().slice(0, 28);
     const liveNames = latestConfigRef.current.teamNames;
     const names = teamDefs.map((team, i) => {
       if (i !== index) return liveNames?.[i]?.trim() || team.preset.name;
-      return trimmed.trim().length > 0 ? trimmed : team.preset.name;
+      return normalized.length > 0 ? normalized : team.preset.name;
+    });
+    setTeamNameDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[index];
+      return copy;
     });
     update({ teamNames: names });
   };
@@ -969,9 +988,17 @@ export function SetupPanel({
                   <input
                     className="debate-input"
                     aria-label={`Team ${index + 1} name`}
-                    value={team.name}
+                    value={teamNameValue(index, team.preset.name)}
                     maxLength={28}
-                    onChange={(e) => updateTeamName(index, e.target.value)}
+                    onChange={(e) => setTeamNameDraft(index, e.target.value)}
+                    onBlur={() => commitTeamName(index)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitTeamName(index);
+                        e.currentTarget.blur();
+                      }
+                    }}
                     style={{ background: PALETTE.card }}
                   />
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>

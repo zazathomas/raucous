@@ -509,7 +509,8 @@ function ConfirmActionButton({
 function sortedPlayers(players: readonly WordShakePlayerStanding[]): WordShakePlayerStanding[] {
   return [...players].sort((a, b) => {
     if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
-    if (b.roundWordCount !== a.roundWordCount) return b.roundWordCount - a.roundWordCount;
+    const uniqueDelta = (b.uniqueWordCount ?? 0) - (a.uniqueWordCount ?? 0);
+    if (uniqueDelta !== 0) return uniqueDelta;
     return a.nickname.localeCompare(b.nickname);
   });
 }
@@ -517,16 +518,32 @@ function sortedPlayers(players: readonly WordShakePlayerStanding[]): WordShakePl
 function sortedTeams(teams: readonly WordShakeTeamStanding[]): WordShakeTeamStanding[] {
   return [...teams].sort((a, b) => {
     if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
-    if (b.roundWordCount !== a.roundWordCount) return b.roundWordCount - a.roundWordCount;
+    const uniqueDelta = (b.uniqueWordCount ?? 0) - (a.uniqueWordCount ?? 0);
+    if (uniqueDelta !== 0) return uniqueDelta;
     return a.teamName.localeCompare(b.teamName);
   });
 }
 
-function rankStyle(rank: number): CSSProperties {
-  if (rank === 1) {
+/** Shared tie ranks by score equality, matching engine ordering/scores. */
+function computeTieRanks(rows: readonly { totalScore: number }[]): number[] {
+  let previousScore: number | undefined;
+  let previousRank = 0;
+  return rows.map((row, index) => {
+    const rank =
+      previousScore !== undefined && row.totalScore === previousScore
+        ? previousRank
+        : index + 1;
+    previousScore = row.totalScore;
+    previousRank = rank;
+    return rank;
+  });
+}
+
+function rankStyle(rank: number, scoreless = false): CSSProperties {
+  if (!scoreless && rank === 1) {
     return {
       background: P.ochre,
-      color: "#1F1A17",
+      color: "var(--g-on-ochre, #FFFFFF)",
       border: `1px solid ${P.ochreBorder}`,
     };
   }
@@ -592,6 +609,46 @@ export function WordShakeModeratorView({
     [reveal?.teamStandings],
   );
   const revealUsesTeams = isTeamsMode || revealTeams.length > 0;
+
+  const orderedPlayerRanks = useMemo(
+    () => computeTieRanks(orderedPlayers),
+    [orderedPlayers],
+  );
+  const orderedTeamRanks = useMemo(() => computeTieRanks(orderedTeams), [orderedTeams]);
+  const revealPlayerRanks = useMemo(
+    () => computeTieRanks(revealPlayers),
+    [revealPlayers],
+  );
+  const revealTeamRanks = useMemo(() => computeTieRanks(revealTeams), [revealTeams]);
+
+  // All-zero standings have no rank-1 champion: use positional ranks and no gold.
+  const playersScoreless = orderedPlayers.length > 0 && (orderedPlayers[0]?.totalScore ?? 0) <= 0;
+  const teamsScoreless = orderedTeams.length > 0 && (orderedTeams[0]?.totalScore ?? 0) <= 0;
+  const revealPlayersScoreless =
+    revealPlayers.length > 0 && (revealPlayers[0]?.totalScore ?? 0) <= 0;
+  const revealTeamsScoreless =
+    revealTeams.length > 0 && (revealTeams[0]?.totalScore ?? 0) <= 0;
+
+  const rematchLockRef = useRef(0);
+  const [rematchLocking, setRematchLocking] = useState(false);
+  const rematchTimeoutRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (rematchTimeoutRef.current) window.clearTimeout(rematchTimeoutRef.current);
+    },
+    [],
+  );
+  const handleRematch = () => {
+    const now = Date.now();
+    if (now - rematchLockRef.current < 350) return;
+    rematchLockRef.current = now;
+    setRematchLocking(true);
+    dispatch({ type: "gm_rematch" });
+    rematchTimeoutRef.current = window.setTimeout(
+      () => setRematchLocking(false),
+      500,
+    );
+  };
 
   const timerUrgent = timer.remainingMs <= 10000 && !timer.paused && phaseActive;
   const timerProgress =
@@ -828,7 +885,7 @@ export function WordShakeModeratorView({
                   fontWeight: 900,
                   lineHeight: 1,
                   letterSpacing: "-0.04em",
-                  color: view.paused ? P.ochre : timerUrgent ? P.coral : P.ink,
+                  color: view.paused ? P.coralDeep : timerUrgent ? P.coral : P.ink,
                   ...TABULAR,
                   flexShrink: 0,
                 }}
@@ -1215,10 +1272,13 @@ export function WordShakeModeratorView({
                         fontWeight: 800,
                         flexShrink: 0,
                         ...TABULAR,
-                        ...rankStyle(idx + 1),
+                        ...rankStyle(
+                          teamsScoreless ? idx + 1 : (orderedTeamRanks[idx] ?? idx + 1),
+                          teamsScoreless,
+                        ),
                       }}
                     >
-                      {idx + 1}
+                      {teamsScoreless ? idx + 1 : (orderedTeamRanks[idx] ?? idx + 1)}
                     </span>
                     <span
                       aria-hidden="true"
@@ -1310,10 +1370,15 @@ export function WordShakeModeratorView({
                           fontWeight: 800,
                           flexShrink: 0,
                           ...TABULAR,
-                          ...rankStyle(idx + 1),
+                          ...rankStyle(
+                            playersScoreless
+                              ? idx + 1
+                              : (orderedPlayerRanks[idx] ?? idx + 1),
+                            playersScoreless,
+                          ),
                         }}
                       >
-                        {idx + 1}
+                        {playersScoreless ? idx + 1 : (orderedPlayerRanks[idx] ?? idx + 1)}
                       </span>
                       <AvatarDot color={player.avatarColor} icon={player.avatarIcon} size={28} />
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -1687,10 +1752,13 @@ export function WordShakeModeratorView({
                         fontWeight: 900,
                         flexShrink: 0,
                         ...TABULAR,
-                        ...rankStyle(idx + 1),
+                        ...rankStyle(
+                          revealTeamsScoreless ? idx + 1 : (revealTeamRanks[idx] ?? idx + 1),
+                          revealTeamsScoreless,
+                        ),
                       }}
                     >
-                      {idx + 1}
+                      {revealTeamsScoreless ? idx + 1 : (revealTeamRanks[idx] ?? idx + 1)}
                     </span>
                     <span
                       aria-hidden="true"
@@ -1767,10 +1835,15 @@ export function WordShakeModeratorView({
                           fontWeight: 900,
                           flexShrink: 0,
                           ...TABULAR,
-                          ...rankStyle(idx + 1),
+                          ...rankStyle(
+                            revealPlayersScoreless
+                              ? idx + 1
+                              : (revealPlayerRanks[idx] ?? idx + 1),
+                            revealPlayersScoreless,
+                          ),
                         }}
                       >
-                        {idx + 1}
+                        {revealPlayersScoreless ? idx + 1 : (revealPlayerRanks[idx] ?? idx + 1)}
                       </span>
                       <AvatarDot color={player.avatarColor} icon={player.avatarIcon} size={28} />
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -2024,15 +2097,18 @@ export function WordShakeModeratorView({
                   No standings to show.
                 </span>
               ) : isTeamsMode ? (
-                orderedTeams.map((team, idx) => (
+                orderedTeams.map((team, idx) => {
+                  const rank = teamsScoreless ? idx + 1 : (orderedTeamRanks[idx] ?? idx + 1);
+                  const isGold = !teamsScoreless && rank === 1;
+                  return (
                   <div
                     key={team.teamId}
                     style={{
                       display: "flex",
                       alignItems: "center",
                       gap: 9,
-                      background: idx === 0 ? P.ochreSoft : P.cardAlt,
-                      border: `1px solid ${idx === 0 ? P.ochreBorder : P.border}`,
+                      background: isGold ? P.ochreSoft : P.cardAlt,
+                      border: `1px solid ${isGold ? P.ochreBorder : P.border}`,
                       borderRadius: 13,
                       padding: "9px 11px",
                       minWidth: 0,
@@ -2051,10 +2127,10 @@ export function WordShakeModeratorView({
                         fontWeight: 900,
                         flexShrink: 0,
                         ...TABULAR,
-                        ...rankStyle(idx + 1),
+                        ...rankStyle(rank, teamsScoreless),
                       }}
                     >
-                      {idx + 1}
+                      {rank}
                     </span>
                     <span
                       aria-hidden="true"
@@ -2090,17 +2166,21 @@ export function WordShakeModeratorView({
                       {team.totalScore}
                     </span>
                   </div>
-                ))
+                  );
+                })
               ) : (
-                orderedPlayers.map((player, idx) => (
+                orderedPlayers.map((player, idx) => {
+                  const rank = playersScoreless ? idx + 1 : (orderedPlayerRanks[idx] ?? idx + 1);
+                  const isGold = !playersScoreless && rank === 1;
+                  return (
                   <div
                     key={player.participantId}
                     style={{
                       display: "flex",
                       alignItems: "center",
                       gap: 9,
-                      background: idx === 0 ? P.ochreSoft : P.cardAlt,
-                      border: `1px solid ${idx === 0 ? P.ochreBorder : P.border}`,
+                      background: isGold ? P.ochreSoft : P.cardAlt,
+                      border: `1px solid ${isGold ? P.ochreBorder : P.border}`,
                       borderRadius: 13,
                       padding: "9px 11px",
                       minWidth: 0,
@@ -2119,10 +2199,10 @@ export function WordShakeModeratorView({
                         fontWeight: 900,
                         flexShrink: 0,
                         ...TABULAR,
-                        ...rankStyle(idx + 1),
+                        ...rankStyle(rank, playersScoreless),
                       }}
                     >
-                      {idx + 1}
+                      {rank}
                     </span>
                     <AvatarDot color={player.avatarColor} icon={player.avatarIcon} size={30} />
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -2161,7 +2241,8 @@ export function WordShakeModeratorView({
                       {player.totalScore}
                     </span>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </ModCard>
@@ -2169,7 +2250,8 @@ export function WordShakeModeratorView({
           <button
             type="button"
             className="wsh-btn wsh-btn-primary"
-            onClick={() => dispatch({ type: "gm_rematch" })}
+            onClick={handleRematch}
+            disabled={rematchLocking}
             style={{
               display: "inline-flex",
               alignItems: "center",

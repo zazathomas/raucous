@@ -301,6 +301,16 @@ function getCompetingRoster(state: NaWhoState): NaWhoRosterEntry[] {
   return state.roster.filter((entry) => entry.competing);
 }
 
+/**
+ * Players eligible for standings: active competitors plus still-in-room players
+ * who already scored before switching to moderating (R3-02).
+ */
+function getScoredRoster(state: NaWhoState): NaWhoRosterEntry[] {
+  return state.roster.filter(
+    (entry) => entry.competing || (state.participantScores[entry.id] ?? 0) > 0,
+  );
+}
+
 function computeRanks(state: NaWhoState): Record<string, number> {
   const ranked = rankScoreEntries(
     getCompetingRoster(state).map((entry) => ({
@@ -692,7 +702,11 @@ function closeVoting(state: NaWhoState, effects: GameEffect[]): boolean {
 
   state.defendEndedByDisconnect = false;
   state.defendEndedReason = undefined;
-  if (state.config.defendSeconds > 0 && result.winnerIds.length > 0) {
+  const anyWinnerAtTable = result.winnerIds.some((id) => {
+    const entry = findRosterEntry(state, id);
+    return entry !== undefined && entry.competing && entry.connected;
+  });
+  if (state.config.defendSeconds > 0 && result.winnerIds.length > 0 && anyWinnerAtTable) {
     state.defendActive = true;
     effects.push({
       type: "schedule_timer",
@@ -703,6 +717,12 @@ function closeVoting(state: NaWhoState, effects: GameEffect[]): boolean {
     effects.push({ type: "cue_sound", cue: "turn_start" });
   } else {
     state.defendActive = false;
+    if (state.config.defendSeconds > 0 && result.winnerIds.length > 0) {
+      // Every crowned winner was already offline at reveal — never arm a dead
+      // 15–20s spotlight countdown (R3-11).
+      state.defendEndedByDisconnect = true;
+      state.defendEndedReason = "left";
+    }
   }
   return true;
 }
@@ -732,13 +752,33 @@ function cleanupDefendForDepartedWinners(
   effects.push({ type: "clear_timer", timerId: NAWHO_DEFEND_TIMER_ID });
 }
 
+/**
+ * True when a participant actually took part in the finished match, so a post-
+ * podium role switch never inserts a brand-new late joiner / never-competing
+ * moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedNawhoMatch(state: NaWhoState, participantId: string): boolean {
+  if ((state.participantScores[participantId] ?? 0) > 0) return true;
+  if (state.previousRanks[participantId] !== undefined) return true;
+  if (state.timesCrowned[participantId] !== undefined) return true;
+  return state.history.some(
+    (round) =>
+      round.winnerIds.includes(participantId) ||
+      round.matchingVoterIds.includes(participantId) ||
+      round.tallies.some((tally) => tally.targetId === participantId) ||
+      round.votes.some(
+        (vote) => vote.voterId === participantId || vote.targetId === participantId,
+      ),
+  );
+}
+
 function computePodiumOutcome(state: NaWhoState): {
   podium: NaWhoPodiumView;
   result: GameFinalResult;
 } {
-  const competing = getCompetingRoster(state);
+  const scoredRoster = getScoredRoster(state);
   const ranked = rankScoreEntries(
-    competing.map((entry) => ({
+    scoredRoster.map((entry) => ({
       id: entry.id,
       label: entry.nickname,
       avatarColor: entry.avatarColor,
@@ -777,13 +817,13 @@ function computePodiumOutcome(state: NaWhoState): {
   }
 
   let maxCrowned = 0;
-  for (const entry of competing) {
+  for (const entry of scoredRoster) {
     const count = state.timesCrowned[entry.id] ?? 0;
     if (count > maxCrowned) maxCrowned = count;
   }
   const crownedEntries =
     maxCrowned > 0
-      ? competing.filter((entry) => (state.timesCrowned[entry.id] ?? 0) === maxCrowned)
+      ? scoredRoster.filter((entry) => (state.timesCrowned[entry.id] ?? 0) === maxCrowned)
       : [];
   const mainCharacter: NaWhoMainCharacter | null =
     crownedEntries.length > 0
@@ -912,7 +952,13 @@ export function handleAction(
     case "gm_next":
       return handleGmNext(ctx, state, actor, action.expectedPhase);
     case "gm_skip_prompt":
-      return handleGmSkipPrompt(ctx, state, actor);
+      return handleGmSkipPrompt(
+        ctx,
+        state,
+        actor,
+        action.expectedPhase,
+        action.expectedPromptId,
+      );
     case "gm_pause_toggle":
       return handleGmPauseToggle(state, actor);
     case "gm_end_defend":
@@ -1014,9 +1060,19 @@ function handleGmSkipPrompt(
   ctx: GameContext,
   state: NaWhoState,
   actor: GameActor,
+  expectedPhase?: NaWhoPhase,
+  expectedPromptId?: string,
 ): TransitionResult<NaWhoState> {
   if (!actor.isGm) {
     return { state, error: "Only a GM can skip the prompt." };
+  }
+  if (expectedPhase !== undefined && expectedPhase !== state.phase) {
+    // Stale tap from an earlier phase — ignore quietly (R3-10).
+    return { state };
+  }
+  if (expectedPromptId !== undefined && expectedPromptId !== state.currentPrompt?.id) {
+    // Stale double-tap on the previous prompt — ignore quietly (R3-10).
+    return { state };
   }
   if (state.phase !== "intro" && state.phase !== "voting") {
     return { state, error: "Prompts can only be skipped before the reveal." };
@@ -1099,7 +1155,8 @@ function handleGmEndDefend(
   const next = cloneState(state);
   next.defendActive = false;
   next.defendEndedByDisconnect = false;
-  next.defendEndedReason = undefined;
+  // Distinguish a host-ended spotlight from a natural timer expiry.
+  next.defendEndedReason = "host";
   next.paused = false;
   return {
     state: next,
@@ -1156,6 +1213,9 @@ export function handleParticipantChange(
       const effects: GameEffect[] = [];
       if (existingIndex >= 0) {
         const previous = next.roster[existingIndex];
+        if (next.phase === "final_podium" && previous) {
+          incoming.competing = previous.competing;
+        }
         next.roster[existingIndex] = incoming;
         if (previous?.competing && !incoming.competing) {
           dropVotesFor(next, incoming.id);
@@ -1166,9 +1226,13 @@ export function handleParticipantChange(
           );
         }
       } else {
+        if (next.phase === "final_podium") incoming.competing = false;
         next.roster.push(incoming);
       }
       maybeAutoCloseVoting(next, effects);
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1199,7 +1263,17 @@ export function handleParticipantChange(
       const wasCompeting = entry.competing;
       entry.isGm = event.isGm;
       entry.gmMode = event.gmMode;
-      entry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
+      const desiredCompeting = isCompetingParticipant({
+        isGm: event.isGm,
+        gmMode: event.gmMode,
+      });
+      entry.competing =
+        next.phase === "final_podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedNawhoMatch(state, entry.id)
+          ? false
+          : desiredCompeting;
       const effects: GameEffect[] = [];
 
       if (wasCompeting && !entry.competing) {
@@ -1211,6 +1285,9 @@ export function handleParticipantChange(
         );
       }
       maybeAutoCloseVoting(next, effects);
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1222,6 +1299,9 @@ export function handleParticipantChange(
       const effects: GameEffect[] = [];
       cleanupDefendForDepartedWinners(next, effects, "left");
       maybeAutoCloseVoting(next, effects);
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1367,7 +1447,7 @@ function projectDefend(
   const defending = seatedWinners.length > 0 ? seatedWinners : allWinners;
   const seatedWinnerIds = new Set(seatedWinners.map((tally) => tally.targetId));
   const endedReason: NaWhoDefendEndedReason | undefined =
-    state.defendEndedByDisconnect === true ? (state.defendEndedReason ?? "left") : undefined;
+    state.defendEndedReason ?? (state.defendEndedByDisconnect === true ? "left" : undefined);
   return {
     active: state.defendActive,
     endedByDisconnect: state.defendEndedByDisconnect === true,
@@ -1411,19 +1491,22 @@ export function projectState(state: NaWhoState, viewer: StateViewer): NaWhoView 
   const competing = getCompetingRoster(state);
   const competingIds = new Set(competing.map((entry) => entry.id));
 
+  const eligibleVoterIds =
+    state.phase === "voting"
+      ? competing.filter((entry) => entry.connected).map((entry) => entry.id)
+      : [];
+  const eligibleVoterIdSet = new Set(eligibleVoterIds);
+  // Only connected competing voters count toward the lock-in tally, matching
+  // eligibleVoterIds, so votedCount can never exceed eligibleVoterCount (R2-4).
   const votedIds =
     state.phase === "voting"
       ? competing
           .filter((entry) => {
+            if (!eligibleVoterIdSet.has(entry.id)) return false;
             const targetId = state.votes[entry.id];
             return targetId !== undefined && competingIds.has(targetId);
           })
           .map((entry) => entry.id)
-      : [];
-
-  const eligibleVoterIds =
-    state.phase === "voting"
-      ? competing.filter((entry) => entry.connected).map((entry) => entry.id)
       : [];
 
   let myVoteTargetId: string | null = null;
@@ -1445,13 +1528,14 @@ export function projectState(state: NaWhoState, viewer: StateViewer): NaWhoView 
   const moderatorTally =
     moderating && state.phase === "voting" ? buildModeratorTally(state) : null;
 
-  const players: NaWhoPlayerPublic[] = competing.map((entry) => ({
+  const players: NaWhoPlayerPublic[] = getScoredRoster(state).map((entry) => ({
     id: entry.id,
     nickname: entry.nickname,
     avatarColor: entry.avatarColor,
     avatarIcon: entry.avatarIcon,
     isGm: entry.isGm,
     gmMode: entry.gmMode,
+    isCompeting: entry.competing,
     connected: entry.connected,
     score: state.participantScores[entry.id] ?? 0,
     lastDelta: state.participantLastDeltas[entry.id] ?? 0,
@@ -1493,7 +1577,7 @@ export function projectState(state: NaWhoState, viewer: StateViewer): NaWhoView 
 
 export function getLeaderboard(state: NaWhoState): LeaderboardSnapshot {
   const ranked = rankScoreEntries(
-    getCompetingRoster(state).map((entry) => ({
+    getScoredRoster(state).map((entry) => ({
       id: entry.id,
       label: entry.nickname,
       avatarColor: entry.avatarColor,

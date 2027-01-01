@@ -35,8 +35,15 @@ function resolveSecret(dbPath: string): string {
     const generated = randomBytes(32).toString("hex");
     writeFileSync(secretPath, `${generated}\n`, { mode: 0o600 });
     return generated;
-  } catch {
-    return "raucous-dev-secret-change-me";
+  } catch (err) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "Could not load or persist RAUCOUS_SECRET (data directory is not writable). Set the RAUCOUS_SECRET environment variable to a strong random value before starting in production.",
+        { cause: err },
+      );
+    }
+    // Never fall back to a public hardcoded secret; use a per-process random secret.
+    return randomBytes(32).toString("hex");
   }
 }
 

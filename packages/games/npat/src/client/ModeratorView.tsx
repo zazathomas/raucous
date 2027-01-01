@@ -141,16 +141,23 @@ function DraftsBoard({ view }: { view: NpatView }) {
                 : row.submitted
                   ? PALETTE.ochreBorder
                   : PALETTE.border,
-              opacity: row.connected ? 1 : 0.55,
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <AvatarBadge
-                color={row.avatarColor}
-                icon={row.avatarIcon}
-                size={30}
-                ringColor={row.lockedIn ? PALETTE.sage : undefined}
-              />
+              <span
+                style={{
+                  display: "inline-flex",
+                  flexShrink: 0,
+                  opacity: row.connected ? 1 : 0.55,
+                }}
+              >
+                <AvatarBadge
+                  color={row.avatarColor}
+                  icon={row.avatarIcon}
+                  size={30}
+                  ringColor={row.lockedIn ? PALETTE.sage : undefined}
+                />
+              </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div
                   style={{
@@ -162,6 +169,9 @@ function DraftsBoard({ view }: { view: NpatView }) {
                   }}
                 >
                   {row.nickname}
+                  {!row.connected ? (
+                    <span style={{ color: PALETTE.rust, fontWeight: 700 }}> · away</span>
+                  ) : null}
                 </div>
                 <div style={{ fontSize: 10, fontWeight: 700, color: PALETTE.muted }}>
                   {filled} / {view.categories.length} filled

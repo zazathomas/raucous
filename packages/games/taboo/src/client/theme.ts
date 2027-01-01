@@ -50,6 +50,22 @@ export const PALETTE = {
   stagePlum: "var(--g-stage-plum, #C27BA4)",
 } as const;
 
+/**
+ * Luminance-safe team-name ink that clears 4.5:1 on white cards in both
+ * Sunlit Clubhouse and Riso Party Zine themes.
+ */
+const TEAM_TEXT_COLORS: Record<string, string> = {
+  "#D99B26": "#7A5300",
+  "#E05A3A": PALETTE.rust,
+  "#2D7A5E": "#1F5E48",
+  "#2F5DA8": "#244B8A",
+};
+
+export function teamTextColor(hex: string | null | undefined): string {
+  if (!hex) return PALETTE.espresso;
+  return TEAM_TEXT_COLORS[hex.toUpperCase()] ?? PALETTE.espresso;
+}
+
 export const FONT_STACK =
   'var(--g-font-sans, "DM Sans", "Avenir Next", "Segoe UI", "Helvetica Neue", system-ui, -apple-system, sans-serif)';
 
@@ -115,7 +131,7 @@ export const TABOO_CSS = `
 }
 .taboo-btn-ochre {
   background: ${PALETTE.ochre};
-  color: ${PALETTE.ink};
+  color: var(--g-on-ochre, #FFFFFF);
   border-color: ${PALETTE.ochreBorder};
   box-shadow: var(--g-btn-shadow, 0 4px 0 #A87518);
 }
@@ -169,7 +185,7 @@ export const TABOO_CSS = `
 
 .taboo-input {
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: inherit;
   background: ${PALETTE.card};
@@ -183,6 +199,15 @@ export const TABOO_CSS = `
 .taboo-input:focus {
   border-color: ${PALETTE.terracotta};
   box-shadow: 0 0 0 3px rgba(224, 90, 58, 0.18);
+}
+/* Team assignment selects stay >=16px on touch viewports to avoid iOS focus zoom. */
+.taboo-team-select {
+  font-size: 16px;
+}
+@media (min-width: 1024px) and (pointer: fine) {
+  .taboo-team-select {
+    font-size: 11px;
+  }
 }
 
 @keyframes tabooPulseUrgent {

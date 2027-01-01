@@ -16,6 +16,22 @@ export interface RoomTeamsUpdatePayload {
 
 const TEAM_COUNT_OPTIONS = [2, 3, 4] as const;
 
+export function resolveTeamNameCommit(
+  drafts: readonly string[],
+  index: number,
+  currentName: string,
+  presetName: string | undefined,
+): { drafts: string[]; nextName: string | null } {
+  const trimmed = (drafts[index] ?? "").trim().slice(0, 28);
+  const finalName = trimmed || presetName || `Team ${index + 1}`;
+  const nextDrafts = [...drafts];
+  nextDrafts[index] = finalName;
+  return {
+    drafts: nextDrafts,
+    nextName: finalName === currentName ? null : finalName,
+  };
+}
+
 export function RoomTeamsCard({
   roomTeams,
   participants,
@@ -71,10 +87,15 @@ export function RoomTeamsCard({
     const preset = TEAM_PRESETS[index];
     const currentTeam = roomTeams.teams[index];
     if (!currentTeam) return;
-    const trimmed = (nameDrafts[index] ?? "").trim().slice(0, 28);
-    const finalName = trimmed || preset?.name || `Team ${index + 1}`;
-    if (finalName === currentTeam.name) return;
-    const nextNames = roomTeams.teams.map((t, i) => (i === index ? finalName : t.name));
+    const { drafts, nextName } = resolveTeamNameCommit(
+      nameDrafts,
+      index,
+      currentTeam.name,
+      preset?.name,
+    );
+    setNameDrafts(drafts);
+    if (nextName === null) return;
+    const nextNames = roomTeams.teams.map((t, i) => (i === index ? nextName : t.name));
     onUpdateTeams({ teamNames: nextNames });
   };
 
@@ -191,7 +212,7 @@ export function RoomTeamsCard({
                         }}
                         maxLength={28}
                         aria-label={`Room team ${idx + 1} name`}
-                        className="font-display h-10 min-h-[40px] min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-sm font-bold text-ink focus:border-line-strong focus:bg-card focus:outline-none"
+                        className="font-display h-10 min-h-[40px] min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-base font-bold text-ink focus:border-line-strong focus:bg-card focus:outline-none"
                       />
                     ) : (
                       <span className="font-display block min-w-0 flex-1 truncate text-sm font-bold text-ink">
@@ -204,7 +225,7 @@ export function RoomTeamsCard({
                   </div>
 
                   {team.memberIds.length === 0 ? (
-                    <p className="text-[11px] font-medium text-stone/80">
+                    <p className="text-[11px] font-medium text-stone">
                       No players assigned yet.
                     </p>
                   ) : (

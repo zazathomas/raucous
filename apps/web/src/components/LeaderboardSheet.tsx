@@ -183,10 +183,15 @@ function Movement({
   );
 }
 
-function StreakBadge({ streak }: { streak?: number }): JSX.Element | null {
+function StreakBadge({ streak, dark }: { streak?: number; dark: boolean }): JSX.Element | null {
   if (streak === undefined || streak < 2) return null;
   return (
-    <span className="inline-flex items-center gap-0.5 text-xs font-bold text-terracotta">
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 text-xs font-bold",
+        dark ? "text-[#F5A38C]" : "text-terracotta",
+      )}
+    >
       <Flame className="h-3.5 w-3.5" />
       {streak}
     </span>
@@ -341,7 +346,12 @@ function GameEntryRow({
             {entry.label}
           </p>
           {highlight ? (
-            <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-terracotta">
+            <span
+              className={cn(
+                "shrink-0 text-xs font-bold uppercase tracking-wide",
+                dark ? "text-[#F5A38C]" : "text-terracotta",
+              )}
+            >
               You
             </span>
           ) : null}
@@ -356,7 +366,7 @@ function GameEntryRow({
               {entry.badge}
             </span>
           ) : null}
-          <StreakBadge streak={entry.streak} />
+          <StreakBadge streak={entry.streak} dark={dark} />
           <Movement rank={entry.rank} previousRank={entry.previousRank} dark={dark} />
         </div>
       </div>
@@ -468,7 +478,7 @@ function GameTab({
                 <p className={cn("min-w-0 flex-1 truncate text-sm font-medium", t.title)}>
                   {entry.label}
                 </p>
-                <StreakBadge streak={entry.streak} />
+                <StreakBadge streak={entry.streak} dark={dark} />
                 <DeltaPill delta={entry.delta} dark={dark} />
                 <p className={cn("shrink-0 text-sm font-bold tabular-nums", t.score)}>
                   {entry.score}
@@ -601,7 +611,12 @@ function SessionTab({
                       {team.teamName}
                     </p>
                     {highlight ? (
-                      <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-terracotta">
+                      <span
+                        className={cn(
+                          "shrink-0 text-xs font-bold uppercase tracking-wide",
+                          dark ? "text-[#F5A38C]" : "text-terracotta",
+                        )}
+                      >
                         Your Team
                       </span>
                     ) : null}
@@ -660,7 +675,12 @@ function SessionTab({
                     {entry.nickname}
                   </p>
                   {highlight ? (
-                    <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-terracotta">
+                    <span
+                      className={cn(
+                        "shrink-0 text-xs font-bold uppercase tracking-wide",
+                        dark ? "text-[#F5A38C]" : "text-terracotta",
+                      )}
+                    >
                       You
                     </span>
                   ) : null}
@@ -828,7 +848,12 @@ function ClubTab({
                       {entry.displayName}
                     </p>
                     {isSelf ? (
-                      <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-terracotta">
+                      <span
+                        className={cn(
+                          "shrink-0 text-xs font-bold uppercase tracking-wide",
+                          dark ? "text-[#F5A38C]" : "text-terracotta",
+                        )}
+                      >
                         You
                       </span>
                     ) : null}
@@ -846,7 +871,12 @@ function ClubTab({
                     <span>{entry.gamesPlayed} games</span>
                     <span className="tabular-nums">{winPct}% win rate</span>
                     {entry.sessionCrowns > 0 ? (
-                      <span className="inline-flex items-center gap-1 font-semibold text-terracotta">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 font-semibold",
+                          dark ? "text-[#F5A38C]" : "text-terracotta",
+                        )}
+                      >
                         <Crown className="h-3.5 w-3.5" />
                         {entry.sessionCrowns}
                       </span>

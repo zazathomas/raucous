@@ -54,7 +54,7 @@ import {
   WavelengthStyles,
   useWavelengthTimer,
 } from "./primitives.js";
-import { FONT_DISPLAY, PALETTE } from "./theme.js";
+import { FONT_DISPLAY, PALETTE, teamChipInk } from "./theme.js";
 
 /* -------------------------------------------------------------------------- */
 /* Local scaffolding                                                          */
@@ -283,7 +283,7 @@ function TeamStrip({ view }: { view: WavelengthView }) {
                     letterSpacing: "0.05em",
                     padding: "1px 6px",
                     background: team.hex,
-                    color: "#FFFFFF",
+                    color: teamChipInk(team.hex),
                     border: `1px solid ${team.hex}`,
                     whiteSpace: "nowrap",
                   }}
@@ -1560,23 +1560,26 @@ function PodiumPanel({
   leaderboard: GameViewProps<WavelengthView, WavelengthAction>["leaderboard"];
 }) {
   const podium = view.podium;
+  const scoreless =
+    (leaderboard?.entries ?? []).length > 0 &&
+    (leaderboard?.entries ?? []).every((entry) => entry.score <= 0);
   return (
     <>
       <PlayerCard
         style={{
-          borderTop: `6px solid ${PALETTE.ochre}`,
+          borderTop: `6px solid ${scoreless ? PALETTE.border : PALETTE.ochre}`,
           alignItems: "center",
           textAlign: "center",
           gap: 10,
         }}
       >
-        <Trophy size={48} color={PALETTE.ochre} />
+        <Trophy size={48} color={scoreless ? PALETTE.muted : PALETTE.ochre} />
         <span
           className="wl-chip"
           style={{
-            background: PALETTE.ochreSoft,
-            color: PALETTE.rust,
-            border: `1px solid ${PALETTE.ochreBorder}`,
+            background: scoreless ? PALETTE.cardAlt : PALETTE.ochreSoft,
+            color: scoreless ? PALETTE.muted : PALETTE.rust,
+            border: `1px solid ${scoreless ? PALETTE.border : PALETTE.ochreBorder}`,
             letterSpacing: "0.14em",
           }}
         >
@@ -1730,6 +1733,11 @@ function PlayingGmControls({
             confirmLabel="Tap again to swap"
             icon={<SkipForward size={15} />}
             disabled={!view.canSkipPsychic}
+            resetKey={wavelengthActionLatchKey(
+              view.phase,
+              view.roundNumber,
+              view.activePsychic?.id ?? null,
+            )}
             onConfirm={() =>
               dispatch({ type: "skip_psychic", expectedPhase: view.phase })
             }
@@ -1742,6 +1750,11 @@ function PlayingGmControls({
             confirmLabel="Tap again to reveal"
             icon={<FastForward size={15} />}
             disabled={!view.canForceReveal}
+            resetKey={wavelengthActionLatchKey(
+              view.phase,
+              view.roundNumber,
+              view.activePsychic?.id ?? null,
+            )}
             onConfirm={() =>
               dispatch({ type: "force_reveal", expectedPhase: view.phase })
             }

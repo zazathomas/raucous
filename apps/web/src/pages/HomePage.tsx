@@ -62,7 +62,7 @@ import {
 import type { StoredRoomSession } from "../lib/storage";
 
 const INPUT_CLASS =
-  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone/60 focus:border-terracotta focus:outline-none";
+  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone focus:border-terracotta focus:outline-none";
 
 const PackWorkshopModal = lazy(() =>
   import("../components/PackWorkshopModal").then((m) => ({ default: m.PackWorkshopModal })),
@@ -455,7 +455,7 @@ export function HomePage() {
             autoComplete="off"
             spellCheck={false}
             aria-label="Room code"
-            className={`font-display w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-4 text-center font-black uppercase text-ink placeholder:text-stone/40 focus:border-terracotta focus:outline-none ${
+            className={`font-display w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-4 text-center font-black uppercase text-ink placeholder:text-stone focus:border-terracotta focus:outline-none ${
               code.length > 7
                 ? "text-2xl tracking-[0.14em] indent-[0.14em]"
                 : code.length > 5
@@ -657,7 +657,7 @@ export function HomePage() {
           >
             <Tv size={14} className="text-terracotta" /> Open Big Screen TV Launcher (/tv)
           </Link>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone/70">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone">
             Pass the phone · Scan the TV · Play together
           </div>
         </footer>
@@ -724,7 +724,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => setHostGameId(null)}
-                className="shrink-0 rounded-full border border-terracotta/30 bg-card/70 px-2.5 py-1 text-[11px] font-bold text-[#A83B20] transition-colors hover:bg-card"
+                className="min-h-[40px] shrink-0 rounded-full border border-terracotta/30 bg-card/70 px-3 py-1 text-[11px] font-bold text-[#A83B20] transition-colors hover:bg-card"
               >
                 Change
               </button>

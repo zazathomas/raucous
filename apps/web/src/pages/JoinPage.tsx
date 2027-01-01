@@ -36,7 +36,7 @@ import {
 } from "../lib/storage";
 
 const INPUT_CLASS =
-  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone/60 focus:border-terracotta focus:outline-none";
+  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone focus:border-terracotta focus:outline-none";
 
 type Phase = "checking" | "reconnecting" | "onboarding" | "not_found";
 
@@ -244,7 +244,7 @@ export function JoinPage() {
                 spellCheck={false}
                 autoComplete="off"
                 aria-label="Room code"
-                className={`font-display w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-4 text-center font-black uppercase text-ink placeholder:text-stone/40 focus:border-terracotta focus:outline-none ${
+                className={`font-display w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-4 text-center font-black uppercase text-ink placeholder:text-stone focus:border-terracotta focus:outline-none ${
                   cleanManual.length > 6
                     ? "text-xl tracking-[0.14em]"
                     : "text-3xl tracking-[0.28em] indent-[0.28em]"

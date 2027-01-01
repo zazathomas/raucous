@@ -1417,6 +1417,34 @@ describe("Na Who? round progression, skips & final podium", () => {
     expect(current.history).toHaveLength(5);
   });
 
+  it("refreshes stored podium fields when the champions leave on final_podium (R6-11)", () => {
+    const setup = startVoting(CORE, { roundCount: 5 });
+    let current = setup.state;
+    for (let round = 0; round < 5; round += 1) {
+      expect(current.phase).toBe("voting");
+      current = playMajorityCrown(setup.ctx, current, BEN);
+      expect(current.phase).toBe("reveal");
+      current = noError(act(setup.ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    }
+    expect(current.phase).toBe("final_podium");
+    expect(viewOf(current, STAGE_VIEWER).podium?.winnerLabel).toContain("Ada");
+
+    const leftAda = handleParticipantChange(setup.ctx, current, {
+      type: "left",
+      participantId: "ada",
+    });
+    expect((leftAda.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    const leftCy = handleParticipantChange(setup.ctx, leftAda.state, {
+      type: "left",
+      participantId: "cy",
+    });
+    expect((leftCy.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    const podium = viewOf(leftCy.state, STAGE_VIEWER).podium;
+    expect(podium?.winnerLabel).not.toContain("Ada");
+    expect(podium?.winnerLabel).toBe("Pure Vibes");
+    expect(podium?.summary).not.toContain("Ada");
+  });
+
   it("plays a full 5-round game, crowns a winner, and commits the final result once", () => {
     const setup = startVoting(CORE, { roundCount: 5 });
     let current = setup.state;
@@ -2194,5 +2222,288 @@ describe("Na Who? Round 2 defend spotlight regressions", () => {
     expect(naWhoDefendOutcome(expiredDefend)).toBe("timer");
     expect(naWhoDefendEndedPhoneCopy(expiredDefend)).toBe("Time's up! Ben survived the defence.");
     expect(naWhoDefendEndedStageCopy(expiredDefend)).toBe("Ben survived the roast");
+  });
+});
+
+describe("Na Who? QA regression fixes", () => {
+  it("records endedReason host when the GM ends defence early", () => {
+    const setup = startVoting(CORE);
+    let state = vote(setup.ctx, setup.state, ADA, BEN.id);
+    state = vote(setup.ctx, state, BEN, CY.id);
+    state = vote(setup.ctx, state, CY, BEN.id);
+    expect(state.phase).toBe("reveal");
+    expect(state.defendActive).toBe(true);
+
+    const ended = noError(act(setup.ctx, state, actorOf(MOD_GM), { type: "gm_end_defend" }));
+    expect(ended.defendActive).toBe(false);
+
+    const defend = viewOf(ended, viewerOf(ADA)).defend!;
+    expect(defend).toEqual({
+      active: false,
+      endedByDisconnect: false,
+      endedReason: "host",
+      winnerIds: ["ben"],
+      winnerNames: ["Ben"],
+      seconds: 15,
+      iAmDefending: false,
+    });
+    expect(naWhoDefendOutcome(defend)).toBe("host");
+    expect(naWhoDefendEndedPhoneCopy(defend)).toBe("Spotlight ended by host.");
+    expect(naWhoDefendEndedStageCopy(defend)).toBe("Spotlight ended by host");
+
+    // Natural timer expiry still reports "Time's up!".
+    const expired = handleTimer(state, NAWHO_DEFEND_TIMER_ID).state;
+    const expiredDefend = viewOf(expired, viewerOf(ADA)).defend!;
+    expect(expiredDefend.endedReason).toBeUndefined();
+    expect(naWhoDefendOutcome(expiredDefend)).toBe("timer");
+  });
+});
+
+describe("Na Who? Round 4 regressions", () => {
+  it("never counts disconnected voters in votedIds or votedCount (R2-4)", () => {
+    const { ctx, state: intro } = start([ADA, BEN, CY, DEE, MOD_GM]);
+    let state = noError(act(ctx, intro, actorOf(MOD_GM), { type: "gm_next" }));
+    state = vote(ctx, state, ADA, BEN.id);
+    state = vote(ctx, state, BEN, CY.id);
+    state = vote(ctx, state, CY, BEN.id);
+    expect(state.phase).toBe("voting");
+
+    // A voted player drops while DEE is still un-voted: voting stays open.
+    state = handleParticipantChange(ctx, state, {
+      type: "disconnected",
+      participantId: ADA.id,
+    }).state;
+    expect(state.phase).toBe("voting");
+    let view = viewOf(state, viewerOf(BEN));
+    expect(view.eligibleVoterIds).toEqual(["ben", "cy", "dee"]);
+    expect(view.votedIds).toEqual(["ben", "cy"]);
+    expect(view.votedCount).toBe(2);
+    expect(view.votedCount).toBeLessThanOrEqual(view.eligibleVoterCount);
+
+    // The un-voted holdout also drops: only connected voters remain eligible.
+    state = handleParticipantChange(ctx, state, {
+      type: "disconnected",
+      participantId: DEE.id,
+    }).state;
+    expect(state.phase).toBe("voting");
+    view = viewOf(state, viewerOf(BEN));
+    expect(view.eligibleVoterIds).toEqual(["ben", "cy"]);
+    expect(view.eligibleVoterCount).toBe(2);
+    expect(view.votedIds).toEqual(["ben", "cy"]);
+    expect(view.votedCount).toBe(2);
+    expect(view.votedCount).toBeLessThanOrEqual(view.eligibleVoterCount);
+
+    // Stage/Moderator views agree on the connected-voter tally.
+    expect(viewOf(state, STAGE_VIEWER).votedIds).toEqual(["ben", "cy"]);
+    expect(viewOf(state, viewerOf(MOD_GM)).votedCount).toBe(2);
+  });
+});
+
+describe("Na Who? Round 5 regressions", () => {
+  it("keeps a scored player who switches to moderating on the leaderboard, podium and score rows (R3-02)", () => {
+    const setup = startVoting(CORE, { roundCount: 5 });
+    let state = playMajorityCrown(setup.ctx, setup.state, BEN);
+    expect(state.phase).toBe("reveal");
+    expect(state.participantScores).toEqual({ ada: 150, cy: 150 });
+
+    // Scored player flips to moderating right after the round.
+    state = handleParticipantChange(setup.ctx, state, {
+      type: "gm_changed",
+      participantId: ADA.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+
+    const board = getLeaderboard(state);
+    expect(board.entries.find((entry) => entry.id === "ada")).toMatchObject({
+      score: 150,
+      rank: 1,
+      badge: "Leading",
+    });
+    expect(board.entries.some((entry) => entry.id === "ben")).toBe(true);
+    // Zero-score moderating GM stays off the board.
+    expect(board.entries.some((entry) => entry.id === "gm-mod")).toBe(false);
+
+    const revealView = viewOf(state, viewerOf(BEN));
+    expect(revealView.players.find((p) => p.id === "ada")).toMatchObject({
+      score: 150,
+      isCompeting: false,
+    });
+    expect(revealView.players.some((p) => p.id === "gm-mod")).toBe(false);
+
+    // Next round voting: live eligibility stays strictly competing, but the
+    // scored moderator still appears in projected player score rows.
+    let current = noError(
+      act(setup.ctx, state, actorOf(MOD_GM), { type: "gm_next" }),
+    );
+    expect(current.phase).toBe("voting");
+    const votingView = viewOf(current, viewerOf(BEN));
+    expect(votingView.eligibleVoterIds).toEqual(["ben", "cy"]);
+    expect(votingView.eligibleVoterIds).not.toContain("ada");
+    expect(votingView.players.find((p) => p.id === "ada")).toMatchObject({
+      score: 150,
+      isCompeting: false,
+    });
+    const adaAsModerator: StateViewer = {
+      kind: "participant",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    };
+    expect(viewOf(current, adaAsModerator).canVote).toBe(false);
+    expect(viewOf(current, adaAsModerator).isCompeting).toBe(false);
+
+    // Close remaining rounds with zero votes and reach the podium.
+    current = noError(act(setup.ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("reveal");
+    for (let round = 2; round < 5; round += 1) {
+      current = noError(act(setup.ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+      expect(current.phase).toBe("voting");
+      current = noError(act(setup.ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+      expect(current.phase).toBe("reveal");
+    }
+    const podiumResult = act(setup.ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    expect(podiumResult.state.phase).toBe("final_podium");
+    const commit = (podiumResult.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.find((s) => s.participantId === "ada")).toMatchObject({
+      rawScore: 150,
+      rank: 1,
+    });
+    expect(podiumResult.state.podium?.winnerLabel).toContain("Ada");
+  });
+
+  it("ignores stale gm_skip_prompt taps whose phase or prompt id no longer match (R3-10)", () => {
+    const { ctx, state: voting } = startVoting(CORE);
+    const firstPromptId = voting.currentPrompt?.id;
+    if (!firstPromptId) throw new Error("expected a voting prompt");
+
+    const skipped = act(ctx, voting, actorOf(MOD_GM), {
+      type: "gm_skip_prompt",
+      expectedPhase: "voting",
+      expectedPromptId: firstPromptId,
+    });
+    expect(skipped.error).toBeUndefined();
+    const newPromptId = skipped.state.currentPrompt?.id;
+    expect(newPromptId).not.toBe(firstPromptId);
+
+    // Double-tap from the previous prompt is ignored and does not draw another.
+    const stale = act(ctx, skipped.state, actorOf(MOD_GM), {
+      type: "gm_skip_prompt",
+      expectedPhase: "voting",
+      expectedPromptId: firstPromptId,
+    });
+    expect(stale.error).toBeUndefined();
+    expect(stale.state).toBe(skipped.state);
+    expect(stale.state.currentPrompt?.id).toBe(newPromptId);
+
+    // Tap intended for a different phase is ignored too.
+    const wrongPhase = act(ctx, skipped.state, actorOf(MOD_GM), {
+      type: "gm_skip_prompt",
+      expectedPhase: "intro",
+      expectedPromptId: newPromptId,
+    });
+    expect(wrongPhase.error).toBeUndefined();
+    expect(wrongPhase.state).toBe(skipped.state);
+
+    // Legacy unguarded taps keep working.
+    const legacy = act(ctx, skipped.state, actorOf(MOD_GM), { type: "gm_skip_prompt" });
+    expect(legacy.state.currentPrompt?.id).not.toBe(newPromptId);
+  });
+
+  it("never arms a dead defend countdown when every crowned winner is already offline (R3-11)", () => {
+    const setup = startVoting(CORE, { defendSeconds: 15 });
+    let state = vote(setup.ctx, setup.state, BEN, ADA.id);
+    state = handleParticipantChange(setup.ctx, state, {
+      type: "disconnected",
+      participantId: BEN.id,
+    }).state;
+    expect(state.phase).toBe("voting");
+
+    state = vote(setup.ctx, state, ADA, BEN.id);
+    const closing = act(setup.ctx, state, actorOf(CY), { type: "cast_vote", targetId: BEN.id });
+    const revealed = noError(closing);
+    expect(revealed.phase).toBe("reveal");
+    expect(revealed.reveal?.winnerIds).toEqual(["ben"]);
+
+    expect(revealed.defendActive).toBe(false);
+    expect(revealed.defendEndedByDisconnect).toBe(true);
+    expect(revealed.defendEndedReason).toBe("left");
+    expect(
+      effectsOfType(closing.effects, "schedule_timer").some(
+        (timer) => timer.timerId === NAWHO_DEFEND_TIMER_ID,
+      ),
+    ).toBe(false);
+
+    const defend = viewOf(revealed, viewerOf(ADA)).defend;
+    expect(defend?.active).toBe(false);
+    expect(defend?.endedReason).toBe("left");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & podium refresh (QA7-02, R7-02)                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Na Who? post-podium roster guards", () => {
+  function playToPodium() {
+    const setup = startVoting(CORE, { roundCount: 5 });
+    let current = setup.state;
+    for (let round = 0; round < 5; round += 1) {
+      expect(current.phase).toBe("voting");
+      current = playMajorityCrown(setup.ctx, current, BEN);
+      current = noError(act(setup.ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    }
+    expect(current.phase).toBe("final_podium");
+    return { ctx: setup.ctx, state: current };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { ctx, state } = playToPodium();
+    const late = participant("late", { nickname: "Late", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(ctx, state, { type: "joined", participant: late }).state;
+    expect(joined.roster.some((p) => p.id === "late")).toBe(true);
+    expect(joined.roster.find((p) => p.id === "late")?.competing).toBe(false);
+    expect(getLeaderboard(joined).entries.map((e) => e.id)).not.toContain("late");
+
+    const updated = handleParticipantChange(ctx, joined, {
+      type: "profile_updated",
+      participant: participant("late2", { nickname: "Late Two" }),
+    }).state;
+    expect(getLeaderboard(updated).entries.map((e) => e.id)).not.toContain("late2");
+
+    const gmPlaying = handleParticipantChange(ctx, updated, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(getLeaderboard(gmPlaying).entries.map((e) => e.id)).not.toContain("gm-mod");
+  });
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { ctx, state } = playToPodium();
+    expect(state.podium?.winnerLabel).toContain("Ada");
+
+    const renamed = handleParticipantChange(ctx, state, {
+      type: "profile_updated",
+      participant: { ...ADA, nickname: "Ada Lovelace" },
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.podium?.winnerLabel).toContain("Ada Lovelace");
+
+    const demoted = handleParticipantChange(ctx, renamed.state, {
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect((demoted.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(
+      demoted.state.podium?.highlights.find(
+        (h) => h.label === "Main Character of the Night",
+      )?.value,
+    ).toBe("Nobody got crowned");
   });
 });

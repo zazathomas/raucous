@@ -97,8 +97,8 @@ function CardHead({ icon: Icon, title, right }: { icon: LucideIcon; title: strin
 function SquadBadge({ team, light }: { team: DoodleDriftTeamStanding; light?: boolean }) {
   return <span style={{ ...ROW, gap: 6, padding: "3px 10px", borderRadius: 999, border: `1.5px solid ${team.colorHex}`, background: "rgba(247,241,232,.06)", color: light ? PAPER_INK : STAGE.text, fontSize: 13, fontWeight: 800, whiteSpace: "nowrap", maxWidth: "100%" }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 999, background: team.colorHex, flexShrink: 0 }} /><span style={ELL}>{team.name}</span></span>;
 }
-function StandingRow({ rank, name, score, detail, colorHex, avatar, large }: { rank: number; name: string; score: number; detail?: string; colorHex?: string; avatar?: { color: string; icon: string }; large?: boolean }) {
-  const first = rank === 1;
+function StandingRow({ rank, name, score, detail, colorHex, avatar, large, scoreless }: { rank: number; name: string; score: number; detail?: string; colorHex?: string; avatar?: { color: string; icon: string }; large?: boolean; scoreless?: boolean }) {
+  const first = !scoreless && rank === 1;
   return (
     <div style={{ ...ROW, gap: large ? 10 : 8, padding: large ? "4px 10px" : "3px 8px", borderRadius: large ? 12 : 10, background: first ? "rgba(231,180,78,.14)" : STAGE.cardAlt, border: `1px solid ${first ? TONES.ochre.border : STAGE.border}`, flexShrink: 0 }}>
       <span style={{ ...TAB, width: large ? 26 : 22, height: large ? 26 : 22, borderRadius: 7, background: first ? STAGE.ochre : "rgba(247,241,232,.1)", color: first ? "#231A0A" : STAGE.muted, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: large ? 14 : 12, fontWeight: 900, flexShrink: 0 }}>{rank}</span>
@@ -320,7 +320,7 @@ function EvolutionTile({ entry }: { entry: DoodleDriftChainEntryView }) {
 }
 function FinalBeat({ chain, team }: { chain: DoodleDriftPremiereChain; team: DoodleDriftTeamStanding | null }) {
   const ok = chain.survived, verdict = ok ? EMERALD : EMBER;
-  const finalGuess = chain.finalGuessText?.trim() || (chain.identifierName ? `${chain.identifierName} ran out of time` : "No guess locked in");
+  const finalGuess = chain.finalGuessText?.trim() || (chain.identifyHidden ? "Guess hidden by host" : chain.identifierName ? `${chain.identifierName} ran out of time` : "No guess locked in");
   const rows: Array<{ k: string; label: string; icon: LucideIcon; text: string; color: string; bg: string; border: string }> = [
     { k: "p", label: "Original Prompt", icon: Lightbulb, text: chain.originalPrompt, color: EMERALD, bg: "rgba(27,122,75,.08)", border: "rgba(27,122,75,.4)" },
     { k: "g", label: `Final Guess${chain.identifierName ? ` · ${chain.identifierName}` : ""}`, icon: Target, text: finalGuess, color: verdict, bg: ok ? "rgba(27,122,75,.08)" : "rgba(201,65,36,.08)", border: ok ? "rgba(27,122,75,.4)" : "rgba(201,65,36,.45)" },
@@ -455,25 +455,51 @@ function FeaturedChainBody({ chain, team }: { chain: DoodleDriftPremiereChain; t
 function PodiumPhase({ view }: { view: DoodleDriftView }) {
   const squad = view.mode === "teams" && view.teams.length > 0;
   const byId = new Map(view.players.map((p) => [p.id, p] as const));
-  const winTeam = view.winningTeamIndex !== null ? (view.teams.find((t) => t.teamIndex === view.winningTeamIndex) ?? null) : (view.teams[0] ?? null);
+  const winTeam = view.winningTeamIndex !== null ? (view.teams.find((t) => t.teamIndex === view.winningTeamIndex) ?? null) : null;
   const champs = view.winnerIds.map((id) => byId.get(id)?.nickname).filter((n): n is string => Boolean(n));
-  const solo = [...view.players].sort((a, b) => b.score - a.score || b.correctGuesses - a.correctGuesses || b.survivedCount - a.survivedCount);
+  const activePlayers = view.players.filter((p) => !p.departed);
+  const soloPool = activePlayers.length > 0 ? activePlayers : view.players;
+  const solo = [...soloPool].sort((a, b) => b.score - a.score || b.correctGuesses - a.correctGuesses || b.survivedCount - a.survivedCount);
+  const squads = [...view.teams].sort((a, b) => b.score - a.score || b.rawPoints - a.rawPoints || b.chainsRecovered - a.chainsRecovered);
+  const topSquad = squads[0] ?? null;
+  const top = squad ? (topSquad?.score ?? 0) : (solo[0]?.score ?? 0);
+  const scoreless = top <= 0;
   let prev: number | undefined, prevRank = 1;
-  const soloRanked = solo.map((p, i) => { const rank = prev !== undefined && p.score === prev ? prevRank : i + 1; prev = p.score; prevRank = rank; return { p, rank }; });
-  const squads = [...view.teams].sort((a, b) => b.score - a.score || b.chainsRecovered - a.chainsRecovered);
-  const top = squad ? (winTeam?.score ?? 0) : (solo[0]?.score ?? 0);
-  const title = squad && winTeam ? winTeam.name : champs.length > 0 ? champs.join(" & ") : "Podium";
+  const soloRanked = scoreless
+    ? solo.map((p, i) => ({ p, rank: i + 1 }))
+    : solo.map((p, i) => { const rank = prev !== undefined && p.score === prev ? prevRank : i + 1; prev = p.score; prevRank = rank; return { p, rank }; });
+  // Squads tie only when both the displayed score and raw points match (mirrors PlayerView).
+  let lastSquadScore: number | undefined, lastSquadRaw: number | undefined, lastSquadRank = 1;
+  const squadRanks = squads.map((team, i) => {
+    if (scoreless) return i + 1;
+    const rank = lastSquadScore !== undefined && team.score === lastSquadScore && team.rawPoints === lastSquadRaw ? lastSquadRank : i + 1;
+    lastSquadScore = team.score;
+    lastSquadRaw = team.rawPoints;
+    lastSquadRank = rank;
+    return rank;
+  });
+  const tiedSquads = topSquad ? squads.filter((team) => team.score === topSquad.score && team.rawPoints === topSquad.rawPoints) : [];
+  const title =
+    scoreless
+      ? "No Points Scored"
+      : squad
+        ? tiedSquads.length > 1
+          ? tiedSquads.map((team) => team.name).join(" & ")
+          : winTeam?.name ?? topSquad?.name ?? "Podium"
+        : champs.length > 0
+          ? champs.join(" & ")
+          : "Podium";
   const survived = view.podiumRecaps.filter((r) => r.survived).length;
   const featured = view.featuredChain;
   return (
     <div className="dd-tv-pop" style={{ ...COL, flex: 1, gap: 12 }}>
-      <Card style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "12px 18px", background: "linear-gradient(115deg,rgba(231,180,78,.2),rgba(217,79,43,.12) 52%,rgba(87,174,142,.14))" }}>
+      <Card style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "12px 18px", background: scoreless ? STAGE.card : "linear-gradient(115deg,rgba(231,180,78,.2),rgba(217,79,43,.12) 52%,rgba(87,174,142,.14))" }}>
         <div style={{ ...ROW, gap: 14 }}>
-          <span aria-hidden="true" className="dd-tv-hit" style={{ width: 58, height: 58, borderRadius: 18, background: TONES.ochre.bg, border: `1.5px solid ${TONES.ochre.border}`, color: GOLD }}><Trophy size={30} /></span>
+          <span aria-hidden="true" className="dd-tv-hit" style={{ width: 58, height: 58, borderRadius: 18, background: scoreless ? STAGE.cardAlt : TONES.ochre.bg, border: `1.5px solid ${scoreless ? STAGE.border : TONES.ochre.border}`, color: scoreless ? STAGE.muted : GOLD }}><Trophy size={30} /></span>
           <div style={{ minWidth: 0 }}>
-            <div className="dd-tv-meta" style={{ ...ROW, gap: 6, letterSpacing: "0.18em", color: OCHRE }}><Paintbrush size={14} aria-hidden="true" /> Final Podium · Doodle Drift</div>
+            <div className="dd-tv-meta" style={{ ...ROW, gap: 6, letterSpacing: "0.18em", color: scoreless ? STAGE.muted : OCHRE }}><Paintbrush size={14} aria-hidden="true" /> Final Podium · Doodle Drift</div>
             <h2 style={{ ...ELL, margin: 0, fontFamily: FD, fontSize: "clamp(26px,2.7vw,38px)", fontWeight: 900, lineHeight: 1.08, color: STAGE.text }}>{title}</h2>
-            <div style={{ fontSize: 15, fontWeight: 800, color: STAGE.muted }}>{squad ? "Winning squad" : "Champion"} · <span style={{ color: GOLD, ...TAB }}>{top} pts</span>{view.rematchNumber > 0 ? ` · Match ${view.rematchNumber + 1}` : ""}</div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: STAGE.muted }}>{scoreless ? "Nobody scored this match" : <>{squad ? "Winning squad" : "Champion"} · <span style={{ color: GOLD, ...TAB }}>{top} pts</span></>}{view.rematchNumber > 0 ? ` · Match ${view.rematchNumber + 1}` : ""}</div>
           </div>
         </div>
         <div style={{ ...ROW, gap: 8, flexShrink: 0 }}>
@@ -483,11 +509,11 @@ function PodiumPhase({ view }: { view: DoodleDriftView }) {
       </Card>
       <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0,1.02fr) minmax(0,0.98fr)", gridTemplateRows: "minmax(0,1fr)", gap: 12 }}>
         <Card style={{ minHeight: 0, overflow: "hidden" }}>
-          <CardHead icon={UsersRound} title={squad ? "Final Squad Standings" : "Final Solo Standings"} right={<Pill style={TAB}>{squad ? `${view.teams.length} squads` : `${view.players.length} doodlers`}</Pill>} />
+          <CardHead icon={UsersRound} title={squad ? "Final Squad Standings" : "Final Solo Standings"} right={<Pill style={TAB}>{squad ? `${view.teams.length} squads` : `${soloPool.length} doodlers`}</Pill>} />
           <div style={{ ...COL, gap: 4, minHeight: 0, overflow: "hidden" }}>
             {squad
-              ? squads.map((t, i) => <StandingRow key={t.teamIndex} rank={i + 1} name={t.name} score={t.score} colorHex={t.colorHex} detail={`${t.chainsRecovered}/${t.chainsTotal} chains survived`} large />)
-              : soloRanked.map(({ p, rank }) => <StandingRow key={p.id} rank={rank} name={p.nickname} score={p.score} avatar={{ color: p.avatarColor, icon: p.avatarIcon }} detail={`${p.survivedCount} survived · ${p.correctGuesses} exact`} large />)}
+              ? squads.map((t, i) => <StandingRow key={t.teamIndex} rank={squadRanks[i] ?? i + 1} name={t.name} score={t.score} colorHex={t.colorHex} detail={`${t.chainsRecovered}/${t.chainsTotal} chains survived`} large scoreless={scoreless} />)
+              : soloRanked.map(({ p, rank }) => <StandingRow key={p.id} rank={rank} name={p.nickname} score={p.score} avatar={{ color: p.avatarColor, icon: p.avatarIcon }} detail={`${p.survivedCount} survived · ${p.correctGuesses} exact`} large scoreless={scoreless} />)}
             {!squad && soloRanked.length === 0 ? <span style={{ fontSize: 15, fontWeight: 700, color: STAGE.muted }}>No scores recorded this match.</span> : null}
           </div>
         </Card>

@@ -333,7 +333,7 @@ export function TvPage() {
               <div className="text-xs font-bold uppercase tracking-[0.22em] text-[#B8AB9C]">
                 TV Paired!
               </div>
-              <h1 className="font-display mt-1 text-4xl font-black text-[#FAF6EF]">
+              <h1 className="font-display mt-1 max-w-full break-words text-4xl font-black text-[#FAF6EF] [overflow-wrap:anywhere]">
                 Opening {tuningTarget.roomName}
               </h1>
               <p className="mt-2 font-mono text-xl font-black tracking-[0.26em] text-ochre">
@@ -472,7 +472,7 @@ export function TvPage() {
                     autoComplete="off"
                     spellCheck={false}
                     aria-label="Room code"
-                    className={`font-display w-full rounded-2xl border-2 border-felt-line bg-black/35 px-4 py-4 text-center font-black uppercase text-[#FAF6EF] placeholder:text-[#FAF6EF]/25 focus:border-terracotta focus:outline-none ${
+                    className={`font-display w-full rounded-2xl border-2 border-felt-line bg-black/35 px-4 py-4 text-center font-black uppercase text-[#FAF6EF] placeholder:text-[#B8AB9C] focus:border-terracotta focus:outline-none ${
                       manualCode.length > 7
                         ? "text-2xl tracking-[0.14em] indent-[0.14em]"
                         : manualCode.length > 5

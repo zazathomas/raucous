@@ -1142,56 +1142,108 @@ function PodiumPanel({
   dispatch: (action: LastPeekAction) => void;
   myId: string | null;
 }) {
-  const topTeam =
-    view.mode === "teams" && view.teamStandings.length > 0
-      ? [...view.teamStandings].sort((a, b) => a.rank - b.rank || b.score - a.score)[0] ?? null
-      : null;
-  const leaders = view.standings.filter((s) => s.rank === 1);
+  const topScore = Math.max(
+    0,
+    ...view.standings.map((entry) => entry.score),
+    ...view.teamStandings.map((team) => team.score),
+  );
+  const noPointsScored = topScore <= 0;
+  const championTeams =
+    !noPointsScored && view.mode === "teams" && view.teamStandings.length > 0
+      ? [...view.teamStandings]
+          .filter((team) => team.rank === 1)
+          .sort((a, b) => a.rank - b.rank || b.score - a.score)
+      : [];
+  const leaders = noPointsScored
+    ? []
+    : view.standings.filter((s) => s.rank === 1);
   const soloLeader = leaders.length === 1 ? (leaders[0] ?? null) : null;
-  const winningTeamMemberNames = topTeam
-    ? topTeam.memberIds
-        .map((id) => view.players.find((p) => p.id === id))
-        .filter((p): p is LastPeekPlayerPublic => Boolean(p))
-    : [];
+  const standingRows = noPointsScored
+    ? view.standings.map((player, idx) => ({ ...player, rank: idx + 1 }))
+    : view.standings;
 
   return (
     <div className="lp-stack">
-      <section className="lp-podium-winner" aria-label="Match winner">
-        <span className="lp-podium-trophy" aria-hidden="true">
-          <Trophy size={26} />
+      <section
+        className="lp-podium-winner"
+        aria-label={noPointsScored ? "Match summary" : "Match winner"}
+        style={
+          noPointsScored
+            ? {
+                background: "var(--lp-card)",
+                borderColor: "var(--lp-border-strong)",
+              }
+            : undefined
+        }
+      >
+        {noPointsScored ? null : (
+          <span className="lp-podium-trophy" aria-hidden="true">
+            <Trophy size={26} />
+          </span>
+        )}
+        <span
+          className="lp-kicker"
+          style={{ color: noPointsScored ? "var(--lp-muted)" : "var(--lp-gold-text)" }}
+        >
+          {noPointsScored
+            ? "No Points Scored"
+            : championTeams.length > 1
+              ? "Tied Champions"
+              : championTeams.length === 1
+                ? "Winning Squad"
+                : leaders.length > 1
+                  ? "Tied Champions"
+                  : "Match Champion"}
         </span>
-        <span className="lp-kicker" style={{ color: "var(--lp-gold-text)" }}>
-          {topTeam ? "Winning Squad" : leaders.length > 1 ? "Tied Champions" : "Match Champion"}
-        </span>
-        {topTeam ? (
+        {noPointsScored ? (
+          <div
+            className="lp-wrap"
+            style={{ fontSize: 13, fontWeight: 700, color: "var(--lp-muted)" }}
+          >
+            Nobody found the mark this match. Rematch to run it back.
+          </div>
+        ) : championTeams.length > 0 ? (
           <>
             <div
               className="lp-display lp-wrap"
               style={{ fontSize: 27, fontWeight: 900, lineHeight: 1.08 }}
             >
-              {topTeam.name}
+              {championTeams.map((team) => team.name).join(" & ")}
             </div>
-            <div className="lp-tabular" style={{ fontSize: 14, fontWeight: 800 }}>
-              {topTeam.score} pts · {topTeam.hits} hits · {topTeam.dodges} dodges
-            </div>
-            {winningTeamMemberNames.length > 0 ? (
-              <div className="lp-row-wrap" style={{ gap: 6, justifyContent: "center" }}>
-                {winningTeamMemberNames.map((member) => (
-                  <span
-                    key={member.id}
-                    className="lp-chip lp-chip--gold"
-                    style={{ padding: "2px 9px 2px 4px", fontSize: 11.5 }}
-                  >
-                    <AvatarBadge
-                      color={member.avatarColor}
-                      icon={member.avatarIcon}
-                      size={20}
-                    />
-                    <span className="lp-wrap">{member.nickname}</span>
-                  </span>
-                ))}
-              </div>
-            ) : null}
+            {championTeams.map((team) => {
+              const members = team.memberIds
+                .map((id) => view.players.find((player) => player.id === id))
+                .filter((player): player is LastPeekPlayerPublic => Boolean(player));
+              return (
+                <div
+                  key={team.teamId}
+                  className="lp-stack"
+                  style={{ gap: 6, alignItems: "center" }}
+                >
+                  <div className="lp-tabular" style={{ fontSize: 14, fontWeight: 800 }}>
+                    {team.score} pts · {team.hits} hits · {team.dodges} dodges
+                  </div>
+                  {members.length > 0 ? (
+                    <div className="lp-row-wrap" style={{ gap: 6, justifyContent: "center" }}>
+                      {members.map((member) => (
+                        <span
+                          key={`${team.teamId}-${member.id}`}
+                          className="lp-chip lp-chip--gold"
+                          style={{ padding: "2px 9px 2px 4px", fontSize: 11.5 }}
+                        >
+                          <AvatarBadge
+                            color={member.avatarColor}
+                            icon={member.avatarIcon}
+                            size={20}
+                          />
+                          <span className="lp-wrap">{member.nickname}</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </>
         ) : soloLeader ? (
           <>
@@ -1275,13 +1327,13 @@ function PodiumPanel({
           </span>
         </div>
         <div className="lp-standings-list">
-          {view.standings.map((player) => (
+          {standingRows.map((player) => (
             <div
               key={player.id}
               className={`lp-standing-row${player.id === myId ? " lp-standing-row--me" : ""}`}
             >
               <span
-                className={`lp-standing-rank${player.rank === 1 ? " lp-standing-rank--1" : ""}`}
+                className={`lp-standing-rank${!noPointsScored && player.rank === 1 ? " lp-standing-rank--1" : ""}`}
               >
                 {player.rank}
               </span>

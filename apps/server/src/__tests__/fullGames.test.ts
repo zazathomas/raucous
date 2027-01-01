@@ -7216,7 +7216,7 @@ describe("Full Game Night Integration (All 14 Games + 3-Tier Leaderboards)", () 
       expect(view.premiere?.favoriteVoteCount).toBe(0);
       expect(view.myFavoriteChainId).toBeNull();
       expect(view.modPreviews).toBeNull();
-      expect(view.players.every((p) => p.score === 5 && p.survivedCount === 4 && p.correctGuesses === 1)).toBe(true);
+      expect(view.players.every((p) => p.score === 0 && p.survivedCount === 0 && p.correctGuesses === 0)).toBe(true);
     }
     expect(premiereStart[4]!.isSpectator).toBe(true);
 

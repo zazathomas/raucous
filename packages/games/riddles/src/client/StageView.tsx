@@ -158,6 +158,17 @@ function sortTeams(teams: readonly RiddlesTeamView[]): RiddlesTeamView[] {
   );
 }
 
+/** Competition ranks for an ordered score list: equal scores share a rank. */
+function tieRanks(scores: readonly number[]): number[] {
+  const ranks: number[] = [];
+  for (let i = 0; i < scores.length; i += 1) {
+    const score = scores[i] ?? 0;
+    const prevScore = i > 0 ? scores[i - 1] : undefined;
+    ranks.push(prevScore === score ? (ranks[i - 1] ?? i + 1) : i + 1);
+  }
+  return ranks;
+}
+
 /** Joins the steal/turn queue into a compact, never-clipped "Up next" string. */
 function buildUpNextText(names: readonly string[]): string | null {
   if (names.length === 0) return null;
@@ -1444,6 +1455,9 @@ function StandingsRail({
   const playerLimit = 8;
   const visibleTeams = showTeams ? teams.slice(0, teamLimit) : [];
   const visiblePlayers = showTeams ? [] : players.slice(0, playerLimit);
+  // Ties share the top rank so every tied leader gets the rank-1 highlight.
+  const teamRanks = tieRanks(visibleTeams.map((team) => team.score));
+  const playerRanks = tieRanks(visiblePlayers.map((player) => player.score));
   const overflow = showTeams
     ? Math.max(0, teams.length - visibleTeams.length)
     : Math.max(0, players.length - visiblePlayers.length);
@@ -1535,6 +1549,7 @@ function StandingsRail({
           ? visibleTeams.map((team, idx) => {
               const isActive =
                 activeTeamIdx !== null && activeTeamIdx === team.index;
+              const rank = teamRanks[idx] ?? idx + 1;
               return (
                 <div
                   key={team.id}
@@ -1558,11 +1573,11 @@ function StandingsRail({
                       textAlign: "center",
                       fontSize: "clamp(14px, 2.1vh, 24px)",
                       fontWeight: 900,
-                      color: idx === 0 ? STAGE.ochre : STAGE.muted,
+                      color: rank === 1 ? STAGE.ochre : STAGE.muted,
                       ...TABULAR,
                     }}
                   >
-                    {idx + 1}
+                    {rank}
                   </span>
                   <span
                     aria-hidden="true"
@@ -1621,7 +1636,7 @@ function StandingsRail({
                       fontSize: "clamp(19px, 2.95vh, 32px)",
                       fontWeight: 900,
                       lineHeight: 1,
-                      color: idx === 0 ? STAGE.ochre : STAGE.text,
+                      color: rank === 1 ? STAGE.ochre : STAGE.text,
                       ...TABULAR,
                     }}
                   >
@@ -1634,6 +1649,7 @@ function StandingsRail({
               const isActive =
                 activePlayerId !== null &&
                 activePlayerId === player.participantId;
+              const rank = playerRanks[idx] ?? idx + 1;
               return (
                 <div
                   key={player.participantId}
@@ -1652,11 +1668,11 @@ function StandingsRail({
                       textAlign: "center",
                       fontSize: "clamp(13px, 1.85vh, 22px)",
                       fontWeight: 900,
-                      color: idx === 0 ? STAGE.ochre : STAGE.muted,
+                      color: rank === 1 ? STAGE.ochre : STAGE.muted,
                       ...TABULAR,
                     }}
                   >
-                    {idx + 1}
+                    {rank}
                   </span>
                   <StageAvatar
                     color={player.avatarColor}
@@ -1722,7 +1738,7 @@ function StandingsRail({
                       fontSize: "clamp(17px, 2.5vh, 28px)",
                       fontWeight: 900,
                       lineHeight: 1,
-                      color: idx === 0 ? STAGE.ochre : STAGE.text,
+                      color: rank === 1 ? STAGE.ochre : STAGE.text,
                       ...TABULAR,
                     }}
                   >
@@ -2682,13 +2698,14 @@ interface PodiumEntryView {
   key: string;
   name: string;
   score: number;
+  rank: number;
   sub: string;
   teamColor: string | null;
   avatarColor: string | null;
   avatarIcon: string | null;
 }
 
-function toTeamEntry(team: RiddlesTeamView): PodiumEntryView {
+function toTeamEntry(team: RiddlesTeamView): Omit<PodiumEntryView, "rank"> {
   return {
     key: team.id,
     name: team.name,
@@ -2704,7 +2721,7 @@ function toTeamEntry(team: RiddlesTeamView): PodiumEntryView {
   };
 }
 
-function toPlayerEntry(player: RiddlesParticipantSummary): PodiumEntryView {
+function toPlayerEntry(player: RiddlesParticipantSummary): Omit<PodiumEntryView, "rank"> {
   return {
     key: player.participantId,
     name: player.name,
@@ -2875,14 +2892,62 @@ function FinishedPhase({ view }: { view: RiddlesStageView }) {
   const teams = useMemo(() => sortTeams(view.teams), [view.teams]);
   const players = useMemo(() => sortPlayers(view.players), [view.players]);
 
-  const entries: PodiumEntryView[] = showTeams
-    ? teams.map(toTeamEntry)
-    : players.map(toPlayerEntry);
+  const ordered = showTeams ? teams.map(toTeamEntry) : players.map(toPlayerEntry);
+  const tieRankList = tieRanks(ordered.map((entry) => entry.score));
+  const rawLeaders = ordered.filter((_, idx) => (tieRankList[idx] ?? idx + 1) === 1);
+  const scoreless = (rawLeaders[0]?.score ?? 0) <= 0;
+  // Scoreless matches fall back to positional places so nobody gets gold at 0 pts.
+  const entries: PodiumEntryView[] = ordered.map((entry, idx) => ({
+    ...entry,
+    rank: scoreless ? idx + 1 : (tieRankList[idx] ?? idx + 1),
+  }));
+  const leaders = entries.filter((entry) => entry.rank === 1);
 
   const first = entries[0] ?? null;
   const second = entries[1] ?? null;
   const third = entries[2] ?? null;
   const rest = entries.slice(3);
+
+  const slotLook = (
+    entry: PodiumEntryView | null,
+    fallbackPlace: number,
+    iconSize: number,
+  ): { place: number; tone: string; glow: string; icon: ReactNode } => {
+    const place = entry?.rank ?? fallbackPlace;
+    if (place === 1 && !scoreless) {
+      return {
+        place,
+        tone: STAGE.ochre,
+        glow: "rgba(231, 180, 78, 0.3)",
+        icon: <Crown size={iconSize} />,
+      };
+    }
+    if (place === 2) {
+      return {
+        place,
+        tone: STAGE.cobalt,
+        glow: "rgba(123, 159, 224, 0.26)",
+        icon: <Medal size={iconSize} />,
+      };
+    }
+    if (place === 3) {
+      return {
+        place,
+        tone: "#F0A58E",
+        glow: "rgba(224, 90, 58, 0.26)",
+        icon: <Medal size={iconSize} />,
+      };
+    }
+    return {
+      place,
+      tone: "#C9C4BB",
+      glow: "rgba(201, 196, 187, 0.22)",
+      icon: <Medal size={iconSize} />,
+    };
+  };
+  const firstSlot = slotLook(first, 1, 46);
+  const secondSlot = slotLook(second, 2, 38);
+  const thirdSlot = slotLook(third, 3, 36);
 
   const awards = view.awards;
 
@@ -2947,7 +3012,11 @@ function FinishedPhase({ view }: { view: RiddlesStageView }) {
               }}
             >
               {first
-                ? `${first.name} Takes the Crown!`
+                ? scoreless
+                  ? "Nobody Cracked the Board!"
+                  : leaders.length > 1
+                    ? `${leaders.map((entry) => entry.name).join(" & ")} Share the Crown!`
+                    : `${first.name} Takes the Crown!`
                 : "Riddle Me This — That's a Wrap!"}
             </div>
           </div>
@@ -2994,28 +3063,28 @@ function FinishedPhase({ view }: { view: RiddlesStageView }) {
         }}
       >
         <PodiumSlot
-          place={2}
-          tone={STAGE.cobalt}
-          glow="rgba(123, 159, 224, 0.26)"
-          icon={<Medal size={38} />}
+          place={secondSlot.place}
+          tone={secondSlot.tone}
+          glow={secondSlot.glow}
+          icon={secondSlot.icon}
           plinthHeight="clamp(84px, 18vh, 175px)"
           entry={second}
           delayMs={140}
         />
         <PodiumSlot
-          place={1}
-          tone={STAGE.ochre}
-          glow="rgba(231, 180, 78, 0.3)"
-          icon={<Crown size={46} />}
+          place={firstSlot.place}
+          tone={firstSlot.tone}
+          glow={firstSlot.glow}
+          icon={firstSlot.icon}
           plinthHeight="clamp(120px, 26vh, 260px)"
           entry={first}
           delayMs={0}
         />
         <PodiumSlot
-          place={3}
-          tone="#F0A58E"
-          glow="rgba(224, 90, 58, 0.26)"
-          icon={<Medal size={36} />}
+          place={thirdSlot.place}
+          tone={thirdSlot.tone}
+          glow={thirdSlot.glow}
+          icon={thirdSlot.icon}
           plinthHeight="clamp(64px, 14vh, 130px)"
           entry={third}
           delayMs={280}
@@ -3034,7 +3103,7 @@ function FinishedPhase({ view }: { view: RiddlesStageView }) {
             flexShrink: 0,
           }}
         >
-          {rest.slice(0, 6).map((entry, idx) => (
+          {rest.slice(0, 6).map((entry) => (
             <span
               key={entry.key}
               style={{
@@ -3055,7 +3124,7 @@ function FinishedPhase({ view }: { view: RiddlesStageView }) {
               }}
             >
               <span style={{ color: STAGE.muted, ...TABULAR }}>
-                {idx + 4}
+                {entry.rank}
               </span>
               <span
                 style={{

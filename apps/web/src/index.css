@@ -49,7 +49,7 @@ html[data-theme="clubhouse"] {
   --g-terracotta: #C94124;
   --g-terracotta-soft: #FCE9E3;
   --g-terracotta-border: #F0BFB1;
-  --g-rust: #B5442A;
+  --g-rust: #A33319;
   --g-danger-soft: #F8E5E0;
   --g-sage: #287458;
   --g-sage-btn: #287458;
@@ -112,7 +112,7 @@ html[data-theme="riso"] {
   --color-line-strong: #111111;
   --color-terracotta: #D4380D;
   --color-terracotta-soft: #FFE3D9;
-  --color-sage: #1D7A2E;
+  --color-sage: #156926;
   --color-sage-soft: #E5FAD0;
   --color-ochre: #FFD400;
   --color-ochre-soft: #FFF4B8;
@@ -137,9 +137,9 @@ html[data-theme="riso"] {
   --g-terracotta: #D4380D;
   --g-terracotta-soft: #FFE3D9;
   --g-terracotta-border: #111111;
-  --g-rust: #C83A10;
+  --g-rust: #A32A09;
   --g-danger-soft: #FFE0DB;
-  --g-sage: #1D7A2E;
+  --g-sage: #156926;
   --g-sage-btn: #8AE62E;
   --g-sage-btn-text: #111111;
   --g-sage-soft: #E5FAD0;
@@ -226,9 +226,30 @@ html[data-theme="riso"] .bg-terracotta-soft\/80 {
   color: #9E2606;
 }
 
+/* Clubhouse terracotta-soft surfaces (Pills, alerts): AA foreground on #FCE9E3 */
+html[data-theme="clubhouse"] .bg-terracotta-soft {
+  color: #A83B20;
+}
+
 /* Riso terracotta text (You / Your Team tags, links) on light surfaces */
 html[data-theme="riso"] .text-terracotta {
   color: #9E2606;
+}
+
+/* Riso plum chips & icons: AA foreground on #FCE0F1 and white */
+html[data-theme="riso"] .bg-plum-soft,
+html[data-theme="riso"] .text-plum {
+  color: #9B1662;
+}
+
+/* Clubhouse terracotta text on light surfaces (tags, links, highlighted rows) */
+html[data-theme="clubhouse"] .text-terracotta {
+  color: #A83B20;
+}
+
+/* Clubhouse terracotta labels on the dark stage felt stay bright (AA on #26201C / #1C1714) */
+html[data-theme="clubhouse"] .bg-stage-felt .text-terracotta {
+  color: #F5A38C;
 }
 
 html[data-theme="riso"] .bg-stage-felt .text-terracotta {
@@ -263,22 +284,31 @@ html[data-theme="riso"] .bg-stage-felt .text-ochre {
   color: #FFD400;
 }
 
+/* Clubhouse ochre labels on the dark stage felt (AA on #26201C / #1C1714) */
+html[data-theme="clubhouse"] .bg-stage-felt .text-ochre {
+  color: #E7B44E;
+}
+
 /* Tactile Surface & Control Craft Classes                                    */
 /* ========================================================================== */
 
-/* Clubhouse linen cardstock card */
-.g-card {
-  border-radius: 20px;
-  border: 1px solid var(--color-line);
-  background-color: var(--color-card);
-  box-shadow: var(--g-card-shadow);
-  transition: box-shadow 140ms ease, border-color 140ms ease, transform 120ms ease;
-}
+/* Clubhouse linen cardstock card.
+   Lives in the components layer so Tailwind utilities authored on a <Card>
+   (bg-*, border-*, hover:border-*) always win over these defaults. */
+@layer components {
+  .g-card {
+    border-radius: 20px;
+    border: 1px solid var(--color-line);
+    background-color: var(--color-card);
+    box-shadow: var(--g-card-shadow);
+    transition: box-shadow 140ms ease, border-color 140ms ease, transform 120ms ease;
+  }
 
-html[data-theme="riso"] .g-card {
-  border-radius: 12px;
-  border: 2px solid #111111;
-  box-shadow: 4px 4px 0 #111111;
+  html[data-theme="riso"] .g-card {
+    border-radius: 12px;
+    border: 2px solid #111111;
+    box-shadow: 4px 4px 0 #111111;
+  }
 }
 
 /* Tactile push button */
@@ -441,18 +471,20 @@ html[data-theme="riso"] .bg-stage-felt {
   background-size: 14px 14px, 100% 100%;
 }
 
-.g-stage-card {
-  border-radius: 24px;
-  border: 1px solid var(--color-felt-line);
-  background-color: var(--color-felt-card);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
-}
+@layer components {
+  .g-stage-card {
+    border-radius: 24px;
+    border: 1px solid var(--color-felt-line);
+    background-color: var(--color-felt-card);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+  }
 
-html[data-theme="riso"] .g-stage-card {
-  border-radius: 14px;
-  border: 2.5px solid #F6F1E3;
-  background-color: #1B1B1B;
-  box-shadow: 5px 5px 0 #FF5C2B;
+  html[data-theme="riso"] .g-stage-card {
+    border-radius: 14px;
+    border: 2.5px solid #F6F1E3;
+    background-color: #1B1B1B;
+    box-shadow: 5px 5px 0 #FF5C2B;
+  }
 }
 
 /* ========================================================================== */
@@ -580,6 +612,20 @@ html[data-theme="riso"] .banter-btn-dark,
 html[data-theme="riso"] .doordrink-btn-dark {
   border: 2px solid #F6F1E3 !important;
   box-shadow: 3px 3px 0 #FF5C2B !important;
+}
+
+/* Banter / Imposter / Trivia / NaWho / Do or Drink Riso: deeper plum for WCAG AA contrast on white & soft-plum chips */
+html[data-theme="riso"] .banter-scope,
+html[data-theme="riso"] .imposter-scope,
+html[data-theme="riso"] .trivia-scope,
+html[data-theme="riso"] .nawho-scope,
+html[data-theme="riso"] .doordrink-scope {
+  --g-plum: #9B1662;
+  --g-plum-soft: #FCE0F1;
+}
+html[data-theme="riso"] .banter-btn-primary {
+  background: #111111 !important;
+  color: #F6F1E3 !important;
 }
 
 /* On The Dial (Wavelength) — vintage tuner in halftone zine ink */

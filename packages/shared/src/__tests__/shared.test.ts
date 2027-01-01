@@ -13,6 +13,7 @@ import {
   ActiveTimerPublicSchema,
   AvatarColorSchema,
   AvatarIconSchema,
+  BanterPromptSchema,
   CharadesPromptSchema,
   ClientMessageSchema,
   ClubAuthResponseSchema,
@@ -45,10 +46,12 @@ import {
   SessionLeaderboardEntrySchema,
   SessionScoringModeSchema,
   SoundCueSchema,
+  TabooCardSchema,
   TEAM_PRESETS,
   TriviaQuestionSchema,
   UpdatePackRequestSchema,
   ViewerSelfSchema,
+  RiddleItemSchema,
   answersMatch,
   computePlacementPoints,
   contentPackFullSchema,
@@ -243,6 +246,12 @@ describe("levenshteinDistance", () => {
       levenshteinDistance("sunday", "saturday"),
     );
   });
+
+  it("caps quadratic comparison work for very long strings", () => {
+    expect(levenshteinDistance("a".repeat(500), "a".repeat(500))).toBe(0);
+    expect(levenshteinDistance("a".repeat(500), "b".repeat(500))).toBeGreaterThan(1);
+    expect(levenshteinDistance("a".repeat(500), `${"a".repeat(499)}b`)).toBeGreaterThan(1);
+  });
 });
 
 describe("answersMatch", () => {
@@ -287,6 +296,14 @@ describe("answersMatch", () => {
     expect(answersMatch("!!!", ["cafe"])).toBe(false);
     expect(answersMatch("cafe", [])).toBe(false);
     expect(answersMatch("cafe", ["", "  "])).toBe(false);
+  });
+
+  it("bounds fuzzy comparison length while still allowing exact long matches", () => {
+    const longA = "z".repeat(400);
+    const longB = `${"z".repeat(399)}y`;
+    expect(answersMatch(longA, [longA])).toBe(true);
+    expect(answersMatch(longA, [longB])).toBe(false);
+    expect(answersMatch("photosynthesis", ["photosynthesi".repeat(30)])).toBe(false);
   });
 });
 
@@ -768,6 +785,26 @@ describe("domain schemas", () => {
       RoomStatePublicSchema.safeParse({ ...room, status: "paused" }).success,
     ).toBe(false);
   });
+
+  it("carries optional GM rescue countdown metadata", () => {
+    const parsed = RoomStatePublicSchema.parse({
+      id: "r_2",
+      code: "ABCD",
+      name: "Rescue room",
+      status: "lobby",
+      sessionScoringMode: "placement",
+      participants: [baseParticipant],
+      activeGameId: null,
+      selectedGameId: null,
+      selectedGameConfig: null,
+      gameHistoryCount: 0,
+      createdAt: 1_700_000_000_000,
+      gmClaimGraceMs: 30_000,
+      serverNow: 1_700_000_005_000,
+    });
+    expect(parsed.gmClaimGraceMs).toBe(30_000);
+    expect(parsed.serverNow).toBe(1_700_000_005_000);
+  });
 });
 
 /* -------------------------------------------------------------------------- */
@@ -910,6 +947,75 @@ describe("pack schemas", () => {
     expect(imported.category).toBeUndefined();
     expect(
       ImportPackRequestSchema.safeParse({ gameId: "trivia", title: "Imported", items: [] }).success,
+    ).toBe(false);
+  });
+
+  it("rejects oversized item text and array fields", () => {
+    expect(
+      TriviaQuestionSchema.safeParse({
+        id: "q_huge",
+        type: "multiple_choice",
+        prompt: "x".repeat(601),
+        options: ["A", "B"],
+        correctIndex: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      TriviaQuestionSchema.safeParse({
+        id: "q_opts",
+        type: "multiple_choice",
+        prompt: "Too many options?",
+        options: Array.from({ length: 9 }, (_, i) => `Option ${i}`),
+        correctIndex: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      TriviaQuestionSchema.safeParse({
+        id: "q_answers",
+        type: "open_text",
+        prompt: "Too many accepted answers?",
+        acceptedAnswers: Array.from({ length: 21 }, (_, i) => `Answer ${i}`),
+      }).success,
+    ).toBe(false);
+    expect(
+      BanterPromptSchema.safeParse({
+        id: "b_long",
+        prompt: "x".repeat(401),
+        category: "General",
+      }).success,
+    ).toBe(false);
+    expect(
+      TabooCardSchema.safeParse({
+        id: "t_long",
+        word: "Jollof",
+        forbidden: ["a".repeat(121), "b", "c"],
+        category: "Food",
+      }).success,
+    ).toBe(false);
+    expect(
+      RiddleItemSchema.safeParse({
+        id: "r_long",
+        riddle: "What grows wetter the more it dries?",
+        answer: "A towel",
+        category: "c".repeat(121),
+      }).success,
+    ).toBe(false);
+    expect(
+      CreatePackRequestSchema.safeParse({
+        gameId: "trivia",
+        title: "Bound Check",
+        description: "",
+        category: "General",
+        items: [{ id: "q_1", prompt: "x".repeat(601), type: "true_false" }],
+      }).success,
+    ).toBe(true);
+    // Item schemas (not raw request wrapper) enforce the bounds.
+    expect(
+      TriviaQuestionSchema.safeParse({
+        id: "id_too_long".repeat(20),
+        type: "true_false",
+        prompt: "OK?",
+      }).success,
     ).toBe(false);
   });
 });
@@ -1128,8 +1234,13 @@ describe("ServerMessageSchema", () => {
     }
   });
 
+  it("accepts edge auto-pong frames with optional serverNow", () => {
+    expect(ServerMessageSchema.safeParse({ type: "pong" }).success).toBe(true);
+    expect(ServerMessageSchema.safeParse({ type: "pong", serverNow: 1 }).success).toBe(true);
+    expect(ServerMessageSchema.safeParse({ type: "pong", serverNow: "now" }).success).toBe(false);
+  });
+
   it("rejects malformed server messages", () => {
-    expect(ServerMessageSchema.safeParse({ type: "pong" }).success).toBe(false);
     expect(ServerMessageSchema.safeParse({ type: "cue:sound", cue: "applause" }).success).toBe(false);
     expect(
       ServerMessageSchema.safeParse({ type: "room:toast", level: "fatal", message: "nope" }).success,

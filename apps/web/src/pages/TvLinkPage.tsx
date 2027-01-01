@@ -39,7 +39,7 @@ import {
 } from "../lib/storage";
 
 const INPUT_CLASS =
-  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone/50 focus:border-terracotta focus:outline-none";
+  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone focus:border-terracotta focus:outline-none";
 
 type LinkPhase = "checking" | "ready" | "sent" | "tv_missing";
 
@@ -242,7 +242,7 @@ export function TvLinkPage() {
                 spellCheck={false}
                 autoComplete="off"
                 aria-label="TV pairing code"
-                className="font-display w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-4 text-center text-3xl font-black uppercase tracking-[0.32em] indent-[0.32em] text-ink placeholder:text-stone/40 focus:border-terracotta focus:outline-none"
+                className="font-display w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-4 text-center text-3xl font-black uppercase tracking-[0.32em] indent-[0.32em] text-ink placeholder:text-stone focus:border-terracotta focus:outline-none"
               />
               <Button
                 type="submit"
@@ -335,7 +335,10 @@ export function TvLinkPage() {
                 Look up at the Big Screen
               </h1>
               <p className="mt-1 text-sm font-medium text-stone">
-                <strong className="text-ink">{sentInfo.roomName}</strong> (Room{" "}
+                <strong className="max-w-full break-words text-ink [overflow-wrap:anywhere]">
+                  {sentInfo.roomName}
+                </strong>{" "}
+                (Room{" "}
                 <span className="font-mono font-black tracking-[0.18em] text-ink">
                   {sentInfo.roomCode}
                 </span>
@@ -440,7 +443,7 @@ export function TvLinkPage() {
                   placeholder="ABCD"
                   maxLength={ROOM_CODE_MAX_LENGTH}
                   aria-label="Room code to send to TV"
-                  className={`font-display min-w-0 flex-1 rounded-2xl border-2 border-line-strong bg-cream px-3 py-2.5 text-center font-black uppercase text-ink placeholder:text-stone/40 focus:border-terracotta focus:outline-none ${
+                  className={`font-display min-w-0 flex-1 rounded-2xl border-2 border-line-strong bg-cream px-3 py-2.5 text-center font-black uppercase text-ink placeholder:text-stone focus:border-terracotta focus:outline-none ${
                     manualRoomCode.length > 6
                       ? "text-lg tracking-[0.14em]"
                       : "text-2xl tracking-[0.24em] indent-[0.24em]"

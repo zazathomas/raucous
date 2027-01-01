@@ -9,9 +9,9 @@ import type { Difficulty, TriviaQuestionType } from "@raucous/shared";
 /* -------------------------------------------------------------------------- */
 
 export const INPUT_CLASS =
-  "min-h-[48px] w-full rounded-xl border border-line-strong bg-card px-3.5 py-2.5 text-[15px] text-ink placeholder:text-stone/50 focus:border-terracotta focus:outline-none focus:ring-2 focus:ring-terracotta/25";
+  "min-h-[48px] w-full rounded-xl border border-line-strong bg-card px-3.5 py-2.5 text-base text-ink placeholder:text-stone focus:border-terracotta focus:outline-none focus:ring-2 focus:ring-terracotta/25";
 export const TEXTAREA_CLASS =
-  "min-h-[72px] w-full resize-y rounded-xl border border-line-strong bg-card px-3.5 py-2.5 text-[15px] leading-snug text-ink placeholder:text-stone/50 focus:border-terracotta focus:outline-none focus:ring-2 focus:ring-terracotta/25";
+  "min-h-[72px] w-full resize-y rounded-xl border border-line-strong bg-card px-3.5 py-2.5 text-base leading-snug text-ink placeholder:text-stone focus:border-terracotta focus:outline-none focus:ring-2 focus:ring-terracotta/25";
 export const LABEL_CLASS = "mb-1.5 block text-[11px] font-bold uppercase tracking-[0.12em] text-stone";
 
 export const DIFFICULTY_OPTIONS: ReadonlyArray<{ value: Difficulty; label: string }> = [

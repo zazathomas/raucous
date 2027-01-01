@@ -99,6 +99,10 @@ export interface WavelengthRosterEntry {
   gmMode: GmMode;
   competing: boolean;
   connected: boolean;
+  /** Squad the participant competed on before switching to moderating mid-game. */
+  formerTeamId?: string;
+  /** True only when that former squad already had points when they stepped out. */
+  formerTeamScored?: boolean;
 }
 
 export interface WavelengthTeamState {
@@ -122,6 +126,8 @@ export interface WavelengthState {
   packTitles: string[];
   roster: WavelengthRosterEntry[];
   teams: WavelengthTeamState[];
+  /** Participants who actually competed during this match (incl. 0-pt players). */
+  playedParticipantIds: string[];
   roundIndex: number;
   totalRounds: number;
   activeTeamId: string | null;
@@ -232,6 +238,7 @@ function cloneState(state: WavelengthState): WavelengthState {
     packTitles: [...state.packTitles],
     roster: state.roster.map((p) => ({ ...p })),
     teams: state.teams.map((t) => ({ ...t, memberIds: [...t.memberIds] })),
+    playedParticipantIds: [...state.playedParticipantIds],
     teamPsychicCursors: { ...state.teamPsychicCursors },
     deck: state.deck.map(cloneSpectrum),
     discard: state.discard.map(cloneSpectrum),
@@ -272,6 +279,32 @@ function generateTarget(ctx: GameContext): number {
 function teamPresetName(config: WavelengthConfig, preset: TeamPreset, index: number): string {
   const custom = config.teamNames?.[index]?.trim();
   return custom && custom.length > 0 ? custom : preset.name;
+}
+
+function teamPresetIndex(teamId: string): number {
+  return TEAM_PRESETS.findIndex((preset) => preset.id === teamId);
+}
+
+function clearFormerTeamHistory(entry: WavelengthRosterEntry): void {
+  delete entry.formerTeamId;
+  entry.formerTeamScored = false;
+}
+
+/**
+ * Wipe stale team-keyed history and former-member links whenever a fresh,
+ * rebuilt, or restored squad claims a preset id.
+ */
+function clearStaleTeamHistory(
+  state: WavelengthState,
+  teamId: string,
+  exceptParticipantId?: string,
+): void {
+  delete state.previousRanks[teamId];
+  delete state.teamStartScores[teamId];
+  for (const entry of state.roster) {
+    if (entry.id === exceptParticipantId) continue;
+    if (entry.formerTeamId === teamId) clearFormerTeamHistory(entry);
+  }
 }
 
 function createTeamFromPreset(
@@ -334,30 +367,157 @@ function buildTeams(
   return teams.filter((team) => team.memberIds.length > 0);
 }
 
+function teamCompetingMemberCount(state: WavelengthState, team: WavelengthTeamState): number {
+  let count = 0;
+  for (const id of team.memberIds) {
+    const entry = state.roster.find((p) => p.id === id);
+    if (entry !== undefined && entry.competing) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Build a brand-new 0-score squad from an unused TEAM_PRESETS slot so a
+ * newcomer never inherits points from a retained score-only squad (R9-01).
+ * Falls back to a unique synthetic id if every preset is already in use.
+ */
+function createFreshSquad(state: WavelengthState): WavelengthTeamState | null {
+  const usedIds = new Set(state.teams.map((team) => team.id));
+  const presetIndex = TEAM_PRESETS.findIndex((preset) => !usedIds.has(preset.id));
+  let fresh: WavelengthTeamState | null = null;
+  if (presetIndex >= 0) {
+    const preset = TEAM_PRESETS[presetIndex];
+    if (preset) fresh = createTeamFromPreset(preset, state.config, presetIndex);
+  } else {
+    const fallback = TEAM_PRESETS[0];
+    if (!fallback) return null;
+    let suffix = state.teams.length + 1;
+    let id = `squad-${suffix}`;
+    while (usedIds.has(id)) {
+      suffix += 1;
+      id = `squad-${suffix}`;
+    }
+    fresh = {
+      ...createTeamFromPreset(fallback, state.config, 0),
+      id,
+      name: `${fallback.name} ${suffix}`,
+    };
+  }
+  if (!fresh) return null;
+  clearStaleTeamHistory(state, fresh.id);
+  return fresh;
+}
+
 function assignParticipantToSmallestTeam(state: WavelengthState, participantId: string): void {
   if (state.teams.length === 0) {
     state.teams = buildTeams(
       state.config,
       state.roster.filter((p) => p.competing),
     );
-    return;
+    for (const team of state.teams) {
+      clearStaleTeamHistory(state, team.id, participantId);
+    }
   }
+  if (state.teams.length === 0) return;
   if (state.teams.some((team) => team.memberIds.includes(participantId))) return;
 
   const preferredId = state.config.teamAssignments?.[participantId];
   const preferred = preferredId ? state.teams.find((team) => team.id === preferredId) : undefined;
   if (preferred) {
+    if (teamCompetingMemberCount(state, preferred) === 0 && preferred.score === 0) {
+      clearStaleTeamHistory(state, preferred.id, participantId);
+    }
     preferred.memberIds.push(participantId);
     return;
   }
-  let smallest = state.teams[0];
+  // Never auto-balance a newcomer onto a retained score-only squad (no
+  // competing members but carried points) — they would inherit prior points
+  // (R9-01). Freshly created empty squads stay eligible for normal balancing.
+  const eligible = state.teams.filter(
+    (team) => !(teamCompetingMemberCount(state, team) === 0 && team.score > 0),
+  );
+  let candidates = eligible;
+  if (candidates.length === 0) {
+    const fresh = createFreshSquad(state);
+    if (fresh) {
+      state.teams.push(fresh);
+      if (teamPresetIndex(fresh.id) >= 0) {
+        state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      }
+      candidates = [fresh];
+    }
+  }
+  let smallest = candidates[0];
   if (!smallest) return;
-  for (const team of state.teams) {
-    if (team.memberIds.length < smallest.memberIds.length) {
+  for (const team of candidates) {
+    const count = teamCompetingMemberCount(state, team);
+    const smallestCount = teamCompetingMemberCount(state, smallest);
+    if (
+      count < smallestCount ||
+      (count === smallestCount && team.memberIds.length < smallest.memberIds.length)
+    ) {
       smallest = team;
     }
   }
+  if (teamCompetingMemberCount(state, smallest) === 0 && smallest.score === 0) {
+    clearStaleTeamHistory(state, smallest.id, participantId);
+  }
   smallest.memberIds.push(participantId);
+}
+
+/**
+ * Give a participant returning from moderating back to playing their original
+ * squad. Prefer the squad they left; if it was pruned while empty, recreate it
+ * (up to the configured squad count) instead of collapsing two squads into one.
+ */
+function placeReturningCompetitor(
+  state: WavelengthState,
+  participantId: string,
+  formerTeamId: string | undefined,
+): void {
+  if (state.teams.some((team) => team.memberIds.includes(participantId))) return;
+  if (formerTeamId) {
+    const existing = state.teams.find((team) => team.id === formerTeamId);
+    if (existing) {
+      existing.memberIds.push(participantId);
+      return;
+    }
+    const competingCount = state.roster.filter((p) => p.competing).length;
+    const targetTeamCount = Math.max(
+      1,
+      Math.min(state.config.teamCount, competingCount, TEAM_PRESETS.length),
+    );
+    const presetIndex = teamPresetIndex(formerTeamId);
+    const preset = presetIndex >= 0 ? TEAM_PRESETS[presetIndex] : undefined;
+    // Retained score-only squads must not consume a slot against a returning
+    // competitor restoring their own pruned squad (R9-01).
+    const activeTeamCount = state.teams.filter(
+      (team) => teamCompetingMemberCount(state, team) > 0,
+    ).length;
+    if (preset && activeTeamCount < targetTeamCount) {
+      const restored = createTeamFromPreset(preset, state.config, presetIndex);
+      restored.memberIds.push(participantId);
+      state.teams.push(restored);
+      state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      clearStaleTeamHistory(state, restored.id, participantId);
+      return;
+    }
+  }
+  if (!formerTeamId && state.phase === "podium") {
+    // The old squad id was reclaimed by a fresh squad (clearing the stale
+    // former-team link). Seat this real 0-pt competitor on their own fresh
+    // squad instead of merging them into someone else's scored squad.
+    const fresh = createFreshSquad(state);
+    if (fresh) {
+      fresh.memberIds.push(participantId);
+      state.teams.push(fresh);
+      if (teamPresetIndex(fresh.id) >= 0) {
+        state.teams.sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      }
+      return;
+    }
+  }
+  assignParticipantToSmallestTeam(state, participantId);
 }
 
 function getActiveTeam(state: WavelengthState): WavelengthTeamState | undefined {
@@ -626,13 +786,24 @@ function findReplacementPsychic(
   return pool[0] ?? null;
 }
 
+/**
+ * Players eligible for standings: active competitors plus still-in-room players
+ * who already scored before switching to moderating (R3-03).
+ */
+function getScoredRoster(state: WavelengthState): WavelengthRosterEntry[] {
+  return state.roster.filter(
+    (p) => p.competing || (state.participantScores[p.id] ?? 0) > 0,
+  );
+}
+
 function computeCurrentRanks(state: WavelengthState): Record<string, number> {
   const rows =
     state.config.mode === "teams"
-      ? state.teams.map((team) => ({ id: team.id, score: team.score }))
-      : state.roster
-          .filter((p) => p.competing)
-          .map((p) => ({ id: p.id, score: state.participantScores[p.id] ?? 0 }));
+      ? teamsWithActiveEntries(state).map((team) => ({ id: team.id, score: team.score }))
+      : getScoredRoster(state).map((p) => ({
+          id: p.id,
+          score: state.participantScores[p.id] ?? 0,
+        }));
   const ranked = rankScoreEntries(rows);
   const ranks: Record<string, number> = {};
   for (const row of ranked) ranks[row.id] = row.rank;
@@ -1036,14 +1207,57 @@ interface PodiumOutcome {
   result: GameFinalResult;
 }
 
-/** Teams that still have at least one competing player in the room roster. */
-function teamsWithCompetingMembers(state: WavelengthState): WavelengthTeamState[] {
-  return state.teams.filter((team) =>
-    team.memberIds.some((id) => {
-      const entry = findRosterEntry(state, id);
-      return entry !== undefined && entry.competing;
-    }),
+/**
+ * True when a still-in-room former member of the squad switched to moderating
+ * after the squad earned points, so the scored squad must stay on the board.
+ */
+function teamHasRetainedScorer(state: WavelengthState, teamId: string): boolean {
+  return state.roster.some(
+    (p) =>
+      p.formerTeamId === teamId &&
+      p.formerTeamScored === true &&
+      !p.competing,
   );
+}
+
+/**
+ * Squads still eligible for standings: active competing squads, plus squads
+ * kept alive by a still-in-room former member who already earned points before
+ * switching to moderating. Kicked/left 0-roster ghost squads stay excluded (R4).
+ */
+function teamsWithActiveEntries(state: WavelengthState): WavelengthTeamState[] {
+  return state.teams.filter(
+    (team) =>
+      team.memberIds.some((id) => {
+        const entry = findRosterEntry(state, id);
+        return entry !== undefined && entry.competing;
+      }) ||
+      (team.score > 0 && teamHasRetainedScorer(state, team.id)),
+  );
+}
+
+/** Roster members still credited for a squad's score (R3-03). */
+function creditedMemberIdsForTeam(
+  state: WavelengthState,
+  team: WavelengthTeamState,
+): string[] {
+  const ids = new Set<string>();
+  for (const id of team.memberIds) {
+    const entry = findRosterEntry(state, id);
+    if (entry !== undefined && entry.competing) ids.add(id);
+  }
+  if (team.score > 0) {
+    for (const p of state.roster) {
+      if (
+        p.formerTeamId === team.id &&
+        p.formerTeamScored === true &&
+        !p.competing
+      ) {
+        ids.add(p.id);
+      }
+    }
+  }
+  return [...ids];
 }
 
 function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
@@ -1054,15 +1268,13 @@ function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
   let summary: string;
 
   if (state.config.mode === "teams") {
-    const eligibleTeams = teamsWithCompetingMembers(state);
+    const eligibleTeams = teamsWithActiveEntries(state);
     const rankedTeams = rankScoreEntries(
       eligibleTeams.map((team) => ({ id: team.id, score: team.score, team })),
     );
     for (const row of rankedTeams) {
       const team = row.team;
-      for (const memberId of team.memberIds) {
-        const entry = findRosterEntry(state, memberId);
-        if (!entry || !entry.competing) continue;
+      for (const memberId of creditedMemberIdsForTeam(state, team)) {
         standings.push({
           participantId: memberId,
           rawScore: row.score,
@@ -1095,9 +1307,9 @@ function computePodiumOutcome(state: WavelengthState): PodiumOutcome {
       value: `${rankedTeams.length}`,
     });
   } else {
-    const competing = state.roster.filter((p) => p.competing);
+    const scoredRoster = getScoredRoster(state);
     const ranked = rankScoreEntries(
-      competing.map((p) => ({
+      scoredRoster.map((p) => ({
         id: p.id,
         score: state.participantScores[p.id] ?? 0,
         entry: p,
@@ -1264,6 +1476,7 @@ export function createInitialState(
     packTitles,
     roster,
     teams,
+    playedParticipantIds: competing.map((p) => p.id),
     roundIndex: 0,
     totalRounds: config.totalRounds,
     activeTeamId: null,
@@ -1313,7 +1526,9 @@ function handleSubmitClue(
   if (!state.currentPsychicId || actor.participantId !== state.currentPsychicId) {
     return { state, error: "Only the Psychic can broadcast the clue." };
   }
-  const clue = clueInput.trim();
+  // Strip zero-width/format characters before validation so an invisible-only
+  // clue is rejected and never stored (R2-6).
+  const clue = clueInput.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim();
   if (clue.length === 0) {
     return { state, error: "Clue cannot be empty." };
   }
@@ -1736,7 +1951,42 @@ function stripCompetitorFromGame(state: WavelengthState, participantId: string):
   }
 }
 
-export function handleParticipantChange(
+/**
+ * Recomputes the stored podium from the current active roster so a player
+ * kicked or demoted while the podium is showing is never left crowned or
+ * named as a highlight winner. Never re-emits commit_result.
+ */
+/**
+ * True when a participant actually took part in the finished match, so a post-
+ * podium role switch never inserts a brand-new late joiner / never-competing
+ * moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedWavelengthMatch(
+  state: WavelengthState,
+  participantId: string,
+): boolean {
+  if (state.playedParticipantIds.includes(participantId)) return true;
+  if (state.participantScores[participantId] !== undefined) return true;
+  if (state.previousRanks[participantId] !== undefined) return true;
+  if (state.teams.some((team) => team.memberIds.includes(participantId))) return true;
+  const entry = state.roster.find((p) => p.id === participantId);
+  return entry?.formerTeamId !== undefined && entry.formerTeamScored === true;
+}
+
+function refreshPodiumOutcomes(state: WavelengthState): WavelengthState {
+  if (state.phase !== "podium") return state;
+  const { podium } = computePodiumOutcome(state);
+  return { ...state, podium };
+}
+
+function rememberPlayedParticipant(state: WavelengthState, participantId: string): void {
+  if (state.phase === "podium") return;
+  if (!state.playedParticipantIds.includes(participantId)) {
+    state.playedParticipantIds.push(participantId);
+  }
+}
+
+function applyParticipantChange(
   ctx: GameContext,
   state: WavelengthState,
   event: ParticipantEvent,
@@ -1748,11 +1998,34 @@ export function handleParticipantChange(
       const entry = rosterEntryFromParticipant(event.participant);
       const existingIndex = next.roster.findIndex((p) => p.id === entry.id);
       const previous = existingIndex >= 0 ? next.roster[existingIndex] : undefined;
+      const currentTeam =
+        next.config.mode === "teams"
+          ? next.teams.find((team) => team.memberIds.includes(entry.id))
+          : undefined;
       if (existingIndex >= 0) {
+        if (next.config.mode === "teams") {
+          if (!entry.competing) {
+            if (currentTeam) {
+              entry.formerTeamId = currentTeam.id;
+              entry.formerTeamScored = currentTeam.score > 0;
+            } else if (previous?.formerTeamId) {
+              entry.formerTeamId = previous.formerTeamId;
+              entry.formerTeamScored = previous.formerTeamScored === true;
+            }
+          } else if (previous?.formerTeamId) {
+            entry.formerTeamId = previous.formerTeamId;
+            entry.formerTeamScored = previous.formerTeamScored === true;
+          }
+        }
+        if (next.phase === "podium" && previous) {
+          entry.competing = previous.competing;
+        }
         next.roster[existingIndex] = entry;
       } else {
+        if (next.phase === "podium") entry.competing = false;
         next.roster.push(entry);
       }
+      if (entry.competing) rememberPlayedParticipant(next, entry.id);
       trackActiveRoundModerators(next);
 
       if (previous && previous.competing && !entry.competing) {
@@ -1767,8 +2040,12 @@ export function handleParticipantChange(
         return { state: next, effects: effects.length > 0 ? effects : undefined };
       }
 
-      if (entry.competing && next.config.mode === "teams" && next.phase !== "podium") {
-        assignParticipantToSmallestTeam(next, entry.id);
+      if (entry.competing && next.phase !== "podium") {
+        const formerTeamId = entry.formerTeamId;
+        clearFormerTeamHistory(entry);
+        if (next.config.mode === "teams") {
+          placeReturningCompetitor(next, entry.id, formerTeamId);
+        }
       }
       if (entry.competing && isRoundModeratorSittingOut(next, entry.id)) {
         const effects: GameEffect[] = [];
@@ -1814,10 +2091,18 @@ export function handleParticipantChange(
       const wasCompeting = nextEntry.competing;
       nextEntry.isGm = event.isGm;
       nextEntry.gmMode = event.gmMode;
-      nextEntry.competing = isCompetingParticipant({
+      const desiredCompeting = isCompetingParticipant({
         isGm: event.isGm,
         gmMode: event.gmMode,
       });
+      nextEntry.competing =
+        next.phase === "podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedWavelengthMatch(state, nextEntry.id)
+          ? false
+          : desiredCompeting;
+      if (nextEntry.competing) rememberPlayedParticipant(next, nextEntry.id);
 
       // Anyone who moderates during an active round has seen this round's
       // target — remember them so flipping back to Playing cannot exploit it.
@@ -1825,6 +2110,15 @@ export function handleParticipantChange(
 
       const effects: GameEffect[] = [];
       if (wasCompeting && !nextEntry.competing) {
+        if (next.config.mode === "teams") {
+          const currentTeam = next.teams.find((team) => team.memberIds.includes(nextEntry.id));
+          if (currentTeam) {
+            nextEntry.formerTeamId = currentTeam.id;
+            nextEntry.formerTeamScored = currentTeam.score > 0;
+          } else {
+            clearFormerTeamHistory(nextEntry);
+          }
+        }
         stripCompetitorFromGame(next, nextEntry.id);
         if (next.phase === "clue" && next.currentPsychicId === nextEntry.id) {
           replaceOrSkipPsychic(ctx, next, effects, "Psychic stepped away.");
@@ -1835,8 +2129,13 @@ export function handleParticipantChange(
         return { state: next, effects: effects.length > 0 ? effects : undefined };
       }
       if (!wasCompeting && nextEntry.competing) {
-        if (next.config.mode === "teams") {
-          assignParticipantToSmallestTeam(next, nextEntry.id);
+        const formerTeamId = nextEntry.formerTeamId;
+        clearFormerTeamHistory(nextEntry);
+        if (
+          next.config.mode === "teams" &&
+          (next.phase !== "podium" || hasPlayedWavelengthMatch(state, nextEntry.id))
+        ) {
+          placeReturningCompetitor(next, nextEntry.id, formerTeamId);
         }
         if (isRoundModeratorSittingOut(next, nextEntry.id)) {
           // Sitting out this round — never block auto-advance on their behalf.
@@ -1869,6 +2168,24 @@ export function handleParticipantChange(
     default:
       return { state };
   }
+}
+
+export function handleParticipantChange(
+  ctx: GameContext,
+  state: WavelengthState,
+  event: ParticipantEvent,
+): TransitionResult<WavelengthState> {
+  const result = applyParticipantChange(ctx, state, event);
+  if (
+    event.type !== "left" &&
+    event.type !== "gm_changed" &&
+    event.type !== "joined" &&
+    event.type !== "profile_updated"
+  ) {
+    return result;
+  }
+  const next = refreshPodiumOutcomes(result.state);
+  return next === result.state ? result : { ...result, state: next };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2211,7 +2528,7 @@ export function projectState(state: WavelengthState, viewer: StateViewer): Wavel
 
 export function getLeaderboard(state: WavelengthState): LeaderboardSnapshot | null {
   if (state.config.mode === "teams") {
-    const eligibleTeams = teamsWithCompetingMembers(state);
+    const eligibleTeams = teamsWithActiveEntries(state);
     const rankedTeams = rankScoreEntries(
       eligibleTeams.map((team) => ({
         id: team.id,
@@ -2244,9 +2561,9 @@ export function getLeaderboard(state: WavelengthState): LeaderboardSnapshot | nu
     for (const row of rankedTeams) {
       const team = eligibleTeams.find((t) => t.id === row.id);
       if (!team) continue;
-      for (const memberId of team.memberIds) {
+      for (const memberId of creditedMemberIdsForTeam(state, team)) {
         const entry = findRosterEntry(state, memberId);
-        if (!entry || !entry.competing) continue;
+        if (!entry) continue;
         secondaryEntries.push({
           id: entry.id,
           label: entry.nickname,
@@ -2275,9 +2592,9 @@ export function getLeaderboard(state: WavelengthState): LeaderboardSnapshot | nu
     };
   }
 
-  const competing = state.roster.filter((p) => p.competing);
+  const scoredRoster = getScoredRoster(state);
   const ranked = rankScoreEntries(
-    competing.map((p) => ({
+    scoredRoster.map((p) => ({
       id: p.id,
       label: p.nickname,
       score: state.participantScores[p.id] ?? 0,

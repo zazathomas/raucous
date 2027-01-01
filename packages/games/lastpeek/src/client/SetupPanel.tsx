@@ -646,8 +646,15 @@ export function LastPeekSetupPanel({
     config.teamAssignments,
   );
   const configuredNames = config.teamNames ?? [];
-  const teamNameAt = (index: number): string =>
-    configuredNames[index]?.trim() || SIDE_PRESETS[index]?.defaultName || "Team";
+  // Preserve raw keystrokes (including trailing spaces) while the GM is typing a squad name.
+  const [teamNameDrafts, setTeamNameDrafts] = useState<Record<number, string>>({});
+  const teamNameAt = (index: number): string => {
+    const draft = teamNameDrafts[index];
+    if (draft !== undefined) return draft;
+    const raw = configuredNames[index];
+    if (raw === undefined) return SIDE_PRESETS[index]?.defaultName || "Team";
+    return raw.trim() || SIDE_PRESETS[index]?.defaultName || "Team";
+  };
 
   const setPlayMode = (mode: LastPeekMode) => {
     if (mode === "solo") {
@@ -697,13 +704,33 @@ export function LastPeekSetupPanel({
 
   const updateTeamName = (index: number, rawValue: string) => {
     if (!isGm) return;
-    const trimmed = rawValue.slice(0, 32);
+    const raw = rawValue.slice(0, 32);
+    setTeamNameDrafts((prev) => ({ ...prev, [index]: raw }));
+    const normalized = raw.trim();
+    // Keep blank drafts local until blur so the config never carries an invalid empty name.
+    if (normalized.length === 0) return;
     const liveNames = latestConfigRef.current.teamNames ?? [];
     const nextNames = SIDE_PRESETS.map((side, i) => {
-      if (i === index) {
-        return trimmed.trim().length > 0 ? trimmed : side.defaultName;
-      }
+      if (i === index) return normalized;
       return liveNames[i]?.trim() || side.defaultName;
+    });
+    update({ teamNames: nextNames });
+  };
+
+  const commitTeamName = (index: number) => {
+    if (!isGm) return;
+    const draft = teamNameDrafts[index];
+    if (draft === undefined) return;
+    const normalized = draft.trim();
+    const liveNames = latestConfigRef.current.teamNames ?? [];
+    const nextNames = SIDE_PRESETS.map((side, i) => {
+      if (i === index) return normalized.length > 0 ? normalized : side.defaultName;
+      return liveNames[i]?.trim() || side.defaultName;
+    });
+    setTeamNameDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[index];
+      return copy;
     });
     update({ teamNames: nextNames });
   };
@@ -742,6 +769,7 @@ export function LastPeekSetupPanel({
       teamNames: [...LASTPEEK_DEFAULT_CONFIG.teamNames],
       teamAssignments: {},
     });
+    setTeamNameDrafts({});
     setActiveEdition("all");
   };
 
@@ -880,8 +908,8 @@ export function LastPeekSetupPanel({
         {selectedPackIds.length > 0 ? (
           <>
             Using <span className="lp-tabular">{selectedPackIds.length}</span> selected{" "}
-            {selectedPackIds.length === 1 ? "pack" : "packs"}. Arena sets rotate exchange to
-            exchange so every round looks and feels fresh.
+            {selectedPackIds.length === 1 ? "pack" : "packs"}. Arenas rotate between
+            rematches so every match looks and feels fresh.
           </>
         ) : (
           <>
@@ -1083,6 +1111,13 @@ export function LastPeekSetupPanel({
                       maxLength={32}
                       disabled={!isGm}
                       onChange={(event) => updateTeamName(index, event.target.value)}
+                      onBlur={() => commitTeamName(index)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          commitTeamName(index);
+                        }
+                      }}
                       style={{ background: "var(--lp-card)", minHeight: 44 }}
                     />
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minWidth: 0 }}>

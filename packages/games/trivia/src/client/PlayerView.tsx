@@ -450,7 +450,6 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
                   boxSizing: "border-box",
                   border: `1.5px solid ${isCorrect ? WARM.sage : WARM.border}`,
                   background: isCorrect ? WARM.sageSoft : WARM.cream,
-                  opacity: isCorrect ? 1 : 0.68,
                 }}
               >
                 <span
@@ -469,7 +468,19 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
                 >
                   {palette.key}
                 </span>
-                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word", fontWeight: 700, fontSize: 15 }}>{option}</span>
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflowWrap: "anywhere",
+                    wordBreak: "break-word",
+                    fontWeight: 700,
+                    fontSize: 15,
+                    color: isCorrect ? WARM.espresso : WARM.stone,
+                  }}
+                >
+                  {option}
+                </span>
                 {isCorrect ? <Check size={18} color={WARM.sage} strokeWidth={3} style={{ flexShrink: 0 }} /> : null}
               </div>
             );
@@ -481,8 +492,8 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
         <div style={{ display: "flex", gap: 10 }}>
           {(
             [
-              { label: "True", active: question.correctBool === true, color: WARM.sage, soft: WARM.sageSoft },
-              { label: "False", active: question.correctBool === false, color: WARM.terracotta, soft: WARM.terracottaSoft },
+              { label: "True", active: question.correctBool === true, color: WARM.sage, textColor: WARM.sage, soft: WARM.sageSoft },
+              { label: "False", active: question.correctBool === false, color: WARM.terracotta, textColor: WARM.rust, soft: WARM.terracottaSoft },
             ]
           ).map((option) => (
             <div
@@ -497,10 +508,9 @@ function RevealAnswerCard({ question }: { question: TriviaProjectedQuestion }) {
                 borderRadius: 14,
                 border: `1.5px solid ${option.active ? option.color : WARM.border}`,
                 background: option.active ? option.soft : WARM.cream,
-                color: option.active ? option.color : WARM.stone,
+                color: option.active ? option.textColor : WARM.stone,
                 fontWeight: 900,
                 fontSize: 16,
-                opacity: option.active ? 1 : 0.6,
               }}
             >
               {option.active ? <Check size={18} strokeWidth={3} /> : null}
@@ -599,7 +609,7 @@ function PlayerResultRow({
         <div
           style={{
             fontSize: 12.5,
-            color: result.answered ? WARM.stone : "#9A9086",
+            color: WARM.stone,
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
@@ -737,7 +747,7 @@ function TeamResultRow({
         <div
           style={{
             fontSize: 12.5,
-            color: result.answered ? WARM.stone : "#9A9086",
+            color: WARM.stone,
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
@@ -1027,7 +1037,10 @@ export function PlayerView({
   /* ------------------------------- Intro -------------------------------- */
   if (view.phase === "intro") {
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div
+        className="trivia-scope"
+        style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}
+      >
         <Keyframes />
         {header}
         {teamStrip}
@@ -1189,7 +1202,10 @@ export function PlayerView({
   if (view.phase === "question") {
     const mySubmission = view.mySubmission;
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div
+        className="trivia-scope"
+        style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}
+      >
         <Keyframes />
         {header}
         {teamStrip}
@@ -1355,7 +1371,11 @@ export function PlayerView({
                 disabled={view.paused}
                 onSubmit={(action) => {
                   if (isPhaseTransitionFresh()) return;
-                  dispatch(action);
+                  dispatch(
+                    action.type === "submit_answer"
+                      ? { ...action, expectedQuestionIndex: view.questionIndex }
+                      : action,
+                  );
                 }}
               />
             )}
@@ -1409,7 +1429,10 @@ export function PlayerView({
     const questionForReveal = view.currentQuestion;
     const hasMore = view.questionIndex + 1 < view.totalQuestions;
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div
+        className="trivia-scope"
+        style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}
+      >
         <Keyframes />
         {header}
         {teamStrip}
@@ -1547,7 +1570,12 @@ export function PlayerView({
                       isMyTeam={teamResult.teamId === myTeamId}
                       canOverride={view.canActAsGm}
                       onOverride={(teamId, isCorrect) =>
-                        dispatch({ type: "gm_override_answer", teamId, isCorrect })
+                        dispatch({
+                          type: "gm_override_answer",
+                          teamId,
+                          isCorrect,
+                          expectedQuestionIndex: view.questionIndex,
+                        })
                       }
                       index={index}
                     />
@@ -1558,7 +1586,12 @@ export function PlayerView({
                       result={playerResult}
                       canOverride={view.canActAsGm}
                       onOverride={(participantId, isCorrect) =>
-                        dispatch({ type: "gm_override_answer", participantId, isCorrect })
+                        dispatch({
+                          type: "gm_override_answer",
+                          participantId,
+                          isCorrect,
+                          expectedQuestionIndex: view.questionIndex,
+                        })
                       }
                       index={index}
                     />
@@ -1574,7 +1607,10 @@ export function PlayerView({
   if (view.phase === "leaderboard") {
     const entries = leaderboard?.entries ?? [];
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+      <div
+        className="trivia-scope"
+        style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}
+      >
         <Keyframes />
         {header}
         {teamStrip}
@@ -1599,8 +1635,14 @@ export function PlayerView({
                   ? entry.id === myTeamId ||
                     Boolean(selfParticipantId && entry.memberIds?.includes(selfParticipantId))
                   : entry.id === selfParticipantId;
+                const isGold = entry.rank === 1 && entry.score > 0;
                 const rankColor =
-                  entry.rank === 1 ? WARM.ochre : entry.rank === 2 ? WARM.stone : entry.rank === 3 ? WARM.rust : WARM.borderStrong;
+                  isGold ? WARM.ochre : entry.rank === 2 ? WARM.stone : entry.rank === 3 ? WARM.rust : WARM.cardAlt;
+                const rankTextColor = isGold
+                  ? "var(--g-on-ochre, #ffffff)"
+                  : entry.rank === 2 || entry.rank === 3
+                    ? "#FFFFFF"
+                    : WARM.espresso;
                 return (
                   <div
                     key={entry.id}
@@ -1625,7 +1667,8 @@ export function PlayerView({
                         height: 28,
                         borderRadius: 10,
                         background: rankColor,
-                        color: "#FFF",
+                        color: rankTextColor,
+                        ...(rankColor === WARM.cardAlt ? { border: `1px solid ${WARM.borderStrong}` } : {}),
                         display: "inline-flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -1660,7 +1703,7 @@ export function PlayerView({
                       <div style={{ fontWeight: 800, fontSize: 14.5, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                         {entry.label}
                         {isSelf ? (
-                          <span style={{ color: WARM.terracotta, fontSize: 12 }}>
+                          <span style={{ color: WARM.rust, fontSize: 12 }}>
                             {" "}· {isTeams ? "your squad" : "you"}
                           </span>
                         ) : null}
@@ -1736,7 +1779,10 @@ export function PlayerView({
   const entries = leaderboard?.entries ?? [];
   const topThree = isTeams ? entries : entries.slice(0, 3);
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+    <div
+      className="trivia-scope"
+      style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}
+    >
       <Keyframes />
       {header}
       {teamStrip}
@@ -1749,7 +1795,7 @@ export function PlayerView({
             margin: "0 auto",
             borderRadius: "50%",
             background: WARM.ochre,
-            color: "#3A2A08",
+            color: "var(--g-on-ochre, #ffffff)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -1772,6 +1818,7 @@ export function PlayerView({
                 isTeams &&
                 (entry.id === myTeamId ||
                   Boolean(selfParticipantId && entry.memberIds?.includes(selfParticipantId)));
+              const isChampion = entry.rank === 1 && entry.score > 0;
               return (
                 <div
                   key={entry.id}
@@ -1788,11 +1835,11 @@ export function PlayerView({
                     border: `${isMySquad ? 2 : 1.5}px solid ${
                       isMySquad
                         ? entry.teamColor ?? WARM.terracotta
-                        : entry.rank === 1
+                        : isChampion
                           ? WARM.ochre
                           : WARM.border
                     }`,
-                    background: entry.rank === 1 ? WARM.ochreSoft : WARM.cream,
+                    background: isChampion ? WARM.ochreSoft : WARM.cream,
                     animationDelay: `${index * 90}ms`,
                   }}
                 >
@@ -1801,7 +1848,7 @@ export function PlayerView({
                       fontWeight: 900,
                       fontSize: 17,
                       width: 26,
-                      color: entry.rank === 1 ? "#8A6213" : WARM.stone,
+                      color: isChampion ? "#8A6213" : WARM.stone,
                       fontVariantNumeric: "tabular-nums",
                     }}
                   >
@@ -1830,7 +1877,7 @@ export function PlayerView({
                   <span style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 15.5, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                     {entry.label}
                     {isMySquad ? (
-                      <span style={{ color: WARM.terracotta, fontSize: 12 }}> · your squad</span>
+                      <span style={{ color: WARM.rust, fontSize: 12 }}> · your squad</span>
                     ) : null}
                   </span>
                   <span

@@ -1767,6 +1767,35 @@ describe("Leaderboards & final commit", () => {
     }
   });
 
+  it("refreshes stored podium fields when the champions leave on final_podium (R6-11)", () => {
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM], { roundsPerTeam: 1 });
+    let turn = beginTurn(ctx, handoff).state;
+    turn = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+    turn = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+    const summary = act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }).state;
+    let next = act(ctx, summary, actorOf(MOD_GM), { type: "next_turn" }).state;
+    let turn2 = beginTurn(ctx, next).state;
+    turn2 = noError(act(ctx, turn2, actorOf(BEN), { type: "got_it" }));
+    const summary2 = act(ctx, turn2, actorOf(MOD_GM), { type: "end_turn" }).state;
+    const finished = act(ctx, summary2, actorOf(MOD_GM), { type: "next_turn" });
+    expect(finished.state.phase).toBe("final_podium");
+    expect(viewOf(finished.state, STAGE_VIEWER).podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+
+    const leftOne = handleParticipantChange(finished.state, {
+      type: "left",
+      participantId: "ada",
+    });
+    expect((leftOne.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    const leftTwo = handleParticipantChange(leftOne.state, {
+      type: "left",
+      participantId: "cy",
+    });
+    expect((leftTwo.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    const podium = viewOf(leftTwo.state, STAGE_VIEWER).podium;
+    expect(podium?.winnerLabel).toBe(TEAM_PRESETS[1].name);
+    expect(podium?.summary).not.toContain(TEAM_PRESETS[0].name);
+  });
+
   it("commits full team standings on the podium with teamId, teamName, highlights and summary", () => {
     const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM], { roundsPerTeam: 1 });
 
@@ -1876,7 +1905,16 @@ describe("Leaderboards & final commit", () => {
 
     const ended = act(ctx, initial, actorOf(MOD_GM), { type: "end_game" });
     expect(ended.state.phase).toBe("final_podium");
-    expect(ended.state.podium?.winnerLabel).toContain("tie");
+    expect(ended.state.podium?.winnerLabel).toBe("No points scored");
+    expect(ended.state.podium?.summary).not.toContain("won with");
+    expect(
+      ended.effects?.some(
+        (e) =>
+          e.type === "commit_result" &&
+          e.result.standings.length === 4 &&
+          e.result.standings.every((row) => row.rawScore === 0),
+      ),
+    ).toBe(true);
 
     const empty = setup([MOD_GM]);
     const emptyBoard = getLeaderboard(empty.initial);
@@ -2211,7 +2249,7 @@ describe("Custom pack loading & validation", () => {
     let state = beginTurn(ctx, handoff).state;
     expect(state.currentCard?.id).toBe("one-card-01");
 
-    // Resolve more cards than the custom pack contains: fallback built-ins fill in.
+    // Resolve more cards than the custom pack contains: the custom card recycles.
     for (let i = 0; i < 6; i += 1) {
       const res = act(ctx, state, actorOf(ADA), { type: "got_it" });
       expect(res.error).toBeUndefined();
@@ -2221,6 +2259,134 @@ describe("Custom pack loading & validation", () => {
     expect(state.turnHistory).toHaveLength(6);
     expect(state.turnHistory.every((r) => r.outcome === "got_it")).toBe(true);
     expect(state.teams[0]?.score).toBe(6);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 14. QA regressions: event guards, tiny packs & paused disconnects          */
+/* -------------------------------------------------------------------------- */
+
+describe("QA regression fixes", () => {
+  it("guards next_turn with expectedTurnIndex and refuses unguarded handoff skips", () => {
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM]);
+    expect(handoff.phase).toBe("handoff");
+    const handoffView = viewOf(handoff, viewerOf(MOD_GM));
+    expect(handoffView.turnIndex).toBe(0);
+
+    // Without expectedTurnIndex, a connected clue-giver's handoff can't be skipped.
+    const legacySkip = act(ctx, handoff, actorOf(MOD_GM), { type: "next_turn" });
+    expect(legacySkip.error).toBeTruthy();
+    expect(legacySkip.state).toBe(handoff);
+
+    // A stale expectedTurnIndex is dropped quietly without advancing.
+    const stale = act(ctx, handoff, actorOf(MOD_GM), {
+      type: "next_turn",
+      expectedPhase: "handoff",
+      expectedTurnIndex: handoffView.turnIndex + 1,
+    });
+    expect(stale.error).toBeUndefined();
+    expect(stale.state).toBe(handoff);
+
+    // Matching expectedTurnIndex advances to the next team.
+    const skipped = act(ctx, handoff, actorOf(MOD_GM), {
+      type: "next_turn",
+      expectedPhase: "handoff",
+      expectedTurnIndex: handoffView.turnIndex,
+    });
+    expect(skipped.error).toBeUndefined();
+    expect(skipped.state.turnIndex).toBe(1);
+    expect(skipped.state.currentTeamId).toBe(TEAM_PRESETS[1].id);
+
+    // Double-tap from a turn summary: the second stale advance is idempotent.
+    const turn = beginTurn(ctx, skipped.state).state;
+    const summary = noError(act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }));
+    const summaryView = viewOf(summary, viewerOf(MOD_GM));
+    const firstNext = act(ctx, summary, actorOf(MOD_GM), {
+      type: "next_turn",
+      expectedPhase: "turn_summary",
+      expectedTurnIndex: summaryView.turnIndex,
+    });
+    expect(firstNext.error).toBeUndefined();
+    expect(firstNext.state.phase).toBe("handoff");
+    expect(firstNext.state.turnIndex).toBe(2);
+    const secondNext = act(ctx, firstNext.state, actorOf(MOD_GM), {
+      type: "next_turn",
+      expectedPhase: "turn_summary",
+      expectedTurnIndex: summaryView.turnIndex,
+    });
+    expect(secondNext.error).toBeUndefined();
+    expect(secondNext.state).toBe(firstNext.state);
+    expect(secondNext.state.turnIndex).toBe(2);
+  });
+
+  it("recycles a one-card custom pack instead of injecting built-in cards", () => {
+    const one = customPack(
+      "solo",
+      [{ word: "SoloCard", forbidden: ["Alpha", "Beta", "Gamma"] }],
+      "taboo",
+    );
+    const { ctx, handoff } = startGame(
+      [ADA, BEN, CY, DEE, MOD_GM],
+      { packIds: ["solo"], roundsPerTeam: 1, passLimit: -1 },
+      { packs: [one], random: seededRandom(9) },
+    );
+    let state = beginTurn(ctx, handoff).state;
+    expect(state.currentCard?.id).toBe("solo-01");
+    for (let i = 0; i < 4; i += 1) {
+      state = noError(act(ctx, state, actorOf(ADA), { type: "got_it" }));
+      expect(state.currentCard?.id).toBe("solo-01");
+    }
+    expect(state.turnHistory.every((record) => record.cardId === "solo-01")).toBe(true);
+    expect(state.discard.every((card) => card.id === "solo-01")).toBe(true);
+  });
+
+  it("leaves a GM-paused turn intact when the clue-giver disconnects, then closes it on resume", () => {
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM]);
+    const turn = beginTurn(ctx, handoff).state;
+    const paused = noError(act(ctx, turn, actorOf(MOD_GM), { type: "pause_timer" }));
+    const cardId = paused.currentCard?.id;
+
+    const dropped = handleParticipantChange(paused, {
+      type: "disconnected",
+      participantId: "ada",
+    });
+    expect(dropped.state.phase).toBe("turn");
+    expect(dropped.state.paused).toBe(true);
+    expect(dropped.state.currentCard?.id).toBe(cardId);
+    expect(dropped.state.roster.find((p) => p.id === "ada")?.connected).toBe(false);
+    expect(dropped.effects).toBeUndefined();
+
+    const resumed = act(ctx, dropped.state, actorOf(MOD_GM), { type: "resume_timer" });
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.state.phase).toBe("turn_summary");
+    expect(resumed.state.paused).toBe(false);
+    expect(resumed.state.currentCard).toBeNull();
+    expect(resumed.effects).toContainEqual({
+      type: "clear_timer",
+      timerId: TABOO_TURN_TIMER_ID,
+    });
+    expect(resumed.effects).toContainEqual({ type: "cue_sound", cue: "buzz" });
+  });
+
+  it("emits scoreless podium copy with standings intact when every team finishes on zero", () => {
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM], { roundsPerTeam: 1 });
+    let state = beginTurn(ctx, handoff).state;
+    state = noError(act(ctx, state, actorOf(MOD_GM), { type: "end_turn" }));
+    const firstNext = noError(act(ctx, state, actorOf(MOD_GM), { type: "next_turn" }));
+    state = beginTurn(ctx, firstNext).state;
+    state = noError(act(ctx, state, actorOf(MOD_GM), { type: "end_turn" }));
+    const finished = act(ctx, state, actorOf(MOD_GM), { type: "next_turn" });
+    expect(finished.state.phase).toBe("final_podium");
+    const view = viewOf(finished.state, STAGE_VIEWER);
+    expect(view.podium?.winnerLabel).toBe("No points scored");
+    expect(view.podium?.summary).not.toContain("won with 0");
+    expect(view.podium?.summary).not.toContain("tied at 0");
+    const commit = finished.effects?.find((effect) => effect.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      expect(commit.result.standings).toHaveLength(4);
+      expect(commit.result.standings.every((row) => row.rawScore === 0)).toBe(true);
+    }
   });
 });
 
@@ -2356,11 +2522,11 @@ describe("Regression fixes", () => {
 
     const blocked = act(ctx, offline.state, actorOf(MOD_GM), { type: "start_turn" });
     expect(blocked.error).toBe(
-      "Wait for the clue-giver to reconnect, swap clue-giver, or skip to the next team.",
+      "Wait for the clue-giver to reconnect or skip to the next team.",
     );
     const blockedBySelf = act(ctx, offline.state, actorOf(ADA), { type: "start_turn" });
     expect(blockedBySelf.error).toBe(
-      "Wait for the clue-giver to reconnect, swap clue-giver, or skip to the next team.",
+      "Wait for the clue-giver to reconnect or skip to the next team.",
     );
 
     // GM skips past the offline team's handoff to the next playable team.
@@ -2629,5 +2795,797 @@ describe("Round 2 Taboo regressions", () => {
       0,
     );
     expect(historySum).toBe(buzzed.state.teams[0]?.lastTurnDelta);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 5 regressions                                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("Taboo Round 5 regressions", () => {
+  it("keeps a scored sole-member squad on the board and podium after switching to moderating (R3-01)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, MOD_GM], {
+      teamCount: 2,
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    expect(handoff.currentTeamId).toBe(teamAId);
+    expect(handoff.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["ada"]);
+
+    let turn = beginTurn(ctx, handoff).state;
+    turn = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+    const summary = noError(act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(summary.teams.find((t) => t.id === teamAId)?.score).toBe(1);
+
+    const switched = handleParticipantChange(summary, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    // Scored squad stays alive with an empty roster while its member moderates.
+    expect(switched.teams.find((t) => t.id === teamAId)?.memberIds).toEqual([]);
+    expect(switched.teams.find((t) => t.id === teamAId)?.score).toBe(1);
+
+    const board = getLeaderboard(switched);
+    expect(board.entries.find((entry) => entry.id === teamAId)).toMatchObject({
+      score: 1,
+      rank: 1,
+      badge: "Leading",
+    });
+    expect(board.secondaryEntries?.find((entry) => entry.id === "ada")?.score).toBe(1);
+
+    const podiumResult = act(ctx, switched, actorOf(MOD_GM), { type: "end_game" });
+    expect(podiumResult.state.phase).toBe("final_podium");
+    expect(podiumResult.state.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+    const commit = (podiumResult.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.find((s) => s.participantId === "ada")).toMatchObject({
+      rawScore: 1,
+      rank: 1,
+      teamId: teamAId,
+    });
+  });
+
+  it("still drops a scored squad when its last member leaves (R4)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, MOD_GM], {
+      teamCount: 2,
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    let turn = beginTurn(ctx, handoff).state;
+    turn = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+    const summary = noError(act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(summary.teams.find((t) => t.id === teamAId)?.score).toBe(1);
+
+    const left = handleParticipantChange(summary, {
+      type: "left",
+      participantId: "ada",
+    }).state;
+    expect(left.teams.some((t) => t.id === teamAId)).toBe(false);
+    const board = getLeaderboard(left);
+    expect(board.entries.map((entry) => entry.id)).toEqual([teamBId]);
+    expect(board.secondaryEntries?.some((entry) => entry.id === "ada")).toBe(false);
+  });
+
+  it("restores a sole-member squad when toggling back from moderating (R3-01)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { handoff } = startGame([PLAY_GM, ADA, MOD_GM], {
+      teamCount: 2,
+      roundsPerTeam: 1,
+      teamAssignments: { "gm-play": teamAId, ada: teamBId },
+    });
+    expect(handoff.teams.map((t) => t.id)).toEqual([teamAId, teamBId]);
+    expect(handoff.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["gm-play"]);
+
+    const moderating = handleParticipantChange(handoff, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(moderating.teams.map((t) => t.id)).toEqual([teamBId]);
+
+    const restored = handleParticipantChange(moderating, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(restored.teams.map((t) => t.id)).toEqual([teamAId, teamBId]);
+    expect(restored.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["gm-play"]);
+    expect(restored.teams.find((t) => t.id === teamBId)?.memberIds).toEqual(["ada"]);
+    expect(restored.teams.find((t) => t.id === teamAId)).toMatchObject({
+      name: TEAM_PRESETS[0].name,
+      colorId: TEAM_PRESETS[0].colorId,
+      hex: TEAM_PRESETS[0].hex,
+      score: 0,
+    });
+  });
+
+  it("returns a playing GM to their scored squad instead of merging into a rival (R3-01)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([PLAY_GM, ADA, MOD_GM], {
+      teamCount: 2,
+      roundsPerTeam: 1,
+      teamAssignments: { "gm-play": teamAId, ada: teamBId },
+    });
+    let turn = beginTurn(ctx, handoff).state;
+    turn = noError(act(ctx, turn, actorOf(PLAY_GM), { type: "got_it" }));
+    const summary = noError(act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(summary.teams.find((t) => t.id === teamAId)?.score).toBe(1);
+
+    const moderating = handleParticipantChange(summary, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(moderating.teams.find((t) => t.id === teamAId)?.memberIds).toEqual([]);
+    expect(moderating.teams.find((t) => t.id === teamAId)?.score).toBe(1);
+
+    const restored = handleParticipantChange(moderating, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(restored.teams.map((t) => t.id)).toEqual([teamAId, teamBId]);
+    expect(restored.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["gm-play"]);
+    expect(restored.teams.find((t) => t.id === teamAId)?.score).toBe(1);
+    expect(restored.teams.find((t) => t.id === teamBId)?.memberIds).toEqual(["ada"]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 5 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 5 regressions", () => {
+  it("never auto-balances a late joiner onto a retained score-only squad (R5-05)", () => {
+    const teamA = TEAM_PRESETS[0].id;
+    const teamB = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE], {
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamA, ben: teamA, cy: teamB, dee: teamB },
+    });
+    let current = beginTurn(ctx, handoff).state;
+    const scoringTeamId = current.currentTeamId;
+    expect(scoringTeamId).toBeTruthy();
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    expect(
+      current.teams.find((team) => team.id === scoringTeamId)?.score,
+    ).toBe(1);
+
+    // Everyone on the scoring squad switches to moderating, leaving a retained
+    // score-only squad with zero competing members.
+    const scoringMembers = [
+      ...(current.teams.find((team) => team.id === scoringTeamId)?.memberIds ?? []),
+    ];
+    expect(scoringMembers.length).toBeGreaterThan(0);
+    for (const id of scoringMembers) {
+      current = handleParticipantChange(current, {
+        type: "gm_changed",
+        participantId: id,
+        isGm: true,
+        gmMode: "moderating",
+      }).state;
+    }
+    const retained = current.teams.find((team) => team.id === scoringTeamId);
+    expect(retained).toBeDefined();
+    expect(retained?.memberIds).toEqual([]);
+
+    const joined = handleParticipantChange(current, { type: "joined", participant: EVE }).state;
+    expect(joined.teams.find((team) => team.id === scoringTeamId)?.memberIds).not.toContain("eve");
+    const otherTeamId = scoringTeamId === teamA ? teamB : teamA;
+    expect(joined.teams.find((team) => team.id === otherTeamId)?.memberIds).toContain("eve");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium refresh (R7-02)                                                */
+/* -------------------------------------------------------------------------- */
+
+describe("Taboo post-podium podium refresh", () => {
+  function playToPodium() {
+    const { ctx, handoff } = startGame([ADA, BEN, CY, DEE, MOD_GM], {
+      roundsPerTeam: 1,
+    });
+    let turn = beginTurn(ctx, handoff).state;
+    turn = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+    turn = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+    const summary = act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }).state;
+    const next = act(ctx, summary, actorOf(MOD_GM), { type: "next_turn" }).state;
+    let turn2 = beginTurn(ctx, next).state;
+    turn2 = noError(act(ctx, turn2, actorOf(BEN), { type: "got_it" }));
+    turn2 = noError(act(ctx, turn2, actorOf(CY), { type: "buzz_taboo" }));
+    const summary2 = act(ctx, turn2, actorOf(MOD_GM), { type: "end_turn" }).state;
+    const finished = act(ctx, summary2, actorOf(MOD_GM), { type: "next_turn" });
+    expect(finished.state.phase).toBe("final_podium");
+    return { ctx, state: finished.state };
+  }
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { ctx, state } = playToPodium();
+    expect(
+      state.podium?.highlights.find((h) => h.label === "Top Buzzer")?.value,
+    ).toBe("Cy (1)");
+
+    const renamed = handleParticipantChange(state, {
+      type: "profile_updated",
+      participant: { ...CY, nickname: "Cy Buzzer" },
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(
+      renamed.state.podium?.highlights.find((h) => h.label === "Top Buzzer")?.value,
+    ).toBe("Cy Buzzer (1)");
+    expect(viewOf(renamed.state, STAGE_VIEWER).podium?.highlights).toEqual(
+      renamed.state.podium?.highlights,
+    );
+
+    const tampered: TabooState = {
+      ...renamed.state,
+      roster: renamed.state.roster.map((p) =>
+        p.id === "cy" ? { ...p, nickname: "GM Refresh Cy" } : p,
+      ),
+    };
+    const gmSwitched = handleParticipantChange(tampered, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect((gmSwitched.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(
+      gmSwitched.state.podium?.highlights.find((h) => h.label === "Top Buzzer")?.value,
+    ).toBe("GM Refresh Cy (1)");
+  });
+
+  it("restores a played sole-member squad, Team Players entry and myTeam after Playing -> Moderating -> Playing at final_podium (R8-02)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, MOD_GM], {
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    let turn = beginTurn(ctx, handoff).state;
+    turn = noError(act(ctx, turn, actorOf(ADA), { type: "got_it" }));
+    const summary = act(ctx, turn, actorOf(MOD_GM), { type: "end_turn" }).state;
+    const nextTurn = act(ctx, summary, actorOf(MOD_GM), { type: "next_turn" }).state;
+    let turn2 = beginTurn(ctx, nextTurn).state;
+    const summary2 = act(ctx, turn2, actorOf(MOD_GM), { type: "end_turn" }).state;
+    const finished = act(ctx, summary2, actorOf(MOD_GM), { type: "next_turn" });
+    expect(finished.state.phase).toBe("final_podium");
+    expect(finished.state.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+
+    const moderating = handleParticipantChange(finished.state, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const restored = handleParticipantChange(moderating, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(restored.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["ada"]);
+    expect(restored.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+    const adaView = viewOf(restored, viewerOf(ADA));
+    expect(adaView.myTeamId).toBe(teamAId);
+    expect(
+      adaView.teams.find((t) => t.id === teamAId)?.memberIds ?? [],
+    ).toContain("ada");
+    const board = getLeaderboard(restored);
+    expect(board.secondaryEntries?.find((entry) => entry.id === "ada")?.teamId).toBe(teamAId);
+    expect(board.entries[0]).toMatchObject({ id: teamAId, score: 1, memberIds: ["ada"] });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 9 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 9 regressions", () => {
+  it("R9-01: returning competitor and late joiner never inherit a retained score-only squad", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, MOD_GM], {
+      roundsPerTeam: 2,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    // Turn 1 is Team A — end it without scoring to reach Team B's turn.
+    let current = beginTurn(ctx, handoff).state;
+    expect(current.currentTeamId).toBe(teamAId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_turn" }));
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(teamBId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    expect(current.teams.find((team) => team.id === teamBId)?.score).toBe(1);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(current.phase).toBe("turn_summary");
+
+    // Team B scores then switches to moderating -> retained score-only squad.
+    let next = handleParticipantChange(current, {
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.teams.find((team) => team.id === teamBId)).toMatchObject({
+      score: 1,
+      memberIds: [],
+    });
+
+    // Team A (0 pts) switches to moderating -> its squad is pruned.
+    next = handleParticipantChange(next, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.teams.map((team) => team.id)).toEqual([teamBId]);
+
+    // Returning non-scoring competitor restores their own 0-score squad instead
+    // of inheriting Team B's points.
+    const returned = handleParticipantChange(next, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(returned.teams.find((team) => team.id === teamBId)?.memberIds).not.toContain(
+      "ada",
+    );
+    expect(returned.teams.find((team) => team.id === teamAId)).toMatchObject({
+      score: 0,
+      memberIds: ["ada"],
+    });
+
+    // After Team A leaves too, a late joiner must receive a fresh 0-score squad.
+    const afterLeave = handleParticipantChange(returned, {
+      type: "left",
+      participantId: "ada",
+    }).state;
+    expect(afterLeave.teams.map((team) => team.id)).toEqual([teamBId]);
+    const joined = handleParticipantChange(afterLeave, {
+      type: "joined",
+      participant: EVE,
+    }).state;
+    const eveTeam = joined.teams.find((team) => team.memberIds.includes("eve"));
+    expect(eveTeam).toBeDefined();
+    expect(eveTeam?.id).not.toBe(teamBId);
+    expect(eveTeam?.score).toBe(0);
+    expect(joined.teams.find((team) => team.id === teamBId)).toMatchObject({
+      score: 1,
+      memberIds: [],
+    });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 10 regression fixes                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 10 regressions", () => {
+  it("R10-01: fresh squad reusing a retired preset id clears stale delta and rank history", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const teamCId = TEAM_PRESETS[2].id;
+    const { ctx, handoff } = startGame([ADA, BEN, CY, MOD_GM], {
+      teamCount: 3,
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamAId, ben: teamBId, cy: teamCId },
+    });
+
+    // Turn 1 (Team A) scores 1 and ends.
+    let current = beginTurn(ctx, handoff).state;
+    expect(current.currentTeamId).toBe(teamAId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_turn" }));
+
+    // Turn 2 (Team B) scores 1 and ends.
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(teamBId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_turn" }));
+
+    // Turn 3 (Team C) scores 2 and ends, recording C's delta and rank history.
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(teamCId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(current.phase).toBe("turn_summary");
+    expect(current.lastDeltas[teamCId]).toBe(2);
+    expect(current.previousRanks[teamCId]).toBeDefined();
+    expect(current.turnStartScores[teamCId]).toBe(0);
+
+    // A and B switch to moderating -> retained score-only squads. C is kicked -> pruned.
+    let next = handleParticipantChange(current, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    next = handleParticipantChange(next, {
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    next = handleParticipantChange(next, {
+      type: "left",
+      participantId: "cy",
+    }).state;
+    expect(next.teams.map((team) => team.id)).toEqual([teamAId, teamBId]);
+
+    // Newcomer gets a fresh Team C (reusing the retired preset id) with zero stale history.
+    const joined = handleParticipantChange(next, {
+      type: "joined",
+      participant: EVE,
+    }).state;
+    const freshTeam = joined.teams.find((team) => team.memberIds.includes("eve"));
+    expect(freshTeam).toBeDefined();
+    expect(freshTeam?.id).toBe(teamCId);
+    expect(freshTeam?.score).toBe(0);
+
+    const board = getLeaderboard(joined);
+    const freshEntry = board.entries.find((entry) => entry.id === teamCId);
+    expect(freshEntry).toBeDefined();
+    expect(freshEntry?.delta).toBe(0);
+    expect(freshEntry?.previousRank).toBeUndefined();
+
+    // Reused preset id must NOT inherit the departed squad's bestTurn award;
+    // the highlight now falls back to a surviving live squad's +1 turn.
+    expect(joined.bestTurnByTeam[teamCId]).toBeUndefined();
+    expect(joined.bestTurnTeamId).not.toBe(teamCId);
+    expect(joined.bestTurnPoints).toBe(1);
+    const finished = noError(act(ctx, joined, actorOf(MOD_GM), { type: "end_game" }));
+    const bestTurnHighlight = finished.podium?.highlights.find((h) => h.label === "Best Turn");
+    expect(bestTurnHighlight?.value).not.toContain(TEAM_PRESETS[2].name);
+    expect(bestTurnHighlight?.value).not.toContain("+2");
+    expect(bestTurnHighlight?.value).toBe(`${TEAM_PRESETS[0].name} (+1)`);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 13 regression fixes                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 13 regressions", () => {
+  function startTwoSquadTwoRoundMatch() {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, MOD_GM], {
+      teamCount: 2,
+      roundsPerTeam: 2,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    // Turn 1 (Team A) ends scoreless; advance to Team B.
+    let current = beginTurn(ctx, handoff).state;
+    expect(current.currentTeamId).toBe(teamAId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_turn" }));
+    // Turn 2 (Team B) scores 1 and ends.
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(teamBId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    return { ctx, state: current, teamAId, teamBId };
+  }
+
+  function retireBothSquadsAndJoinEveOnFreshTeamA(
+    ctx: GameContext,
+    state: TabooState,
+    teamAId: string,
+    teamBId: string,
+  ): { state: TabooState; freshTeamId: string } {
+    // Ben moderates his scored squad -> retained score-only Team B.
+    let next = handleParticipantChange(state, {
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.teams.find((team) => team.id === teamBId)).toMatchObject({
+      score: 1,
+      memberIds: [],
+    });
+    // Ada moderates her 0-point squad -> Team A pruned, no scored flag.
+    next = handleParticipantChange(next, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.teams.map((team) => team.id)).toEqual([teamBId]);
+    const ada = next.roster.find((p) => p.id === "ada");
+    expect(ada?.formerTeamId).toBe(teamAId);
+    expect(ada?.formerTeamScored).toBe(false);
+    // Eve joins -> brand-new Team A reusing the retired preset id.
+    next = handleParticipantChange(next, {
+      type: "joined",
+      participant: EVE,
+    }).state;
+    const freshTeam = next.teams.find((team) => team.memberIds.includes("eve"));
+    expect(freshTeam?.id).toBe(teamAId);
+    expect(freshTeam?.score).toBe(0);
+    // Reclaiming the retired preset id clears Ada's stale former-team link.
+    expect(next.roster.find((p) => p.id === "ada")?.formerTeamId).toBeUndefined();
+    expect(next.roster.find((p) => p.id === "ada")?.formerTeamScored).toBe(false);
+    return { state: next, freshTeamId: freshTeam?.id ?? teamAId };
+  }
+
+  it("R13-A: recreated squad reusing a retired preset id never credits its old ex-member", () => {
+    const { ctx, state, teamAId, teamBId } = startTwoSquadTwoRoundMatch();
+    const fresh = retireBothSquadsAndJoinEveOnFreshTeamA(ctx, state, teamAId, teamBId);
+
+    // Turn 3 (fresh Team A) scores 1.
+    let current = noError(act(ctx, fresh.state, actorOf(MOD_GM), { type: "next_turn" }));
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(fresh.freshTeamId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(current.teams.find((team) => team.id === teamAId)?.score).toBe(1);
+
+    const board = getLeaderboard(current);
+    expect(board.secondaryEntries?.some((entry) => entry.id === "ada")).toBe(false);
+
+    const podiumResult = act(ctx, current, actorOf(MOD_GM), { type: "end_game" });
+    expect(podiumResult.error).toBeUndefined();
+    const commit = (podiumResult.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.some((s) => s.participantId === "ada")).toBe(false);
+    expect(commit.result.standings.some((s) => s.participantId === "eve")).toBe(true);
+  });
+
+  it("R13-A: fresh squad still drops on its last member leaving despite an old ex-member", () => {
+    const { ctx, state, teamAId, teamBId } = startTwoSquadTwoRoundMatch();
+    const fresh = retireBothSquadsAndJoinEveOnFreshTeamA(ctx, state, teamAId, teamBId);
+
+    // Turn 3 (fresh Team A) scores 1.
+    let current = noError(act(ctx, fresh.state, actorOf(MOD_GM), { type: "next_turn" }));
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(fresh.freshTeamId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(current.teams.find((team) => team.id === teamAId)?.score).toBe(1);
+
+    // Even if the old ex-member still carried a stale unscored link to Team A,
+    // the fresh squad must be pruned when its last competing member leaves (R4).
+    const tampered: TabooState = {
+      ...current,
+      roster: current.roster.map((p) =>
+        p.id === "ada"
+          ? { ...p, formerTeamId: teamAId, formerTeamScored: false }
+          : p,
+      ),
+    };
+    const left = handleParticipantChange(tampered, {
+      type: "left",
+      participantId: "eve",
+    }).state;
+    expect(left.teams.some((team) => team.id === teamAId)).toBe(false);
+    expect(left.teams.map((team) => team.id)).toEqual([teamBId]);
+    expect(getLeaderboard(left).secondaryEntries?.some((entry) => entry.id === "ada")).toBe(
+      false,
+    );
+  });
+
+  it("R13-A: intro-moderating GM is never credited at the podium", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, initial } = setup([ADA, BEN, MOD_GM], {
+      teamCount: 2,
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    // Ada switches to moderating during intro before the match starts.
+    let state = handleParticipantChange(initial, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const adaEntry = state.roster.find((p) => p.id === "ada");
+    expect(adaEntry?.formerTeamId).toBeUndefined();
+    expect(adaEntry?.formerTeamScored).toBe(false);
+
+    // Eve joins during intro and gets a fresh Team A.
+    state = handleParticipantChange(state, { type: "joined", participant: EVE }).state;
+    const eveTeam = state.teams.find((team) => team.memberIds.includes("eve"));
+    expect(eveTeam?.id).toBe(teamAId);
+
+    state = noError(act(ctx, state, actorOf(MOD_GM), { type: "start_game" }));
+    // Run the one-round match, scoring only Team A via Eve.
+    let lastEffects: GameEffect[] | undefined;
+    while (state.phase === "handoff") {
+      const teamId = state.currentTeamId;
+      state = beginTurn(ctx, state).state;
+      if (teamId === teamAId) {
+        state = noError(act(ctx, state, actorOf(MOD_GM), { type: "got_it" }));
+      }
+      state = noError(act(ctx, state, actorOf(MOD_GM), { type: "end_turn" }));
+      const next = act(ctx, state, actorOf(MOD_GM), { type: "next_turn" });
+      if (next.error) throw new Error(next.error);
+      state = next.state;
+      lastEffects = next.effects;
+    }
+    expect(state.phase).toBe("final_podium");
+    expect(state.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+    expect(getLeaderboard(state).secondaryEntries?.some((entry) => entry.id === "ada")).toBe(
+      false,
+    );
+    const commit = (lastEffects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.some((s) => s.participantId === "ada")).toBe(false);
+    expect(commit.result.standings.some((s) => s.participantId === "eve")).toBe(true);
+  });
+
+  it("R13-A: podium role toggle never merges an old ex-member into a recreated squad", () => {
+    const { ctx, state, teamAId, teamBId } = startTwoSquadTwoRoundMatch();
+    const fresh = retireBothSquadsAndJoinEveOnFreshTeamA(ctx, state, teamAId, teamBId);
+
+    // Turn 3 (fresh Team A, Eve) scores 1, then the match finishes.
+    let current = noError(act(ctx, fresh.state, actorOf(MOD_GM), { type: "next_turn" }));
+    current = beginTurn(ctx, current).state;
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_turn" }));
+    expect(current.phase).toBe("final_podium");
+    expect(current.teams.find((team) => team.id === teamAId)?.memberIds).toEqual(["eve"]);
+
+    // Old ex-member toggles back to Playing on the podium — must not sneak into fresh Team A.
+    const toggled = handleParticipantChange(current, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(toggled.roster.find((p) => p.id === "ada")?.competing).toBe(true);
+    expect(toggled.teams.find((team) => team.id === teamAId)?.memberIds).toEqual(["eve"]);
+    const adaTeam = toggled.teams.find((team) => team.memberIds.includes("ada"));
+    expect(adaTeam?.id).not.toBe(teamAId);
+    expect(adaTeam?.score).toBe(0);
+    const commit = (act(ctx, toggled, actorOf(MOD_GM), { type: "end_game" }).effects ?? []).find(
+      (e) => e.type === "commit_result",
+    );
+    expect(commit).toBeUndefined();
+  });
+
+  it("R13-B: pruning a dead +3 squad lets a surviving +2 squad win the Best Turn highlight", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, MOD_GM], {
+      teamCount: 2,
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    // Team A scores +3, then Team B scores +2.
+    let current = beginTurn(ctx, handoff).state;
+    expect(current.currentTeamId).toBe(teamAId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_turn" }));
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(teamBId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    expect(current.bestTurnTeamId).toBe(teamAId);
+    expect(current.bestTurnPoints).toBe(3);
+
+    // Ada leaves -> her +3 squad is pruned.
+    const left = handleParticipantChange(current, {
+      type: "left",
+      participantId: "ada",
+    }).state;
+    expect(left.teams.map((team) => team.id)).toEqual([teamBId]);
+
+    const finished = noError(act(ctx, left, actorOf(MOD_GM), { type: "end_game" }));
+    expect(finished.phase).toBe("final_podium");
+    const bestTurn = finished.podium?.highlights.find((h) => h.label === "Best Turn");
+    expect(bestTurn?.value).toBe(`${TEAM_PRESETS[1].name} (+2)`);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 14 regression fixes                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 14 regressions", () => {
+  it("R14-02: a real 0-point competitor survives Playing -> Moderating -> Playing at the podium", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, handoff } = startGame([ADA, BEN, MOD_GM], {
+      roundsPerTeam: 1,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+
+    // Turn 1 (Team A, Ada) ends scoreless; Ada moderates -> 0-pt Team A pruned.
+    let current = beginTurn(ctx, handoff).state;
+    expect(current.currentTeamId).toBe(teamAId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    current = handleParticipantChange(current, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(current.teams.some((team) => team.id === teamAId)).toBe(false);
+    expect(current.roster.find((p) => p.id === "ada")).toMatchObject({
+      formerTeamId: teamAId,
+      formerTeamScored: false,
+    });
+
+    // Turn 2 (Team B, Ben) scores 1 and the match finishes.
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "next_turn" }));
+    current = beginTurn(ctx, current).state;
+    expect(current.currentTeamId).toBe(teamBId);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "got_it" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "end_turn" }));
+    const finished = act(ctx, current, actorOf(MOD_GM), { type: "next_turn" });
+    expect(finished.state.phase).toBe("final_podium");
+
+    // Real 0-pt competitor toggles back to Playing -> pruned Team A restored at 0.
+    const toggled = handleParticipantChange(finished.state, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(toggled.roster.find((p) => p.id === "ada")?.competing).toBe(true);
+    expect(toggled.teams.find((team) => team.id === teamAId)).toMatchObject({
+      memberIds: ["ada"],
+      score: 0,
+    });
+    expect(
+      getLeaderboard(toggled).secondaryEntries?.some((entry) => entry.id === "ada"),
+    ).toBe(true);
+
+    // Intro-only moderator stays excluded from the finished match.
+    const gmToggled = handleParticipantChange(toggled, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(gmToggled.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(gmToggled.playedParticipantIds).not.toContain("gm-mod");
+
+    // A post-podium late joiner stays excluded even after flipping to Playing.
+    let late = handleParticipantChange(gmToggled, {
+      type: "joined",
+      participant: EVE,
+    }).state;
+    expect(late.roster.find((p) => p.id === "eve")?.competing).toBe(false);
+    late = handleParticipantChange(late, {
+      type: "gm_changed",
+      participantId: "eve",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(late.roster.find((p) => p.id === "eve")?.competing).toBe(false);
+    expect(late.playedParticipantIds).not.toContain("eve");
+    expect(
+      getLeaderboard(late).secondaryEntries?.some((entry) => entry.id === "eve"),
+    ).toBe(false);
+    // Ada is still credited on the podium.
+    expect(
+      getLeaderboard(late).secondaryEntries?.some((entry) => entry.id === "ada"),
+    ).toBe(true);
   });
 });

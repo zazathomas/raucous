@@ -16,12 +16,12 @@
 export const LASTPEEK_STYLE_ID = "lastpeek-theme";
 
 export const PALETTE = {
-  accent: "var(--lp-accent, #D94F2B)",
+  accent: "var(--lp-accent, #B83F20)",
   accentStrong: "var(--lp-accent-strong, #A9391D)",
   accentSoft:
-    "var(--lp-accent-soft, color-mix(in srgb, #D94F2B 12%, var(--g-card, #FFFFFF)))",
+    "var(--lp-accent-soft, color-mix(in srgb, #B83F20 12%, var(--g-card, #FFFFFF)))",
   accentBorder:
-    "var(--lp-accent-border, color-mix(in srgb, #D94F2B 38%, var(--g-border, #E7DDCF)))",
+    "var(--lp-accent-border, color-mix(in srgb, #B83F20 38%, var(--g-border, #E7DDCF)))",
   accentShadow: "var(--lp-accent-shadow, #7E2812)",
   gold: "var(--lp-gold, #D99B26)",
   goldStrong: "var(--lp-gold-strong, #A87518)",
@@ -30,12 +30,12 @@ export const PALETTE = {
   goldBorder:
     "var(--lp-gold-border, color-mix(in srgb, #D99B26 48%, var(--g-border, #E7DDCF)))",
   goldText: "var(--lp-gold-text, #8A6012)",
-  jade: "var(--lp-jade, #0F8B6D)",
+  jade: "var(--lp-jade, #0B735A)",
   jadeStrong: "var(--lp-jade-strong, #0A6B53)",
   jadeSoft:
-    "var(--lp-jade-soft, color-mix(in srgb, #0F8B6D 13%, var(--g-card, #FFFFFF)))",
+    "var(--lp-jade-soft, color-mix(in srgb, #0B735A 13%, var(--g-card, #FFFFFF)))",
   jadeBorder:
-    "var(--lp-jade-border, color-mix(in srgb, #0F8B6D 38%, var(--g-border, #E7DDCF)))",
+    "var(--lp-jade-border, color-mix(in srgb, #0B735A 38%, var(--g-border, #E7DDCF)))",
   cream: "var(--g-cream, #FAF6EF)",
   card: "var(--lp-card, var(--g-card, #FFFDF9))",
   cardAlt: "var(--lp-card-alt, var(--g-card-alt, #F5EEE3))",
@@ -68,21 +68,21 @@ export const DISPLAY_FONT_STACK =
 
 export const LASTPEEK_CSS = `
 .lp-scope {
-  --lp-accent: #D94F2B;
+  --lp-accent: #B83F20;
   --lp-accent-strong: #A9391D;
-  --lp-accent-soft: color-mix(in srgb, #D94F2B 12%, var(--g-card, #FFFFFF));
-  --lp-accent-border: color-mix(in srgb, #D94F2B 38%, var(--g-border, #E7DDCF));
+  --lp-accent-soft: color-mix(in srgb, #B83F20 12%, var(--g-card, #FFFFFF));
+  --lp-accent-border: color-mix(in srgb, #B83F20 38%, var(--g-border, #E7DDCF));
   --lp-accent-shadow: #7E2812;
   --lp-gold: #D99B26;
   --lp-gold-strong: #A87518;
   --lp-gold-soft: color-mix(in srgb, #D99B26 16%, var(--g-card, #FFFFFF));
   --lp-gold-border: color-mix(in srgb, #D99B26 48%, var(--g-border, #E7DDCF));
   --lp-gold-text: #8A6012;
-  --lp-jade: #0F8B6D;
+  --lp-jade: #0B735A;
   --lp-jade-strong: #0A6B53;
-  --lp-jade-soft: color-mix(in srgb, #0F8B6D 13%, var(--g-card, #FFFFFF));
-  --lp-jade-border: color-mix(in srgb, #0F8B6D 38%, var(--g-border, #E7DDCF));
-  --lp-focus: #D94F2B;
+  --lp-jade-soft: color-mix(in srgb, #0B735A 13%, var(--g-card, #FFFFFF));
+  --lp-jade-border: color-mix(in srgb, #0B735A 38%, var(--g-border, #E7DDCF));
+  --lp-focus: #B83F20;
   --lp-card: var(--g-card, #FFFDF9);
   --lp-card-alt: var(--g-card-alt, #F5EEE3);
   --lp-ink: var(--g-ink, #1F1A17);
@@ -171,7 +171,8 @@ export const LASTPEEK_CSS = `
 /* -------------------------------------------------------------------------- */
 
 html[data-theme="riso"] .lp-scope {
-  --lp-accent-soft: color-mix(in srgb, #D94F2B 16%, var(--g-card, #FFFDF9));
+  --lp-accent: var(--g-terracotta, #D4380D);
+  --lp-accent-soft: color-mix(in srgb, #D4380D 16%, var(--g-card, #FFFDF9));
   --lp-accent-border: var(--g-ink, #111111);
   --lp-accent-shadow: #111111;
   --lp-gold: var(--g-ochre, #FFD400);
@@ -420,7 +421,7 @@ html[data-theme="riso"] .lp-scope {
 }
 .lp-input::placeholder {
   color: ${PALETTE.muted};
-  opacity: 0.75;
+  opacity: 1;
   font-weight: 500;
 }
 .lp-input:focus {
@@ -838,7 +839,7 @@ html[data-theme="riso"] .lp-scope {
   border: 2px solid #B9F3E2;
 }
 .lp-arena-stamp--overcharge {
-  background: linear-gradient(135deg, #D94F2B, #D99B26);
+  background: linear-gradient(135deg, #C94124, #8A3B12);
   border: 2px solid #FFE9A8;
 }
 .lp-arena-stamp--miss {
@@ -1124,7 +1125,7 @@ html[data-theme="riso"] .lp-scope {
   box-shadow: 0 1px 0 rgba(31, 26, 23, 0.1);
 }
 .lp-cover-btn[aria-pressed="true"] {
-  background: #D94F2B;
+  background: var(--lp-accent);
   border-color: ${PALETTE.accentStrong};
   color: #FFFFFF;
   box-shadow: 0 5px 0 ${PALETTE.accentShadow}, 0 8px 14px rgba(217, 79, 43, 0.28);
@@ -1149,7 +1150,7 @@ html[data-theme="riso"] .lp-scope {
   box-shadow: 0 3px 0 ${PALETTE.goldBorder};
 }
 .lp-cover-btn--hot[aria-pressed="true"] {
-  background: #D94F2B;
+  background: var(--lp-accent);
   border-color: ${PALETTE.accentStrong};
   color: #FFFFFF;
   box-shadow: 0 5px 0 ${PALETTE.accentShadow}, 0 8px 14px rgba(217, 79, 43, 0.28);
@@ -1252,7 +1253,7 @@ html[data-theme="riso"] .lp-scope {
   box-shadow: none;
 }
 .lp-overcharge-btn--armed {
-  background: linear-gradient(160deg, ${PALETTE.gold} 0%, ${PALETTE.accent} 100%);
+  background: linear-gradient(160deg, #9C3418 0%, #7A2A10 100%);
   color: #FFF9EC;
   border-color: ${PALETTE.accentStrong};
   box-shadow: 0 4px 0 ${PALETTE.accentShadow};
@@ -1269,10 +1270,10 @@ html[data-theme="riso"] .lp-scope {
   animation: none;
 }
 .lp-overcharge-btn--armed:disabled {
-  background: linear-gradient(160deg, ${PALETTE.gold} 0%, ${PALETTE.accent} 100%);
+  background: linear-gradient(160deg, #9C3418 0%, #7A2A10 100%);
   color: #FFF9EC;
   border-color: ${PALETTE.accentStrong};
-  opacity: 0.96;
+  opacity: 1;
   box-shadow: 0 3px 0 ${PALETTE.accentShadow};
   animation: none;
 }
@@ -1280,7 +1281,7 @@ html[data-theme="riso"] .lp-scope {
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.03em;
-  opacity: 0.85;
+  opacity: 1;
 }
 
 .lp-lock-btn {
@@ -1902,7 +1903,7 @@ html[data-theme="riso"] .lp-cover-btn {
 }
 html[data-theme="riso"] .lp-cover-btn[aria-pressed="true"],
 html[data-theme="riso"] .lp-cover-btn--hot[aria-pressed="true"] {
-  background: #D94F2B;
+  background: var(--lp-accent);
   border-color: var(--g-ink, #111111);
   color: #FFFFFF;
   box-shadow: 4px 4px 0 var(--g-ink, #111111);

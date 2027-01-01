@@ -21,7 +21,7 @@ import type {
   WavelengthRoundResult,
   WavelengthView,
 } from "../shared/index.js";
-import { wavelengthSideLabel } from "../shared/index.js";
+import { wavelengthActionLatchKey, wavelengthSideLabel } from "../shared/index.js";
 import { DialSvg } from "./DialSvg.js";
 import type { DialSvgPin } from "./DialSvg.js";
 import {
@@ -505,6 +505,11 @@ export function ModeratorView({
               confirmLabel="Tap again to reveal"
               icon={<FastForward size={15} />}
               disabled={!view.canForceReveal}
+              resetKey={wavelengthActionLatchKey(
+                view.phase,
+                view.roundNumber,
+                view.activePsychic?.id ?? null,
+              )}
               onConfirm={() =>
                 dispatch({ type: "force_reveal", expectedPhase: view.phase })
               }
@@ -515,6 +520,11 @@ export function ModeratorView({
               confirmLabel="Tap again to swap"
               icon={<SkipForward size={15} />}
               disabled={!view.canSkipPsychic}
+              resetKey={wavelengthActionLatchKey(
+                view.phase,
+                view.roundNumber,
+                view.activePsychic?.id ?? null,
+              )}
               onConfirm={() =>
                 dispatch({ type: "skip_psychic", expectedPhase: view.phase })
               }

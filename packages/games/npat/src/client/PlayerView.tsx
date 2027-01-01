@@ -1,5 +1,4 @@
 import type { GameViewProps } from "@raucous/game-sdk";
-import { normalizeAnswer } from "@raucous/shared";
 import {
   AlertCircle,
   Ban,
@@ -21,7 +20,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import type { NpatAction, NpatView } from "../shared/index.js";
-import { npatPhaseLabel } from "../shared/index.js";
+import { npatAnswerStartsWithLetter, npatPhaseLabel } from "../shared/index.js";
 import { GmControls, LockProgress, PodiumSummary, ReviewBoardList, RoundScoresList } from "./board.js";
 import {
   CountdownDisplay,
@@ -194,7 +193,7 @@ function IntroPhase({ view, dispatch }: { view: NpatView; dispatch: (a: NpatActi
       title: "Cap! veto",
       text: "Flag a bogus answer; if strikes beat keeps, it drops to 0 pts and the column recalculates.",
       bg: PALETTE.terracottaSoft,
-      fg: PALETTE.terracotta,
+      fg: PALETTE.rust,
       border: PALETTE.terracottaBorder,
     });
   }
@@ -442,7 +441,6 @@ function WritingPhase({
   timer: GameTimerState;
   dispatch: (a: NpatAction) => void;
 }) {
-  const letter = (view.roundLetter ?? "A").toLowerCase();
   const roundKey = `${view.roundNumber}:${view.roundLetter ?? ""}`;
   const serverAnswers = view.myAnswers ?? {};
   const serverStr = JSON.stringify(serverAnswers);
@@ -451,22 +449,60 @@ function WritingPhase({
   const [locking, setLocking] = useState(false);
   const lastSentRef = useRef<string>("");
   const lastRoundKeyRef = useRef<string>(roundKey);
+  const lockInRef = useRef(false);
+  const lockTimerRef = useRef<number | null>(null);
   const draftsStr = JSON.stringify(drafts);
+
+  const draftsMatchTrimmed = (a: Record<string, string>, b: Record<string, string>) => {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const key of keys) {
+      if ((a[key] ?? "").trim() !== (b[key] ?? "").trim()) return false;
+    }
+    return true;
+  };
 
   useEffect(() => {
     if (lastRoundKeyRef.current !== roundKey) {
       lastRoundKeyRef.current = roundKey;
       lastSentRef.current = "";
+      lockInRef.current = false;
+      if (lockTimerRef.current !== null) {
+        window.clearTimeout(lockTimerRef.current);
+        lockTimerRef.current = null;
+      }
       setLocking(false);
       setDrafts({ ...serverAnswers });
       return;
     }
     // Adopt server changes from a reconnect or host reset when no local edits are pending.
-    if (serverStr !== lastSentRef.current && draftsStr === lastSentRef.current) {
+    if (
+      serverStr !== lastSentRef.current &&
+      draftsStr === lastSentRef.current &&
+      !draftsMatchTrimmed(drafts, serverAnswers)
+    ) {
       setDrafts({ ...serverAnswers });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundKey, serverStr]);
+
+  useEffect(() => {
+    if (!view.myLockedIn && !view.paused) return undefined;
+    lockInRef.current = false;
+    setLocking(false);
+    if (lockTimerRef.current !== null) {
+      window.clearTimeout(lockTimerRef.current);
+      lockTimerRef.current = null;
+    }
+    return undefined;
+  }, [view.myLockedIn, view.paused]);
+
+  useEffect(() => {
+    return () => {
+      if (lockTimerRef.current !== null) {
+        window.clearTimeout(lockTimerRef.current);
+      }
+    };
+  }, []);
 
   const nearBuzzer = timer.active && !timer.paused && timer.remainingMs <= 3000;
   const buzzerImminent = timer.active && !timer.paused && timer.remainingMs <= 1200;
@@ -495,25 +531,26 @@ function WritingPhase({
     }));
   };
 
-  const lockInRef = useRef(false);
   const handleLockIn = () => {
     if (!view.canLockIn || locking || lockInRef.current) return;
     lockInRef.current = true;
     setLocking(true);
     lastSentRef.current = draftsStr;
     dispatch({ type: "lock_in", answers: drafts });
-    window.setTimeout(() => {
+    if (lockTimerRef.current !== null) window.clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = window.setTimeout(() => {
       lockInRef.current = false;
+      setLocking(false);
+      lockTimerRef.current = null;
     }, 400);
   };
 
   const filledCount = view.categories.filter(
     (category) => (drafts[category.id] ?? "").trim().length > 0,
   ).length;
-  const goodCount = view.categories.filter((category) => {
-    const normalized = normalizeAnswer(drafts[category.id] ?? "");
-    return normalized.length > 0 && normalized.charAt(0) === letter;
-  }).length;
+  const goodCount = view.categories.filter((category) =>
+    npatAnswerStartsWithLetter(drafts[category.id] ?? "", view.roundLetter ?? "A"),
+  ).length;
 
   return (
     <>
@@ -588,9 +625,8 @@ function WritingPhase({
           <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
             {view.categories.map((category) => {
               const value = drafts[category.id] ?? "";
-              const normalized = normalizeAnswer(value);
               const hasText = value.trim().length > 0;
-              const onLetter = normalized.length > 0 && normalized.charAt(0) === letter;
+              const onLetter = npatAnswerStartsWithLetter(value, view.roundLetter ?? "A");
               return (
                 <div
                   key={category.id}
@@ -622,7 +658,7 @@ function WritingPhase({
                         <CheckCircle2 size={13} /> On {view.roundLetter ?? "A"}
                       </span>
                     ) : hasText ? (
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 800, color: PALETTE.terracotta }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 800, color: PALETTE.rust }}>
                         <AlertCircle size={13} /> Needs {view.roundLetter ?? "A"}
                       </span>
                     ) : (
@@ -792,7 +828,7 @@ function ReviewPhase({
             className="npat-chip"
             style={{
               background: PALETTE.terracottaSoft,
-              color: PALETTE.terracotta,
+              color: PALETTE.rust,
               border: `1px solid ${PALETTE.terracottaBorder}`,
             }}
           >
@@ -805,7 +841,7 @@ function ReviewPhase({
             style={{
               fontSize: 12,
               fontWeight: 700,
-              color: PALETTE.terracotta,
+              color: PALETTE.rust,
               background: PALETTE.terracottaSoft,
               border: `1px solid ${PALETTE.terracottaBorder}`,
               borderRadius: 12,

@@ -40,6 +40,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ComponentType, JSX, ReactNode, SVGProps } from "react";
 import { createPortal } from "react-dom";
 
+import { useFocusTrap } from "./focusTrap";
+import { copyTextToClipboard } from "../lib/clipboard";
 import { usePwaInstall } from "../hooks/usePwaInstall";
 import type { RoomToastItem } from "../hooks/useRoomSocket";
 
@@ -380,7 +382,7 @@ const BUTTON_VARIANTS = {
   ghost:
     "border border-transparent bg-transparent text-stone hover:bg-card-alt hover:text-ink active:bg-card-alt",
   danger:
-    "border border-terracotta/40 bg-card text-[#B8431F] hover:bg-terracotta-soft active:bg-terracotta-soft",
+    "border border-terracotta/40 bg-card text-[#A83B20] hover:bg-terracotta-soft active:bg-terracotta-soft",
 } as const;
 
 const BUTTON_SIZES = {
@@ -660,30 +662,7 @@ export function QrCodeCard({
   }, []);
 
   const handleCopy = useCallback(async () => {
-    let ok = false;
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        ok = true;
-      }
-    } catch {
-      ok = false;
-    }
-    if (!ok) {
-      try {
-        const textarea = document.createElement("textarea");
-        textarea.value = url;
-        textarea.setAttribute("readonly", "");
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.select();
-        ok = document.execCommand("copy");
-        document.body.removeChild(textarea);
-      } catch {
-        ok = false;
-      }
-    }
+    const ok = await copyTextToClipboard(url);
     if (ok) {
       setCopied(true);
       if (copyTimerRef.current !== null) {
@@ -694,30 +673,7 @@ export function QrCodeCard({
   }, [url]);
 
   const handleCopyCode = useCallback(async () => {
-    let ok = false;
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(roomCode);
-        ok = true;
-      }
-    } catch {
-      ok = false;
-    }
-    if (!ok) {
-      try {
-        const textarea = document.createElement("textarea");
-        textarea.value = roomCode;
-        textarea.setAttribute("readonly", "");
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.select();
-        ok = document.execCommand("copy");
-        document.body.removeChild(textarea);
-      } catch {
-        ok = false;
-      }
-    }
+    const ok = await copyTextToClipboard(roomCode);
     if (ok) {
       setCodeCopied(true);
       if (codeCopyTimerRef.current !== null) {
@@ -861,32 +817,22 @@ export function SheetModal({
   footer?: ReactNode;
   maxWidthClass?: string;
 }): JSX.Element | null {
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
+
   useEffect(() => {
     if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   if (typeof document === "undefined") return null;
 
   const content = (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
       <button
         type="button"
         aria-label="Close dialog"
@@ -895,8 +841,13 @@ export function SheetModal({
         className="absolute inset-0 h-full w-full cursor-default bg-ink/55 backdrop-blur-[2px]"
       />
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
         className={cn(
-          "g-sheet animate-pop relative flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl bg-cream sm:max-h-[85vh] sm:rounded-3xl",
+          "g-sheet animate-pop relative flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl bg-cream outline-none sm:max-h-[85vh] sm:rounded-3xl",
           maxWidthClass,
         )}
       >
@@ -978,7 +929,7 @@ export function ToastStack({
           <button
             key={toast.id}
             type="button"
-            role="status"
+            aria-label={`Dismiss notification: ${toast.message}`}
             onClick={() => onDismiss(toast.id)}
             className={cn(
               "animate-pop pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium shadow-[0_10px_28px_rgba(31,26,23,0.18)]",

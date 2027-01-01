@@ -22,6 +22,7 @@ export const PALETTE = {
   sageBorder: "var(--g-sage-border, #BFE0D3)",
   terracotta: "var(--g-terracotta, #E05A3A)",
   terracottaSoft: "var(--g-terracotta-soft, #FBE8E2)",
+  rust: "var(--g-rust, #B5442A)",
   terracottaBorder: "var(--g-terracotta-border, #F0BFB1)",
   ochre: "var(--g-ochre, #D99B26)",
   ochreSoft: "var(--g-ochre-soft, #FBF2DD)",
@@ -36,6 +37,9 @@ export const PALETTE = {
   feltText: "var(--g-felt-text, #F7F0E6)",
   feltMuted: "var(--g-felt-muted, #B9AA9A)",
 } as const;
+
+/** Dark ochre ink for unanimous-mic-drop stamps on light cards/chips (>= 6.2:1). */
+export const UNANIMOUS_INK = "#7A5300";
 
 export const FONT_STACK =
   'var(--g-font-sans, "DM Sans", "Avenir Next", "Segoe UI", "Helvetica Neue", system-ui, -apple-system, sans-serif)';
@@ -89,7 +93,7 @@ export const DEBATE_CSS = `
 }
 .debate-btn-ochre {
   background: ${PALETTE.ochre};
-  color: ${PALETTE.ink};
+  color: var(--g-on-ochre, #ffffff);
   box-shadow: 0 4px 0 #A87518;
 }
 .debate-btn-ghost {
@@ -186,7 +190,7 @@ export const DEBATE_CSS = `
 
 .debate-input {
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: inherit;
   background: ${PALETTE.card};

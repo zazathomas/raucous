@@ -194,6 +194,8 @@ export interface DoOrDrinkPlayerPublic {
   isGm: boolean;
   gmMode: GmMode;
   connected: boolean;
+  /** False for a scored GM who switched to moderating (kept in standings, not in the lock-in tracker). */
+  isCompeting: boolean;
   score: number;
   lastDelta: number;
   daresCompleted: number;

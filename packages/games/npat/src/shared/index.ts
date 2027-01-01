@@ -200,6 +200,8 @@ export interface NpatVetoVotePublic {
 
 export interface NpatAnswerView {
   participantId: string;
+  /** True when this participant is currently competing (not a demoted snapshot GM). */
+  isCompeting: boolean;
   nickname: string;
   avatarColor: AvatarColorId;
   avatarIcon: AvatarIconId;

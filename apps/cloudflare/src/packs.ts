@@ -220,6 +220,38 @@ export class SnapshotPackProvider implements ContentPackProvider {
   }
 }
 
+/**
+ * In-memory per-game cache of custom packs for a Durable Object. The active
+ * game's packs are populated at start, lazily reloaded from D1 after a DO
+ * hibernation drops this map, and invalidated when the game ends or switches.
+ */
+export class GameCustomPackCache {
+  private readonly byGameId = new Map<string, ContentPackFull[]>();
+
+  constructor(private readonly loader: (gameId: string) => Promise<ContentPackFull[]>) {}
+
+  async get(gameId: string): Promise<ContentPackFull[]> {
+    const cached = this.byGameId.get(gameId);
+    if (cached) return cached;
+    const loaded = await this.loader(gameId);
+    this.byGameId.set(gameId, loaded);
+    return loaded;
+  }
+
+  setActive(gameId: string, packs: ContentPackFull[]): void {
+    this.byGameId.clear();
+    this.byGameId.set(gameId, packs);
+  }
+
+  invalidate(gameId: string): void {
+    this.byGameId.delete(gameId);
+  }
+
+  clear(): void {
+    this.byGameId.clear();
+  }
+}
+
 export class D1PackService {
   constructor(private readonly db: D1Database) {}
 

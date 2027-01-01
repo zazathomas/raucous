@@ -400,6 +400,61 @@ function resolveAssignments(
   return resolved;
 }
 
+/**
+ * Local draft input for a team name: keeps spaces and in-progress edits while
+ * typing, then commits the trimmed name on blur or Enter.
+ */
+function TeamNameInput({
+  value,
+  ariaLabel,
+  disabled,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  disabled?: boolean;
+  onCommit: (raw: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    const cleaned = draft.trim();
+    if (cleaned.length === 0) {
+      setDraft(value);
+      return;
+    }
+    if (cleaned === value) {
+      setDraft(value);
+      return;
+    }
+    onCommit(cleaned);
+  };
+
+  return (
+    <input
+      className="wsh-input"
+      aria-label={ariaLabel}
+      value={draft}
+      maxLength={28}
+      disabled={disabled}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+          event.currentTarget.blur();
+        }
+      }}
+      style={{ background: PALETTE.card, minHeight: 42 }}
+    />
+  );
+}
+
 function RoomTeamsPreview({
   teams,
   participants,
@@ -684,11 +739,11 @@ export function WordShakeSetupPanel({
   };
 
   const updateTeamName = (index: number, rawValue: string) => {
-    const trimmed = rawValue.slice(0, 28);
+    const trimmed = rawValue.trim().slice(0, 28);
     const liveNames = latestConfigRef.current.teamNames ?? [];
     const names = teamDefs.map((team, i) => {
       if (i !== index) return liveNames[i]?.trim() || team.preset.name;
-      return trimmed.trim().length > 0 ? trimmed : team.preset.name;
+      return trimmed.length > 0 ? trimmed : team.preset.name;
     });
     update({ teamNames: names });
   };
@@ -1293,14 +1348,11 @@ export function WordShakeSetupPanel({
                       minWidth: 0,
                     }}
                   >
-                    <input
-                      className="wsh-input"
-                      aria-label={`Word Shake team ${index + 1} name`}
+                    <TeamNameInput
                       value={team.name}
-                      maxLength={28}
+                      ariaLabel={`Word Shake team ${index + 1} name`}
                       disabled={!isGm}
-                      onChange={(event) => updateTeamName(index, event.target.value)}
-                      style={{ background: PALETTE.card, minHeight: 42 }}
+                      onCommit={(raw) => updateTeamName(index, raw)}
                     />
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                       {members.length === 0 ? (

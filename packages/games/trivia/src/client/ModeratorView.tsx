@@ -287,7 +287,10 @@ export function ModeratorView({
   );
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}>
+    <div
+      className="trivia-scope"
+      style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0, gap: 12, fontFamily: FONT_BODY, color: WARM.espresso }}
+    >
       <Keyframes />
 
       {/* Header */}
@@ -369,8 +372,8 @@ export function ModeratorView({
             {(view.selectedSubcategories.length > 0
               ? view.selectedSubcategories
               : view.packTitles
-            ).map((label) => (
-              <Pill key={label} tone="accent">
+            ).map((label, index) => (
+              <Pill key={`${label}-${index}`} tone="accent">
                 {label}
               </Pill>
             ))}
@@ -450,8 +453,8 @@ export function ModeratorView({
               <div style={{ display: "flex", gap: 8 }}>
                 {(
                   [
-                    { label: "True", value: true, color: WARM.sage, soft: WARM.sageSoft },
-                    { label: "False", value: false, color: WARM.terracotta, soft: WARM.terracottaSoft },
+                    { label: "True", value: true, color: WARM.sage, textColor: WARM.sage, soft: WARM.sageSoft },
+                    { label: "False", value: false, color: WARM.terracotta, textColor: WARM.rust, soft: WARM.terracottaSoft },
                   ]
                 ).map((option) => {
                   const isCorrect = view.isModerating && question.correctBool === option.value;
@@ -469,7 +472,7 @@ export function ModeratorView({
                         border: `1.5px solid ${isCorrect ? option.color : WARM.border}`,
                         background: isCorrect ? option.soft : WARM.cream,
                         fontWeight: 800,
-                        color: isCorrect ? option.color : WARM.stone,
+                        color: isCorrect ? option.textColor : WARM.stone,
                       }}
                     >
                       <span style={{ minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>{option.label}</span>
@@ -672,19 +675,26 @@ export function ModeratorView({
                         boxSizing: "border-box",
                         background: answered ? WARM.sageSoft : WARM.cream,
                         border: `1px solid ${answered ? "#BFE1D5" : WARM.border}`,
-                        opacity: participant.connected ? 1 : 0.55,
                       }}
                     >
-                      <AvatarBadge
-                        colorId={participant.avatarColor}
-                        iconId={participant.avatarIcon}
-                        size={30}
-                      />
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          flexShrink: 0,
+                          opacity: participant.connected ? 1 : 0.55,
+                        }}
+                      >
+                        <AvatarBadge
+                          colorId={participant.avatarColor}
+                          iconId={participant.avatarIcon}
+                          size={30}
+                        />
+                      </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 800, fontSize: 13.5 }}>
                           {participant.nickname}
                           {!participant.connected ? (
-                            <span style={{ color: WARM.stone, fontWeight: 600 }}> · away</span>
+                            <span style={{ color: WARM.rust, fontWeight: 700 }}> · away</span>
                           ) : null}
                         </div>
                         <div
@@ -954,6 +964,7 @@ export function ModeratorView({
                             ? { participantId: teamResult.submitterParticipantId }
                             : {}),
                           isCorrect: !teamResult.isCorrect,
+                          expectedQuestionIndex: view.questionIndex,
                         })
                       }
                       style={{
@@ -1084,6 +1095,7 @@ export function ModeratorView({
                           type: "gm_override_answer",
                           participantId: playerResult.participantId,
                           isCorrect: !playerResult.isCorrect,
+                          expectedQuestionIndex: view.questionIndex,
                         })
                       }
                       style={{
@@ -1148,8 +1160,8 @@ export function ModeratorView({
                   maxWidth: "100%",
                   overflow: "hidden",
                   boxSizing: "border-box",
-                  background: entry.rank === 1 ? WARM.ochreSoft : WARM.cream,
-                  border: `1px solid ${entry.rank === 1 ? "#EFDCAE" : WARM.border}`,
+                  background: entry.rank === 1 && entry.score > 0 ? WARM.ochreSoft : WARM.cream,
+                  border: `1px solid ${entry.rank === 1 && entry.score > 0 ? "#EFDCAE" : WARM.border}`,
                 }}
               >
                 <span style={{ width: 24, flexShrink: 0, fontWeight: 900, color: WARM.stone }}>{entry.rank}</span>
@@ -1223,7 +1235,7 @@ export function ModeratorView({
                 height: 42,
                 borderRadius: "50%",
                 background: WARM.ochre,
-                color: "#3A2A08",
+                color: "var(--g-on-ochre, #ffffff)",
               }}
             >
               <Crown size={22} />
@@ -1252,8 +1264,8 @@ export function ModeratorView({
                   maxWidth: "100%",
                   overflow: "hidden",
                   boxSizing: "border-box",
-                  background: entry.rank === 1 ? WARM.ochreSoft : WARM.cream,
-                  border: `1px solid ${entry.rank === 1 ? "#EFDCAE" : WARM.border}`,
+                  background: entry.rank === 1 && entry.score > 0 ? WARM.ochreSoft : WARM.cream,
+                  border: `1px solid ${entry.rank === 1 && entry.score > 0 ? "#EFDCAE" : WARM.border}`,
                 }}
               >
                 <span style={{ width: 24, flexShrink: 0, fontWeight: 900, color: WARM.stone }}>{entry.rank}</span>

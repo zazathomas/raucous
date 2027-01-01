@@ -31,7 +31,7 @@ import {
   formatClock,
   useTurnTimer,
 } from "./primitives.js";
-import { FONT_DISPLAY, PALETTE } from "./theme.js";
+import { FONT_DISPLAY, PALETTE, teamTextColor } from "./theme.js";
 
 function ModeratorScope({ children }: { children: ReactNode }) {
   return (
@@ -232,14 +232,28 @@ export function ModeratorView({
   const cardActionLockRef = useRef(false);
   const [cardActionLocked, setCardActionLocked] = useState(false);
   const cardLockTimerRef = useRef<number | null>(null);
+  const nextTurnLockRef = useRef(false);
+  const nextTurnLockTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (cardLockTimerRef.current !== null) {
         window.clearTimeout(cardLockTimerRef.current);
       }
+      if (nextTurnLockTimerRef.current !== null) {
+        window.clearTimeout(nextTurnLockTimerRef.current);
+      }
     };
   }, []);
+
+  // A phase/turn change confirms the advance landed — release any ref lock.
+  useEffect(() => {
+    nextTurnLockRef.current = false;
+    if (nextTurnLockTimerRef.current !== null) {
+      window.clearTimeout(nextTurnLockTimerRef.current);
+      nextTurnLockTimerRef.current = null;
+    }
+  }, [view.phase, view.turnIndex]);
 
   const guardedDispatch = (action: TabooAction) => {
     if (action.type === "got_it" || action.type === "buzz_taboo" || action.type === "pass") {
@@ -254,6 +268,17 @@ export function ModeratorView({
         setCardActionLocked(false);
         cardLockTimerRef.current = null;
       }, 450);
+    }
+    if (action.type === "next_turn") {
+      if (nextTurnLockRef.current) return;
+      nextTurnLockRef.current = true;
+      if (nextTurnLockTimerRef.current !== null) {
+        window.clearTimeout(nextTurnLockTimerRef.current);
+      }
+      nextTurnLockTimerRef.current = window.setTimeout(() => {
+        nextTurnLockRef.current = false;
+        nextTurnLockTimerRef.current = null;
+      }, 500);
     }
     dispatch(action);
   };
@@ -431,7 +456,7 @@ export function ModeratorView({
                         {view.teams.length > 1 ? (
                           <select
                             aria-label={`Move ${member.nickname} to team`}
-                            className="taboo-input"
+                            className="taboo-input taboo-team-select"
                             value={team.id}
                             onChange={(e) =>
                               dispatch({
@@ -440,7 +465,7 @@ export function ModeratorView({
                                 teamId: e.target.value,
                               })
                             }
-                            style={{ width: 88, minHeight: 40, padding: "2px 4px", fontSize: 10 }}
+                            style={{ width: 88, minHeight: 40, padding: "2px 4px" }}
                           >
                             {view.teams.map((option) => (
                               <option key={option.id} value={option.id}>
@@ -518,7 +543,9 @@ export function ModeratorView({
               <div>
                 <div style={{ fontSize: 22, fontWeight: 900 }}>{clueGiver.nickname}</div>
                 {clueGiver.teamName ? (
-                  <div style={{ fontSize: 13, fontWeight: 700, color: teamColor }}>
+                  <div
+                    style={{ fontSize: 13, fontWeight: 700, color: teamTextColor(teamColor) }}
+                  >
                     {clueGiver.teamName}
                   </div>
                 ) : null}
@@ -553,7 +580,13 @@ export function ModeratorView({
             <button
               type="button"
               className="taboo-btn taboo-btn-ghost"
-              onClick={() => dispatch({ type: "next_turn", expectedPhase: view.phase })}
+              onClick={() =>
+                guardedDispatch({
+                  type: "next_turn",
+                  expectedPhase: view.phase,
+                  expectedTurnIndex: view.turnIndex,
+                })
+              }
               style={{
                 width: "100%",
                 padding: "13px 16px",
@@ -797,7 +830,13 @@ export function ModeratorView({
           <button
             type="button"
             className="taboo-btn taboo-btn-primary"
-            onClick={() => dispatch({ type: "next_turn", expectedPhase: view.phase })}
+            onClick={() =>
+              guardedDispatch({
+                type: "next_turn",
+                expectedPhase: view.phase,
+                expectedTurnIndex: view.turnIndex,
+              })
+            }
             style={{
               width: "100%",
               padding: "15px 16px",

@@ -7,6 +7,7 @@ import type { SocketLike } from "./rooms/roomManager.js";
  */
 const TV_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const TV_CODE_LENGTH = 4;
+const MAX_WAITING_TV_SOCKETS = 256;
 
 export interface TvOpenRoomPayload {
   roomCode: string;
@@ -75,9 +76,18 @@ export class TvPairingHub {
   private readonly byCode = new Map<string, WaitingTvEntry>();
   private readonly bySocket = new Map<SocketLike, string>();
 
-  attachTvSocket(socket: SocketLike, preferredCode?: string): string {
+  attachTvSocket(socket: SocketLike, preferredCode?: string): string | null {
     // Detach any prior registration for this exact socket.
     this.detachTvSocket(socket);
+
+    if (this.byCode.size >= MAX_WAITING_TV_SOCKETS) {
+      try {
+        socket.close(4008, "TOO_MANY_CONNECTIONS");
+      } catch {
+        /* ignore */
+      }
+      return null;
+    }
 
     const normalizedPreferred = preferredCode ? normalizeTvCode(preferredCode) : "";
     const tvCode =

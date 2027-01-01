@@ -20,6 +20,7 @@ import { GAME_META, subcategoryOptions } from "./pack-workshop/gameMeta";
 import {
   extractImportMeta,
   normalizeBanterImportItems,
+  normalizeCharadesImportItems,
   normalizeDebateImportItems,
   normalizeDoodleDriftImportItems,
   normalizeDoOrDrinkImportItems,
@@ -29,6 +30,7 @@ import {
   normalizeNpatImportItems,
   normalizeRiddlesImportItems,
   normalizeTabooImportItems,
+  normalizeTriviaImportItems,
   normalizeWavelengthImportItems,
   normalizeWordShakeImportItems,
   slugifyFileName,
@@ -374,7 +376,31 @@ export function PackWorkshopModal({
       fallbackCategory;
 
     let items: unknown[] = meta.items;
-    if (gameId === "imposter") {
+    if (gameId === "trivia") {
+      let normalized: ReturnType<typeof normalizeTriviaImportItems>;
+      try {
+        normalized = normalizeTriviaImportItems(meta.items, category);
+      } catch (error) {
+        setImportError(errorMessage(error, "Could not normalize Trivia items."));
+        return;
+      }
+      if (normalized.length === 0) {
+        setImportError(
+          "Each Trivia item needs a prompt and a valid answer setup (2-8 options, true/false, or accepted answers).",
+        );
+        return;
+      }
+      items = normalized;
+    } else if (gameId === "charades") {
+      const normalized = normalizeCharadesImportItems(meta.items, category);
+      if (normalized.length === 0) {
+        setImportError(
+          "Each Charades prompt needs text to act out (plus optional category, difficulty, and hint).",
+        );
+        return;
+      }
+      items = normalized;
+    } else if (gameId === "imposter") {
       const normalized = normalizeImposterImportItems(meta.items, category);
       if (normalized.length === 0) {
         setImportError(

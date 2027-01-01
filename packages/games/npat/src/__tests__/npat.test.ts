@@ -1173,7 +1173,8 @@ describe("Writing, lock-in and auto-scoring", () => {
       }),
     );
     expect(submitted.phase).toBe("writing");
-    expect(viewOf(submitted, viewerOf(ADA)).myAnswers?.[nameCat]).toBe("Ada");
+    // Raw drafts keep spacing during auto-save so multi-word answers aren't mangled.
+    expect(viewOf(submitted, viewerOf(ADA)).myAnswers?.[nameCat]).toBe("  Ada  ");
     expect(viewOf(submitted, viewerOf(ADA)).myLockedIn).toBe(false);
     expect(viewOf(submitted, viewerOf(ADA)).submittedIds).toEqual(["ada"]);
     expect(viewOf(submitted, viewerOf(ADA)).lockedInIds).toEqual([]);
@@ -1183,8 +1184,8 @@ describe("Writing, lock-in and auto-scoring", () => {
       "naija-place": "  Aba  ",
     });
     const adaView = viewOf(updated, viewerOf(ADA));
-    expect(adaView.myAnswers?.[nameCat]).toBe("Ada");
-    expect(adaView.myAnswers?.["naija-place"]).toBe("Aba");
+    expect(adaView.myAnswers?.[nameCat]).toBe("  Ada  ");
+    expect(adaView.myAnswers?.["naija-place"]).toBe("  Aba  ");
     expect(adaView.myAnswers?.["not-a-category"]).toBeUndefined();
 
     const longAnswer = "A".repeat(NPAT_ANSWER_MAX_LENGTH + 25);
@@ -1194,6 +1195,8 @@ describe("Writing, lock-in and auto-scoring", () => {
     const locked = lockIn(ctx, capped, ADA);
     expect(locked.phase).toBe("writing");
     expect(viewOf(locked, viewerOf(ADA)).myLockedIn).toBe(true);
+    // Lock-in is the canonical trim point.
+    expect(viewOf(locked, viewerOf(ADA)).myAnswers?.["naija-place"]).toBe("Aba");
     expect(viewOf(locked, viewerOf(ADA)).lockedInIds).toEqual(["ada"]);
     expect(
       act(ctx, locked, actorOf(ADA), { type: "update_answers", answers: { [nameCat]: "Changed" } })
@@ -1350,6 +1353,35 @@ describe("Writing, lock-in and auto-scoring", () => {
       expect(row.startsWithLetter).toBe(true);
       expect(row.points).toBe(5);
     }
+  });
+
+  it("refreshes stored podium fields when the champion leaves on final_podium (R6-11)", () => {
+    const { ctx, state } = start([ADA, BEN, MOD_GM], {
+      roundCount: 3,
+      packId: CLASSIC_PACK,
+    });
+    let current = advance(ctx, state); // letter_spin round 1
+    for (let round = 0; round < 3; round += 1) {
+      expect(current.phase).toBe("letter_spin");
+      current = advance(ctx, current); // writing
+      if (round === 0) {
+        const letter = (current.currentLetter ?? "a").toLowerCase();
+        current = writeAnswers(ctx, current, ADA, { [categoryId(current, 0)]: `${letter}da` });
+      }
+      current = advance(ctx, current); // review
+      current = advance(ctx, current); // round_scores
+      if (round < 2) current = advance(ctx, current); // next letter_spin
+    }
+    current = advance(ctx, current); // final_podium
+    expect(current.phase).toBe("final_podium");
+    expect(viewOf(current, viewerOf(ADA)).podium?.winnerLabel).toBe("Ada");
+
+    const left = handleParticipantChange(ctx, current, { type: "left", participantId: "ada" });
+    expect((left.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    const podium = viewOf(left.state, viewerOf(BEN)).podium;
+    expect(podium?.winnerLabel).toBe("No points scored");
+    expect(podium?.summary).not.toContain("Ada");
+    expect(podium?.entries.map((e) => e.participantId)).toEqual(["ben"]);
   });
 
   it("scores zero when nobody answered and shows no-points podium copy", () => {
@@ -2073,7 +2105,13 @@ describe("handleParticipantChange", () => {
       isGm: true,
       gmMode: "moderating",
     });
-    expect(viewOf(allMod.state, STAGE_VIEWER).reviewBoard?.categories[0]?.answers).toEqual([]);
+    // Snapshot competitors stay on the review board so their locked-in
+    // answers and scores survive an all-moderating review (R2-03).
+    expect(
+      viewOf(allMod.state, STAGE_VIEWER).reviewBoard?.categories[0]?.answers.map(
+        (a) => a.participantId,
+      ),
+    ).toEqual(["ben"]);
 
     const back = handleParticipantChange(ctx, allMod.state, {
       type: "gm_changed",
@@ -2800,5 +2838,368 @@ describe("Round 2 NPAT regressions", () => {
     const podium = viewOf(finished, viewerOf(ADA)).podium;
     expect(podium?.winnerLabel).toBe("Ada, Ben & Cy tie");
     expect(podium?.summary).toBe("Ada, Ben & Cy tied at 10!");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* QA regression fixes                                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("NPAT QA regression fixes", () => {
+  it("preserves multi-word drafts with trailing spaces until lock-in", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, MOD_GM], {
+      packId: CLASSIC_PACK,
+    });
+    const nameCat = categoryId(writing, 0);
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+
+    let state = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da Bola ` });
+    expect(viewOf(state, viewerOf(ADA)).myAnswers?.[nameCat]).toBe(`${letter}da Bola `);
+
+    // Control characters are stripped and length is clamped without trimming.
+    state = writeAnswers(ctx, state, ADA, {
+      [nameCat]: `  ${letter}da\u0000 Bola  `,
+    });
+    expect(viewOf(state, viewerOf(ADA)).myAnswers?.[nameCat]).toBe(`  ${letter}da Bola  `);
+
+    const long = `${letter}${"x".repeat(NPAT_ANSWER_MAX_LENGTH + 12)}`;
+    state = writeAnswers(ctx, state, BEN, { [nameCat]: `  ${long}  ` });
+    const benAnswer = viewOf(state, viewerOf(BEN)).myAnswers?.[nameCat] ?? "";
+    expect(benAnswer).toHaveLength(NPAT_ANSWER_MAX_LENGTH);
+    expect(benAnswer.startsWith("  ")).toBe(true);
+
+    // Lock-in trims the stored answer.
+    const locked = lockIn(ctx, state, ADA);
+    expect(viewOf(locked, viewerOf(ADA)).myAnswers?.[nameCat]).toBe(`${letter}da Bola`);
+  });
+
+  it("excludes a demoted snapshot competitor from the Cap! strike threshold (2 of 3 passes)", () => {
+    const evi = participant("evi", {
+      nickname: "Evi",
+      avatarColor: "plum",
+      avatarIcon: "op_chill",
+    });
+    const players = [ADA, BEN, CY, DEE, evi];
+    const { ctx, state: writing } = startWriting(players, { packId: CLASSIC_PACK });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+
+    let state = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da` });
+    state = writeAnswers(ctx, state, BEN, { [nameCat]: `${letter}mara` });
+    state = writeAnswers(ctx, state, CY, { [nameCat]: `${letter}la` });
+    state = writeAnswers(ctx, state, DEE, { [nameCat]: `${letter}dee` });
+    state = writeAnswers(ctx, state, evi, { [nameCat]: `${letter}vi` });
+    const review = advance(ctx, state);
+
+    // Evi flips to moderating GM during review: still scored, no longer competing.
+    state = noError(
+      handleParticipantChange(ctx, review, {
+        type: "gm_changed",
+        participantId: "evi",
+        isGm: true,
+        gmMode: "moderating",
+      }),
+    );
+    const rows = viewOf(state, viewerOf(BEN)).reviewBoard?.categories[0]?.answers ?? [];
+    const eviRow = rows.find((row) => row.participantId === "evi");
+    expect(eviRow?.isCompeting).toBe(false);
+    expect(eviRow?.points).toBe(10);
+
+    // Snapshot competitors demoted to moderating mid-review can still be challenged.
+    const eviFlagged = act(ctx, state, actorOf(BEN), {
+      type: "flag_answer",
+      targetParticipantId: "evi",
+      categoryId: nameCat,
+    });
+    expect(eviFlagged.error).toBeUndefined();
+    const eviAfterFlag = viewOf(eviFlagged.state, viewerOf(BEN)).reviewBoard?.categories[0]?.answers.find(
+      (row) => row.participantId === "evi",
+    );
+    expect(eviAfterFlag?.flagged).toBe(true);
+    expect(eviAfterFlag?.strikes).toBe(1);
+
+    // Ben flags Ada (strike #1). With 3 eligible non-target competing voters
+    // (Ben, Cy, Dee), one strike is not a strict majority.
+    state = noError(
+      act(ctx, state, actorOf(BEN), {
+        type: "flag_answer",
+        targetParticipantId: "ada",
+        categoryId: nameCat,
+      }),
+    );
+    let adaRow = viewOf(state, viewerOf(BEN)).reviewBoard?.categories[0]?.answers.find(
+      (row) => row.participantId === "ada",
+    );
+    expect(adaRow?.strikes).toBe(1);
+    expect(adaRow?.vetoStruck).toBe(false);
+
+    // Cy's strike makes it 2 of 3 eligible voters -> struck (the old threshold
+    // counted demoted Evi, requiring 3 of 4 and silently keeping the answer).
+    state = noError(
+      act(ctx, state, actorOf(CY), {
+        type: "vote_veto",
+        targetParticipantId: "ada",
+        categoryId: nameCat,
+        vote: "strike",
+      }),
+    );
+    adaRow = viewOf(state, viewerOf(BEN)).reviewBoard?.categories[0]?.answers.find(
+      (row) => row.participantId === "ada",
+    );
+    expect(adaRow?.strikes).toBe(2);
+    expect(adaRow?.vetoStruck).toBe(true);
+    expect(adaRow?.struck).toBe(true);
+    expect(adaRow?.points).toBe(0);
+  });
+
+  it("prunes a kicked or departed player from roundScores", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, CY], {
+      packId: CLASSIC_PACK,
+    });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+    let state = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da` });
+    state = writeAnswers(ctx, state, BEN, { [nameCat]: `${letter}ola` });
+    state = writeAnswers(ctx, state, CY, { [nameCat]: `${letter}chi` });
+    const review = advance(ctx, state);
+    const scored = advance(ctx, review);
+    expect(scored.phase).toBe("round_scores");
+    expect(viewOf(scored, viewerOf(ADA)).roundScores.map((r) => r.participantId)).toContain(
+      "cy",
+    );
+
+    const left = handleParticipantChange(ctx, scored, { type: "left", participantId: "cy" });
+    expect(left.state.phase).toBe("round_scores");
+    expect(left.state.lastRoundScores.some((row) => row.participantId === "cy")).toBe(false);
+    expect(
+      viewOf(left.state, viewerOf(ADA)).roundScores.some((row) => row.participantId === "cy"),
+    ).toBe(false);
+  });
+
+  it("keeps the review board and locked-in scores when every competitor switches to moderating (R2-03)", () => {
+    const { ctx, state: writing } = startWriting([ADA, BEN, CY, MOD_GM], {
+      packId: CLASSIC_PACK,
+    });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+
+    let cur = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da` });
+    cur = writeAnswers(ctx, cur, BEN, { [nameCat]: `${letter}mara` });
+    cur = writeAnswers(ctx, cur, CY, { [nameCat]: `${letter}la` });
+    cur = advance(ctx, cur);
+    expect(cur.phase).toBe("review");
+
+    for (const competitor of [ADA, BEN, CY]) {
+      cur = noError(
+        handleParticipantChange(ctx, cur, {
+          type: "gm_changed",
+          participantId: competitor.id,
+          isGm: true,
+          gmMode: "moderating",
+        }),
+      );
+    }
+    const allModerating = cur;
+
+    const rows = viewOf(allModerating, viewerOf(MOD_GM)).reviewBoard?.categories[0]?.answers ?? [];
+    expect(rows.map((row) => row.participantId).sort()).toEqual(["ada", "ben", "cy"]);
+    for (const row of rows) {
+      expect(row.points).toBe(NPAT_UNIQUE_POINTS);
+    }
+
+    const scored = advance(ctx, allModerating);
+    expect(scored.phase).toBe("round_scores");
+    expect(scored.participantScores["ada"]).toBe(NPAT_UNIQUE_POINTS);
+    expect(scored.participantScores["ben"]).toBe(NPAT_UNIQUE_POINTS);
+    expect(scored.participantScores["cy"]).toBe(NPAT_UNIQUE_POINTS);
+    const board = getLeaderboard(scored)?.entries ?? [];
+    for (const id of ["ada", "ben", "cy"]) {
+      expect(board.find((entry) => entry.id === id)?.score).toBe(NPAT_UNIQUE_POINTS);
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 3 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 3 mid-review moderating GM answer lock-in fixes", () => {
+  function setupDemotedPlayingGm() {
+    const { ctx, state: writing } = startWriting([ADA, BEN, PLAY_GM, MOD_GM], {
+      packId: CLASSIC_PACK,
+    });
+    const letter = (writing.currentLetter ?? "a").toLowerCase();
+    const nameCat = categoryId(writing, 0);
+    let cur = writeAnswers(ctx, writing, ADA, { [nameCat]: `${letter}da` });
+    cur = writeAnswers(ctx, cur, BEN, { [nameCat]: `${letter}mara` });
+    cur = writeAnswers(ctx, cur, PLAY_GM, { [nameCat]: `${letter}lex` });
+    cur = advance(ctx, cur);
+    expect(cur.phase).toBe("review");
+    const demoted = noError(
+      handleParticipantChange(ctx, cur, {
+        type: "gm_changed",
+        participantId: PLAY_GM.id,
+        isGm: true,
+        gmMode: "moderating",
+      }),
+    );
+    expect(demoted.phase).toBe("review");
+    return { ctx, state: demoted, nameCat };
+  }
+
+  it("lets peers challenge and veto-strike a locked-in playing GM who switched to moderating mid-review", () => {
+    const { ctx, state, nameCat } = setupDemotedPlayingGm();
+    const before = viewOf(state, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (row) => row.participantId === PLAY_GM.id,
+    );
+    expect(before?.hasAnswer).toBe(true);
+    expect(before?.struck).toBe(false);
+
+    const flagged = act(ctx, state, actorOf(ADA), {
+      type: "flag_answer",
+      targetParticipantId: PLAY_GM.id,
+      categoryId: nameCat,
+    });
+    expect(flagged.error).toBeUndefined();
+    const voted = act(ctx, flagged.state, actorOf(BEN), {
+      type: "vote_veto",
+      targetParticipantId: PLAY_GM.id,
+      categoryId: nameCat,
+      vote: "strike",
+    });
+    expect(voted.error).toBeUndefined();
+    const after = viewOf(voted.state, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (row) => row.participantId === PLAY_GM.id,
+    );
+    expect(after?.strikes).toBe(2);
+    expect(after?.vetoStruck).toBe(true);
+    expect(after?.struck).toBe(true);
+    expect(after?.points).toBe(0);
+  });
+
+  it("lets a moderating GM toggle-strike a locked-in playing GM's answer after they switch mid-review", () => {
+    const { ctx, state, nameCat } = setupDemotedPlayingGm();
+    const struck = act(ctx, state, actorOf(MOD_GM), {
+      type: "gm_toggle_strike",
+      targetParticipantId: PLAY_GM.id,
+      categoryId: nameCat,
+    });
+    expect(struck.error).toBeUndefined();
+    const row = viewOf(struck.state, viewerOf(ADA)).reviewBoard?.categories[0]?.answers.find(
+      (answer) => answer.participantId === PLAY_GM.id,
+    );
+    expect(row?.gmStruck).toBe(true);
+    expect(row?.struck).toBe(true);
+    expect(row?.points).toBe(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 5 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 5 regressions", () => {
+  it("opens review on resume when the remaining connected competitor is already locked in (R5-04)", () => {
+    const { ctx, state } = startWriting([ADA, BEN, MOD_GM], { packId: CLASSIC_PACK });
+    const nameCat = categoryId(state, 0);
+    const adaLocked = lockIn(ctx, writeAnswers(ctx, state, ADA, { [nameCat]: "Ada" }), ADA);
+    expect(adaLocked.phase).toBe("writing");
+
+    const paused = noError(act(ctx, adaLocked, actorOf(MOD_GM), { type: "pause_timer" }));
+    expect(paused.paused).toBe(true);
+
+    // BEN disconnects while paused: every remaining connected competitor is locked in.
+    const benGone = noError(
+      handleParticipantChange(ctx, paused, { type: "disconnected", participantId: "ben" }),
+    );
+    expect(benGone.phase).toBe("writing");
+    expect(benGone.paused).toBe(true);
+
+    const resumed = act(ctx, benGone, actorOf(MOD_GM), { type: "resume_timer" });
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.state.phase).toBe("review");
+    expect(resumed.state.paused).toBe(false);
+    expect((resumed.effects ?? []).some((effect) => effect.type === "resume_timer")).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & podium refresh (QA7-02, R7-02)                    */
+/* -------------------------------------------------------------------------- */
+
+describe("NPAT post-podium roster guards", () => {
+  function playToPodium() {
+    const { ctx, state } = start([ADA, BEN, MOD_GM], {
+      roundCount: 3,
+      packId: CLASSIC_PACK,
+    });
+    let current = advance(ctx, state); // letter_spin round 1
+    for (let round = 0; round < 3; round += 1) {
+      expect(current.phase).toBe("letter_spin");
+      current = advance(ctx, current); // writing
+      if (round === 0) {
+        const letter = (current.currentLetter ?? "a").toLowerCase();
+        current = writeAnswers(ctx, current, ADA, {
+          [categoryId(current, 0)]: `${letter}da`,
+        });
+      }
+      current = advance(ctx, current); // review
+      current = advance(ctx, current); // round_scores
+      if (round < 2) current = advance(ctx, current);
+    }
+    current = advance(ctx, current); // final_podium
+    expect(current.phase).toBe("final_podium");
+    return { ctx, state: current };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into standings (QA7-02)", () => {
+    const { ctx, state } = playToPodium();
+    const late = participant("late", { nickname: "Late", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(ctx, state, { type: "joined", participant: late }).state;
+    expect(joined.roster.some((p) => p.id === "late")).toBe(true);
+    expect(joined.roster.find((p) => p.id === "late")?.competing).toBe(false);
+    expect(joined.participantScores.late).toBeUndefined();
+    expect(getLeaderboard(joined).entries.map((e) => e.id)).not.toContain("late");
+    expect(viewOf(joined, viewerOf(ADA)).podium?.entries.map((e) => e.participantId)).not.toContain(
+      "late",
+    );
+
+    const updated = handleParticipantChange(ctx, joined, {
+      type: "profile_updated",
+      participant: participant("late2", { nickname: "Late Two" }),
+    }).state;
+    expect(getLeaderboard(updated).entries.map((e) => e.id)).not.toContain("late2");
+
+    const gmPlaying = handleParticipantChange(ctx, updated, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(gmPlaying.participantScores["gm-mod"]).toBeUndefined();
+    expect(getLeaderboard(gmPlaying).entries.map((e) => e.id)).not.toContain("gm-mod");
+  });
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { ctx, state } = playToPodium();
+    expect(state.podium?.winnerLabel).toBe("Ada");
+
+    const renamed = handleParticipantChange(ctx, state, {
+      type: "profile_updated",
+      participant: { ...ADA, nickname: "Ada Lovelace" },
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.podium?.winnerLabel).toBe("Ada Lovelace");
+    expect(renamed.state.podium?.summary).toContain("Ada Lovelace");
+
+    const demoted = handleParticipantChange(ctx, renamed.state, {
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect((demoted.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(demoted.state.podium?.entries.map((e) => e.participantId)).toEqual(["ada"]);
   });
 });

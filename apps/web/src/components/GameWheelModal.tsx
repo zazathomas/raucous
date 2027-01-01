@@ -2,11 +2,13 @@ import type { GameManifest } from "@raucous/shared";
 import { Check, Play, RotateCw, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { JSX, MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
 
 import type { WheelSpinEvent } from "../hooks/useRoomSocket";
 import { hapticFanfare, hapticTap, hapticTick } from "../lib/haptics";
 import { playSoundCue, unlockAudio } from "../lib/sound";
 import { ConfettiBurst } from "./ConfettiBurst";
+import { useFocusTrap } from "./focusTrap";
 import { GameIcon } from "./ui";
 
 function cn(...parts: Array<string | false | null | undefined>): string {
@@ -53,8 +55,13 @@ function pointOnWheel(radius: number, angleFromTopDeg: number): { x: number; y: 
   return { x: CX + radius * Math.cos(rad), y: CY + radius * Math.sin(rad) };
 }
 
-function contrastOn(hex: string): string {
-  const cleaned = hex.trim().replace("#", "");
+const WHEEL_LABEL_DARK = "#1E1814";
+const WHEEL_LABEL_LIGHT = "#FAF6EF";
+const DEFAULT_WHEEL_SLICE_COLOR = "#DF5435";
+const MIN_SLICE_LABEL_CONTRAST = 4.5;
+
+function expandHexColor(hex: string): string | null {
+  const cleaned = hex.trim().replace("#", "").toUpperCase();
   const full =
     cleaned.length === 3
       ? cleaned
@@ -62,13 +69,124 @@ function contrastOn(hex: string): string {
           .map((ch) => ch + ch)
           .join("")
       : cleaned;
-  if (full.length !== 6) return "#FAF6EF";
+  return /^[0-9A-F]{6}$/.test(full) ? full : null;
+}
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const full = expandHexColor(hex);
+  if (!full) return null;
   const r = Number.parseInt(full.slice(0, 2), 16);
   const g = Number.parseInt(full.slice(2, 4), 16);
   const b = Number.parseInt(full.slice(4, 6), 16);
-  if (![r, g, b].every((value) => Number.isFinite(value))) return "#FAF6EF";
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62 ? "#1E1814" : "#FAF6EF";
+  if (![r, g, b].every((value) => Number.isFinite(value))) return null;
+  return [r, g, b];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const channel = (value: number) =>
+    Math.max(0, Math.min(255, Math.round(value)))
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  return `#${channel(r)}${channel(g)}${channel(b)}`;
+}
+
+/** WCAG 2.x relative luminance (sRGB linearized). */
+export function relativeLuminance(hex: string): number | null {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return null;
+  const linearize = (value: number): number => {
+    const channel = value / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : Math.pow((channel + 0.055) / 1.055, 2.4);
+  };
+  const [r, g, b] = rgb;
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+}
+
+/** WCAG 2.x contrast ratio between two hex colors (1..21). */
+export function contrastRatio(a: string, b: string): number {
+  const lumA = relativeLuminance(a);
+  const lumB = relativeLuminance(b);
+  if (lumA === null || lumB === null) return 1;
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Chooses whichever label ink has the higher WCAG contrast on `hex`. */
+export function contrastOn(hex: string): string {
+  return contrastRatio(hex, WHEEL_LABEL_DARK) >= contrastRatio(hex, WHEEL_LABEL_LIGHT)
+    ? WHEEL_LABEL_DARK
+    : WHEEL_LABEL_LIGHT;
+}
+
+function bestLabelContrast(hex: string): number {
+  return Math.max(
+    contrastRatio(hex, WHEEL_LABEL_DARK),
+    contrastRatio(hex, WHEEL_LABEL_LIGHT),
+  );
+}
+
+/**
+ * Manifest accent colors that do not clear 4.5:1 against either label ink are
+ * mapped to a slightly deeper shade so every wheel slice label stays AA.
+ */
+const ACCESSIBLE_SLICE_COLOR_OVERRIDES: Record<string, string> = {
+  "#D94F2B": "#B83F20",
+  "#0F8B6D": "#0B735A",
+};
+
+/** Resolves a wheel slice fill color guaranteed to clear 4.5:1 with its label. */
+export function resolveSliceColor(hex: string): string {
+  const normalized = expandHexColor(hex);
+  if (!normalized) return DEFAULT_WHEEL_SLICE_COLOR;
+  const key = `#${normalized}`;
+  const seeded = ACCESSIBLE_SLICE_COLOR_OVERRIDES[key] ?? key;
+  if (bestLabelContrast(seeded) >= MIN_SLICE_LABEL_CONTRAST) return seeded;
+
+  const rgb = parseHexRgb(seeded);
+  if (!rgb) return DEFAULT_WHEEL_SLICE_COLOR;
+  let [r, g, b] = rgb;
+  for (let step = 0; step < 40; step += 1) {
+    const candidate = rgbToHex(r, g, b);
+    if (bestLabelContrast(candidate) >= MIN_SLICE_LABEL_CONTRAST) return candidate;
+    r *= 0.92;
+    g *= 0.92;
+    b *= 0.92;
+  }
+  return rgbToHex(r, g, b);
+}
+
+/**
+ * Elapsed spin time anchored to when this device received the broadcast.
+ * Server `startedAt` is ignored so skewed smart-TV/phone clocks can never stall
+ * the spin at 0 or skip straight to the winner.
+ */
+export function wheelSpinElapsedMs(
+  spin: Pick<WheelSpinEvent, "receivedAtLocal">,
+  now: number = Date.now(),
+): number {
+  const anchor = Number.isFinite(spin.receivedAtLocal) ? spin.receivedAtLocal : now;
+  return Math.max(0, now - anchor);
+}
+
+/**
+ * Selection update for the GM picker:
+ * - `reset` selects all eligible games (opening the wheel or after a spin).
+ * - `prune` keeps the GM's subset, dropping only now-ineligible picks, and
+ *   falls back to all eligible games when nothing remains selected.
+ */
+export function resolveWheelSelection(
+  previous: readonly string[],
+  eligible: readonly string[],
+  mode: "reset" | "prune",
+): string[] {
+  if (mode === "reset") return [...eligible];
+  const eligibleSet = new Set(eligible);
+  const pruned = previous.filter((id) => eligibleSet.has(id));
+  return pruned.length > 0 ? pruned : [...eligible];
 }
 
 const SHORT_NAME_OVERRIDES: Record<string, string> = {
@@ -107,7 +225,7 @@ function toWheelEntry(gameId: string, manifest: GameManifest | null): WheelEntry
     gameId,
     name,
     short: shortName(gameId, name),
-    color: manifest?.accentColor ?? "#DF5435",
+    color: resolveSliceColor(manifest?.accentColor ?? DEFAULT_WHEEL_SLICE_COLOR),
     tagline: manifest?.tagline ?? "",
     icon: manifest?.icon ?? "dice",
   };
@@ -151,12 +269,21 @@ export function GameWheelModal({
   const [landed, setLanded] = useState(false);
   const [burstTrigger, setBurstTrigger] = useState(0);
   const lastTickAtRef = useRef(0);
+  const wheelWasActiveRef = useRef(false);
+  const wheelPrevSpinKeyRef = useRef<string | null>(null);
 
   const active = open || spin !== null;
+  const dialogRef = useFocusTrap<HTMLDivElement>(active, onClose);
   const effectiveSpin = spin !== null && spin.spinId !== ignoredSpinId ? spin : null;
 
-  const isEligible = (manifest: GameManifest) =>
-    competingCount === undefined || competingCount >= manifest.minPlayers;
+  const ineligibleReason = (manifest: GameManifest): string | null => {
+    if (competingCount === undefined) return null;
+    if (competingCount < manifest.minPlayers) return `${manifest.minPlayers}+ players`;
+    if (competingCount > manifest.maxPlayers) return `Max ${manifest.maxPlayers} players`;
+    return null;
+  };
+
+  const isEligible = (manifest: GameManifest) => ineligibleReason(manifest) === null;
 
   const eligibleIds = useMemo(
     () => manifests.filter(isEligible).map((m) => m.id),
@@ -190,28 +317,23 @@ export function GameWheelModal({
 
   /* ----------------------------- Effects ----------------------------- */
 
-  // Reset the picker to all eligible games whenever the wheel opens idle or returns to idle.
+  // Initialize to all eligible games when the wheel opens or returns to idle;
+  // while the picker stays open idle, only prune picks that became ineligible.
   const spinKey = effectiveSpin?.spinId ?? null;
   useEffect(() => {
-    if (!active) return;
-    if (spinKey === null) {
-      setSelectedIds(eligibleKey ? eligibleKey.split(",") : []);
-    }
+    const wasActive = wheelWasActiveRef.current;
+    const prevSpinKey = wheelPrevSpinKeyRef.current;
+    wheelWasActiveRef.current = active;
+    wheelPrevSpinKeyRef.current = spinKey;
+    if (!active || spinKey !== null) return;
+    const eligible = eligibleKey ? eligibleKey.split(",") : [];
+    const reset = !wasActive || prevSpinKey !== null;
+    setSelectedIds((prev) => resolveWheelSelection(prev, eligible, reset ? "reset" : "prune"));
   }, [active, spinKey, eligibleKey]);
 
   useEffect(() => {
     if (spin === null) setIgnoredSpinId(null);
   }, [spin]);
-
-  // Escape closes the modal.
-  useEffect(() => {
-    if (!active) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [active, onClose]);
 
   // Synced spin animation driven by server timestamps.
   useEffect(() => {
@@ -234,7 +356,9 @@ export function GameWheelModal({
     const turns = count > 8 ? 5 : 6;
     const target = turns * 360 + (360 - winnerOffset);
     const duration = Math.max(600, effectiveSpin.durationMs);
-    const startedAt = effectiveSpin.startedAt;
+    const anchoredSpin = Number.isFinite(effectiveSpin.receivedAtLocal)
+      ? effectiveSpin
+      : { ...effectiveSpin, receivedAtLocal: Date.now() };
 
     const fireLanding = () => {
       setLanded(true);
@@ -256,7 +380,7 @@ export function GameWheelModal({
 
     const tick = () => {
       const now = Date.now();
-      const elapsed = Math.max(0, now - startedAt);
+      const elapsed = wheelSpinElapsedMs(anchoredSpin, now);
       const progress = Math.min(1, elapsed / duration);
       const eased = 1 - Math.pow(1 - progress, 3);
       const nextRotation = target * eased;
@@ -296,6 +420,7 @@ export function GameWheelModal({
   }, [dark, active, landed, effectiveSpin, onClose]);
 
   if (!active) return null;
+  if (typeof document === "undefined") return null;
 
   /* ----------------------------- Handlers ---------------------------- */
 
@@ -357,13 +482,8 @@ export function GameWheelModal({
   const showWaiting = effectiveSpin === null && !isGm;
   const showWinner = landed && winnerEntry !== null;
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Game-Night Wheel"
-    >
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6">
       <button
         type="button"
         aria-label="Close wheel"
@@ -376,9 +496,14 @@ export function GameWheelModal({
       />
 
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Game-Night Wheel"
+        tabIndex={-1}
         onClick={handleCardClick}
         className={cn(
-          "animate-pop relative flex max-h-[94dvh] w-full flex-col overflow-hidden",
+          "animate-pop relative flex max-h-[94dvh] w-full flex-col overflow-hidden outline-none",
           dark
             ? "bg-stage-felt max-w-5xl rounded-[22px] border-2 border-[#FAF6EF] text-[#FAF6EF] shadow-[0_24px_70px_rgba(0,0,0,0.65)] sm:rounded-[28px]"
             : "g-sheet max-w-md rounded-3xl bg-cream text-ink",
@@ -627,7 +752,7 @@ export function GameWheelModal({
                     className={cn(
                       "btn-tactile inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-[15px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2",
                       dark
-                        ? "border-2 border-[#FAF6EF] bg-[#DF5435] text-white hover:brightness-105"
+                        ? "border-2 border-[#FAF6EF] bg-[#B23C22] text-white hover:brightness-105"
                         : "border border-transparent bg-terracotta text-white hover:brightness-95",
                     )}
                   >
@@ -655,7 +780,8 @@ export function GameWheelModal({
                     dark ? "text-[#FAF6EF]" : "text-ink",
                   )}
                 >
-                  Next up: <span style={{ color: winnerEntry.color }}>{winnerEntry.name}</span>!
+                  Next up:{" "}
+                  <span className={dark ? "text-[#FAF6EF]" : "text-ink"}>{winnerEntry.name}</span>!
                 </p>
               )}
 
@@ -666,7 +792,7 @@ export function GameWheelModal({
                   className={cn(
                     "btn-tactile mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-[15px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2",
                     dark
-                      ? "border-2 border-[#FAF6EF] bg-[#DF5435] text-white hover:brightness-105"
+                      ? "border-2 border-[#FAF6EF] bg-[#B23C22] text-white hover:brightness-105"
                       : "border border-transparent bg-terracotta text-white hover:brightness-95",
                   )}
                 >
@@ -734,7 +860,7 @@ export function GameWheelModal({
                           )}
                         >
                           {ineligible
-                            ? `${manifest.minPlayers}+ players`
+                            ? (ineligibleReason(manifest) ?? manifest.tagline)
                             : manifest.tagline}
                         </span>
                       </span>
@@ -743,7 +869,7 @@ export function GameWheelModal({
                           "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2",
                           checked
                             ? dark
-                              ? "border-[#FAF6EF] bg-[#DF5435] text-white"
+                              ? "border-[#FAF6EF] bg-[#B23C22] text-white"
                               : "border-ink bg-terracotta text-white"
                             : dark
                               ? "border-[#5A4E44] text-transparent"
@@ -775,7 +901,7 @@ export function GameWheelModal({
               className={cn(
                 "btn-tactile inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-black transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
                 dark
-                  ? "border-2 border-[#FAF6EF] bg-[#DF5435] text-white hover:brightness-105"
+                  ? "border-2 border-[#FAF6EF] bg-[#B23C22] text-white hover:brightness-105"
                   : "border border-transparent bg-terracotta text-white hover:brightness-95",
               )}
             >
@@ -787,6 +913,7 @@ export function GameWheelModal({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

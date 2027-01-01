@@ -39,6 +39,14 @@ import {
 } from "./primitives.js";
 import { PALETTE } from "./theme.js";
 
+/**
+ * Stage-safe bright inks for dark felt surfaces: all clear >= 7:1 against both
+ * the clubhouse (#1C1815 / #26201C) and Riso (#121212 / #1B1B1B) felt.
+ */
+const STAGE_VALID_INK = "#9BE8CB";
+const STAGE_INVALID_INK = "#FFAD95";
+const STAGE_UNANIMOUS_INK = "var(--g-stage-ochre, #F3C45B)";
+
 function StageShell({
   view,
   children,
@@ -283,10 +291,10 @@ function StageResultCard({ result }: { result: DebateVerdictPublic }) {
   const partialVote = result.totalVotes < result.eligibleVoterCount;
   const unanimousDrop = !partialVote && result.unanimous && result.passed;
   const stampColor = unanimousDrop
-    ? PALETTE.ochre
+    ? STAGE_UNANIMOUS_INK
     : result.passed
-      ? PALETTE.sage
-      : PALETTE.terracotta;
+      ? STAGE_VALID_INK
+      : STAGE_INVALID_INK;
   return (
     <div
       className="debate-felt-card"
@@ -333,11 +341,8 @@ function StageResultCard({ result }: { result: DebateVerdictPublic }) {
         <span
           className="debate-chip"
           style={{
-            background: unanimousDrop
-              ? "rgba(217,155,38,0.25)"
-              : result.passed
-                ? "rgba(45,122,94,0.3)"
-                : "rgba(224,90,58,0.25)",
+            background: "rgba(18, 16, 14, 0.78)",
+            border: `1px solid ${stampColor}`,
             color: stampColor,
             fontSize: "clamp(10px, 1vw, 14px)",
           }}
@@ -858,10 +863,10 @@ export function StageView({
       const stampColor = noVotes
         ? PALETTE.feltMuted
         : unanimousDrop
-          ? PALETTE.ochre
+          ? STAGE_UNANIMOUS_INK
           : verdict.passed
-            ? PALETTE.sage
-            : PALETTE.terracotta;
+            ? STAGE_VALID_INK
+            : STAGE_INVALID_INK;
       const stampLabel = noVotes
         ? "NO VOTES CAST"
         : partialVote

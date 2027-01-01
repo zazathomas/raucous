@@ -431,7 +431,7 @@ export function AnswerResultBadge({
           padding,
           fontSize,
           background: dark ? "rgba(224, 90, 58, 0.16)" : PALETTE.terracottaSoft,
-          color: dark ? "#FFAD95" : PALETTE.terracotta,
+          color: dark ? "#FFAD95" : PALETTE.rust,
           border: `1px solid ${dark ? "rgba(224, 90, 58, 0.4)" : PALETTE.terracottaBorder}`,
         }}
       >
@@ -447,7 +447,7 @@ export function AnswerResultBadge({
           padding,
           fontSize,
           background: dark ? PALETTE.terracotta : PALETTE.terracottaSoft,
-          color: dark ? "#FFFFFF" : PALETTE.terracotta,
+          color: dark ? "#FFFFFF" : PALETTE.rust,
           border: `1px solid ${dark ? "transparent" : PALETTE.terracottaBorder}`,
           fontWeight: 800,
           letterSpacing: "0.04em",
@@ -506,7 +506,7 @@ export function FlaggedBadge({
         padding: compact ? "2px 7px" : "4px 9px",
         fontSize: compact ? 10 : 11,
         background: dark ? "rgba(224, 90, 58, 0.18)" : PALETTE.terracottaSoft,
-        color: dark ? "#FFAD95" : PALETTE.terracotta,
+        color: dark ? "#FFAD95" : PALETTE.rust,
         border: `1px solid ${dark ? "rgba(224, 90, 58, 0.4)" : PALETTE.terracottaBorder}`,
       }}
     >
@@ -519,11 +519,11 @@ export function FlaggedBadge({
 /* Leaderboard boards                                                         */
 /* -------------------------------------------------------------------------- */
 
-function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, dark: boolean, hasPositiveScore: boolean): CSSProperties {
+  if (rank === 1 && hasPositiveScore) {
     return {
       background: PALETTE.ochre,
-      color: PALETTE.espresso,
+      color: "var(--g-on-ochre, #ffffff)",
       border: "1px solid #B8841A",
     };
   }
@@ -552,6 +552,7 @@ function LeaderboardRow({
 }) {
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
+  const isLeader = entry.rank === 1 && entry.score > 0;
   return (
     <div
       style={{
@@ -561,18 +562,18 @@ function LeaderboardRow({
         padding: dark ? "12px 14px" : "10px 12px",
         borderRadius: 16,
         background: dark
-          ? entry.rank === 1
+          ? isLeader
             ? "rgba(217, 155, 38, 0.14)"
             : PALETTE.feltCardAlt
-          : entry.rank === 1
+          : isLeader
             ? PALETTE.ochreSoft
             : PALETTE.cardAlt,
         border: `1px solid ${
           dark
-            ? entry.rank === 1
+            ? isLeader
               ? "rgba(217, 155, 38, 0.4)"
               : PALETTE.feltBorder
-            : entry.rank === 1
+            : isLeader
               ? PALETTE.ochreBorder
               : PALETTE.border
         }`,
@@ -590,7 +591,7 @@ function LeaderboardRow({
           fontSize: 13,
           fontWeight: 800,
           flexShrink: 0,
-          ...rankBadgeStyle(entry.rank, dark),
+          ...rankBadgeStyle(entry.rank, dark, entry.score > 0),
         }}
       >
         {entry.rank}
@@ -624,15 +625,8 @@ function LeaderboardRow({
         <span
           className="npat-chip npat-tabular"
           style={{
-            background: entry.delta > 0 ? "rgba(45, 122, 94, 0.18)" : "rgba(224, 90, 58, 0.16)",
-            color:
-              entry.delta > 0
-                ? dark
-                  ? "#8FE0C0"
-                  : PALETTE.sage
-                : dark
-                  ? "#FFAD95"
-                  : PALETTE.terracotta,
+            background: entry.delta > 0 ? PALETTE.sageSoft : PALETTE.terracottaSoft,
+            color: entry.delta > 0 ? "#1B5E46" : PALETTE.rust,
             border: "none",
             padding: "3px 8px",
             fontSize: 12,

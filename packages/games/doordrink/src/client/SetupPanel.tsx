@@ -498,7 +498,7 @@ export function SetupPanel({
                         Custom
                       </span>
                     )}
-                    {!pack.isBuiltin ? (
+                    {!pack.isBuiltin && spice ? (
                       <span
                         className="doordrink-chip"
                         style={{
@@ -518,15 +518,16 @@ export function SetupPanel({
             })}
           </div>
 
-          <input
+          <div
             className="doordrink-input doordrink-tabular tabular-nums"
-            readOnly
+            role="note"
             aria-label="Deck summary"
-            value={`${selectedCardCount} cards in the shuffle · ${config.packIds.length} ${
+            style={{ background: PALETTE.cardAlt, color: PALETTE.espresso, fontSize: 12 }}
+          >
+            {`${selectedCardCount} cards in the shuffle · ${config.packIds.length} ${
               config.packIds.length === 1 ? "pack" : "packs"
             } selected · ${config.roundCount} rounds`}
-            style={{ background: PALETTE.cardAlt, color: PALETTE.espresso, fontSize: 12 }}
-          />
+          </div>
           {zeroSoloCards ? (
             <div
               style={{

@@ -214,7 +214,6 @@ function SpeakingOrderList({ view }: { view: ImposterView }) {
               borderRadius: 14,
               background: isCurrent ? PALETTE.plumSoft : PALETTE.cardAlt,
               border: `1.5px solid ${isCurrent ? PALETTE.plum : PALETTE.border}`,
-              opacity: isDone ? 0.68 : 1,
             }}
           >
             <span
@@ -228,12 +227,14 @@ function SpeakingOrderList({ view }: { view: ImposterView }) {
             >
               {index + 1}
             </span>
-            <AvatarBadge
-              color={player.avatarColor}
-              icon={player.avatarIcon}
-              size={32}
-              ringColor={isCurrent ? PALETTE.plum : undefined}
-            />
+            <span style={{ display: "inline-flex", opacity: isDone ? 0.68 : 1 }}>
+              <AvatarBadge
+                color={player.avatarColor}
+                icon={player.avatarIcon}
+                size={32}
+                ringColor={isCurrent ? PALETTE.plum : undefined}
+              />
+            </span>
             <span style={{ flex: 1, fontSize: 14, fontWeight: 800 }}>{player.nickname}</span>
             {isCurrent ? (
               <span
@@ -269,10 +270,12 @@ export function ModeratorView({
   const phaseEnteredAtRef = useRef(0);
   const pendingAdvanceRef = useRef<string | null>(null);
   const advanceUnlockRef = useRef<number | null>(null);
+  const speakerAdvanceAtRef = useRef(0);
   if (lastPhaseKeyRef.current !== phaseKey) {
     lastPhaseKeyRef.current = phaseKey;
     phaseEnteredAtRef.current = Date.now();
     pendingAdvanceRef.current = null;
+    speakerAdvanceAtRef.current = 0;
     if (advanceUnlockRef.current !== null) {
       window.clearTimeout(advanceUnlockRef.current);
       advanceUnlockRef.current = null;
@@ -284,6 +287,12 @@ export function ModeratorView({
     };
   }, []);
   const dispatch = (action: ImposterAction) => {
+    if (action.type === "next_speaker") {
+      // Drop rapid duplicate Next Speaker taps; the server also ignores stale
+      // expectedSpeakerIndex frames (R2-04).
+      if (Date.now() - speakerAdvanceAtRef.current < 350) return;
+      speakerAdvanceAtRef.current = Date.now();
+    }
     if (
       action.type === "gm_next" ||
       action.type === "gm_skip_round" ||
@@ -508,7 +517,12 @@ export function ModeratorView({
             <button
               type="button"
               className="imposter-btn imposter-btn-sage"
-              onClick={() => dispatch({ type: "next_speaker" })}
+              onClick={() =>
+                dispatch({
+                  type: "next_speaker",
+                  expectedSpeakerIndex: view.currentSpeakerIndex,
+                })
+              }
               disabled={view.currentSpeakerIndex >= view.totalPlayers - 1}
               style={{
                 minHeight: 50,

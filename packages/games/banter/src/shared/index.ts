@@ -404,8 +404,15 @@ export type BanterVotingNotice =
 
 export function banterVotingNotice(
   view: Pick<BanterView, "isCompeting" | "isModerating" | "paused">,
-  voting: Pick<BanterVotingView, "canVote" | "myVoteCaptionId" | "isAuthor" | "kind">,
+  voting: Pick<BanterVotingView, "canVote" | "myVoteCaptionId" | "isAuthor" | "kind"> & {
+    captions?: readonly Pick<BanterAnonymousCaption, "isBlank">[];
+  },
 ): BanterVotingNotice | null {
+  // An all-blank board has nothing to vote on — don't promise a vote or tell
+  // players they're sitting out while the clash auto-finalizes.
+  if (voting.captions && voting.captions.every((caption) => caption.isBlank)) {
+    return null;
+  }
   if (voting.canVote) return "can_vote";
   if (voting.myVoteCaptionId !== null) return "vote_locked";
   if (view.isCompeting && voting.isAuthor) {

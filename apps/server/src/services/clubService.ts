@@ -8,7 +8,7 @@ import {
   getAvatarIcon,
   pickRandomAvatar,
 } from "@raucous/shared";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 
 import type { Database } from "../db/client.js";
 import { type ClubProfileRow, clubProfiles, gameResults, roomParticipants, rooms } from "../db/schema.js";
@@ -120,6 +120,8 @@ interface LeaderboardAccumulator {
 }
 
 const RECENT_GAMES_LIMIT = 20;
+const PIN_LOCKOUT_THRESHOLD = 10;
+const PIN_LOCKOUT_MS = 5 * 60 * 1000;
 
 export class ClubService {
   constructor(
@@ -192,8 +194,41 @@ export class ClubService {
       .from(clubProfiles)
       .where(eq(clubProfiles.handle, handle))
       .get();
-    if (!row || !(await verifyPinAsync(input.pin, row.pinHash))) {
+    if (!row) {
       throw new HttpError(401, "Invalid handle or PIN.", "INVALID_CREDENTIALS");
+    }
+
+    const now = Date.now();
+    if (row.lockedUntil != null && row.lockedUntil > now) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((row.lockedUntil - now) / 1000));
+      throw new HttpError(
+        429,
+        `Too many failed PIN attempts. Try again in ${retryAfterSeconds}s.`,
+        "RATE_LIMITED",
+      );
+    }
+
+    const pinValid = await verifyPinAsync(input.pin, row.pinHash);
+    if (!pinValid) {
+      // Atomically increment the failure counter (resetting an expired lockout to 1)
+      // and arm a 5-minute lockout once the threshold is reached.
+      this.db
+        .update(clubProfiles)
+        .set({
+          failedLoginAttempts: sql`CASE WHEN locked_until IS NOT NULL AND locked_until <= ${now} THEN 1 ELSE failed_login_attempts + 1 END`,
+          lockedUntil: sql`CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until <= ${now} THEN 1 ELSE failed_login_attempts + 1 END) >= ${PIN_LOCKOUT_THRESHOLD} THEN ${now + PIN_LOCKOUT_MS} ELSE NULL END`,
+        })
+        .where(eq(clubProfiles.id, row.id))
+        .run();
+      throw new HttpError(401, "Invalid handle or PIN.", "INVALID_CREDENTIALS");
+    }
+
+    if ((row.failedLoginAttempts ?? 0) !== 0 || row.lockedUntil != null) {
+      this.db
+        .update(clubProfiles)
+        .set({ failedLoginAttempts: 0, lockedUntil: null })
+        .where(eq(clubProfiles.id, row.id))
+        .run();
     }
     return {
       profile: toPublicProfile(row),
@@ -249,8 +284,10 @@ export class ClubService {
         if (!acc) continue;
 
         acc.gamesPlayed += 1;
-        if (standing.rank === 1) acc.wins += 1;
-        if (standing.rank >= 1 && standing.rank <= 3) acc.podiums += 1;
+        // A 0-point "podium" is just everyone tied at the bottom: only award
+        // wins/podiums when the standing actually scored something.
+        if (standing.rawScore > 0 && standing.rank === 1) acc.wins += 1;
+        if (standing.rawScore > 0 && standing.rank >= 1 && standing.rank <= 3) acc.podiums += 1;
 
         let breakdown = acc.breakdown.get(result.gameId);
         if (!breakdown) {
@@ -264,8 +301,8 @@ export class ClubService {
           acc.breakdown.set(result.gameId, breakdown);
         }
         breakdown.gamesPlayed += 1;
-        if (standing.rank === 1) breakdown.wins += 1;
-        if (standing.rank >= 1 && standing.rank <= 3) breakdown.podiums += 1;
+        if (standing.rawScore > 0 && standing.rank === 1) breakdown.wins += 1;
+        if (standing.rawScore > 0 && standing.rank >= 1 && standing.rank <= 3) breakdown.podiums += 1;
         breakdown.bestScore =
           breakdown.bestScore === null
             ? standing.rawScore

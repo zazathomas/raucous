@@ -1842,3 +1842,566 @@ describe("On The Dial regression fixes", () => {
     expect(wavelengthCanFireLatch(clueKey, guessKey)).toBe(true);
   });
 });
+
+describe("On The Dial Round 4 regressions", () => {
+  it("rejects zero-width-space-only clues and stores stripped text (R2-6)", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY], { mode: "solo", totalRounds: 2 });
+    expect(initial.phase).toBe("clue");
+
+    const rejected = tryAct(ctx, initial, actorOf(ADA), {
+      type: "submit_clue",
+      clue: "\u200B\u200C\u200D\u2060",
+    });
+    expect(rejected.error).toBe("Clue cannot be empty.");
+    expect(rejected.state.phase).toBe("clue");
+    expect(rejected.state.clue).toBeNull();
+
+    const accepted = tryAct(ctx, initial, actorOf(ADA), {
+      type: "submit_clue",
+      clue: "  Tu\u200Bes\u2060day  ",
+    });
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.state.clue).toBe("Tuesday");
+    expect(accepted.state.phase).toBe("guess");
+  });
+});
+
+describe("On The Dial Round 5 regressions", () => {
+  it("keeps a scored solo player who switches to moderating on leaderboard and podium (R3-03)", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY, MOD_GM], { mode: "solo", totalRounds: 2 });
+    expect(initial.phase).toBe("clue");
+    const target = initial.targetPos!;
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Warm" });
+    const benGuess = act(ctx, clue.state, actorOf(BEN), {
+      type: "set_guess",
+      position: target,
+      locked: true,
+    });
+    const cyGuess = act(ctx, benGuess.state, actorOf(CY), {
+      type: "set_guess",
+      position: target,
+      locked: true,
+    });
+    expect(cyGuess.state.phase).toBe("reveal");
+    expect(cyGuess.state.participantScores["ben"]).toBe(4);
+
+    const switched = handleParticipantChange(ctx, cyGuess.state, {
+      type: "gm_changed",
+      participantId: BEN.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+
+    const board = getLeaderboard(switched)!;
+    expect(board.mode).toBe("individual");
+    expect(board.entries.find((entry) => entry.id === "ben")).toMatchObject({
+      score: 4,
+      rank: 1,
+      badge: "Leading",
+    });
+    // Zero-score moderating GM stays off the leaderboard.
+    expect(board.entries.some((entry) => entry.id === MOD_GM.id)).toBe(false);
+
+    // Round 2 is skipped, then the game finishes on the podium.
+    let current = act(ctx, switched, actorOf(MOD_GM), { type: "next_round" }).state;
+    expect(current.phase).toBe("clue");
+    current = act(ctx, current, actorOf(MOD_GM), { type: "force_reveal" }).state;
+    expect(current.phase).toBe("reveal");
+    const finish = act(ctx, current, actorOf(MOD_GM), { type: "next_round" });
+    expect(finish.state.phase).toBe("podium");
+    const commit = finish.effects.find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.find((s) => s.participantId === "ben")).toMatchObject({
+      rawScore: 4,
+      rank: 1,
+    });
+  });
+
+  it("keeps a scored squad whose sole member switches to moderating on leaderboard and podium (R3-03)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, initial } = setup([ADA, BEN, MOD_GM], {
+      mode: "teams",
+      totalRounds: 2,
+      teamCount: 2,
+      useRoomTeams: false,
+      enableStealBet: false,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    expect(initial.phase).toBe("clue");
+    expect(initial.currentPsychicId).toBe("ada");
+    expect(initial.fallbackGuess).toBe(true);
+    const target = initial.targetPos!;
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Solo squad" });
+    const guess = act(ctx, clue.state, actorOf(BEN), {
+      type: "set_guess",
+      position: target,
+      locked: true,
+    });
+    expect(guess.state.phase).toBe("reveal");
+    expect(guess.state.teams.find((t) => t.id === teamAId)?.score).toBe(4);
+
+    const switched = handleParticipantChange(ctx, guess.state, {
+      type: "gm_changed",
+      participantId: ADA.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(switched.teams.find((t) => t.id === teamAId)?.memberIds).toEqual([]);
+    expect(switched.teams.find((t) => t.id === teamAId)?.score).toBe(4);
+
+    const board = getLeaderboard(switched)!;
+    expect(board.mode).toBe("team");
+    expect(board.entries.find((entry) => entry.id === teamAId)).toMatchObject({
+      score: 4,
+      rank: 1,
+      badge: "Leading",
+    });
+    expect(board.secondaryEntries?.find((entry) => entry.id === "ada")?.score).toBe(4);
+
+    // Restoring the returning player puts them back on their scored squad.
+    const back = handleParticipantChange(ctx, switched, {
+      type: "gm_changed",
+      participantId: ADA.id,
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(back.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["ada"]);
+    // Flip to moderating again for the podium check.
+    const remoderated = handleParticipantChange(ctx, back, {
+      type: "gm_changed",
+      participantId: ADA.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+
+    // Round 2 is skipped, then the game finishes on the podium.
+    let current = act(ctx, remoderated, actorOf(MOD_GM), { type: "next_round" }).state;
+    expect(current.phase).toBe("clue");
+    current = act(ctx, current, actorOf(MOD_GM), { type: "force_reveal" }).state;
+    expect(current.phase).toBe("reveal");
+    const finish = act(ctx, current, actorOf(MOD_GM), { type: "next_round" });
+    expect(finish.state.phase).toBe("podium");
+    expect(finish.state.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+    const commit = finish.effects.find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.find((s) => s.participantId === "ada")).toMatchObject({
+      rawScore: 4,
+      rank: 1,
+      teamId: teamAId,
+    });
+    expect(commit.result.standings.some((s) => s.participantId === "gm-mod")).toBe(false);
+  });
+});
+
+describe("On The Dial Round 6 regressions", () => {
+  it("R6-06: refreshes the stored podium when a podium player is kicked or changes role", () => {
+    const { ctx, initial } = setup([ADA, BEN, CY, MOD_GM], {
+      mode: "solo",
+      totalRounds: 2,
+      enableStealBet: false,
+    });
+    let state = initial;
+    expect(state.currentPsychicId).toBe("ada");
+    const target1 = state.targetPos!;
+    state = act(ctx, state, actorOf(ADA), { type: "submit_clue", clue: "Sunday morning" }).state;
+    state = act(ctx, state, actorOf(BEN), {
+      type: "set_guess",
+      position: target1,
+      locked: true,
+    }).state;
+    state = act(ctx, state, actorOf(CY), {
+      type: "set_guess",
+      position: guessPos(target1, 30),
+      locked: true,
+    }).state;
+    expect(state.phase).toBe("reveal");
+    expect(state.participantScores.ben ?? 0).toBeGreaterThan(0);
+    expect(state.participantScores.cy ?? 0).toBe(0);
+
+    // Round 2: Ben psychics, both guessers miss.
+    state = act(ctx, state, actorOf(ADA), { type: "next_round" }).state;
+    expect(state.currentPsychicId).toBe("ben");
+    const target2 = state.targetPos!;
+    state = act(ctx, state, actorOf(BEN), { type: "submit_clue", clue: "Payday Friday" }).state;
+    state = act(ctx, state, actorOf(ADA), {
+      type: "set_guess",
+      position: guessPos(target2, 30),
+      locked: true,
+    }).state;
+    state = act(ctx, state, actorOf(CY), {
+      type: "set_guess",
+      position: guessPos(target2, 30),
+      locked: true,
+    }).state;
+    expect(state.phase).toBe("reveal");
+    const finished = act(ctx, state, actorOf(MOD_GM), { type: "next_round" });
+    expect(finished.state.phase).toBe("podium");
+    const podiumBefore = view(finished.state, STAGE_VIEWER).podium!;
+    expect(podiumBefore.winnerLabel).toContain("Ben");
+
+    // Kick the champion while the podium is showing.
+    const kicked = handleParticipantChange(ctx, finished.state, {
+      type: "left",
+      participantId: "ben",
+    });
+    expect(kicked.state.phase).toBe("podium");
+    expect(
+      (kicked.effects ?? []).some((effect) => effect.type === "commit_result"),
+    ).toBe(false);
+    const podiumAfter = view(kicked.state, STAGE_VIEWER).podium!;
+    expect(podiumAfter.winnerLabel).toBe("Ada");
+    expect(podiumAfter.summary).toContain("Ada");
+    expect(JSON.stringify(podiumAfter)).not.toContain("Ben");
+
+    // A 0-score player switching to moderating refreshes without re-committing.
+    const gmChanged = handleParticipantChange(ctx, kicked.state, {
+      type: "gm_changed",
+      participantId: "cy",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(
+      (gmChanged.effects ?? []).some((effect) => effect.type === "commit_result"),
+    ).toBe(false);
+    expect(gmChanged.state.phase).toBe("podium");
+    expect(view(gmChanged.state, STAGE_VIEWER).podium?.winnerLabel).toBe("Ada");
+    expect(getLeaderboard(gmChanged.state)?.entries.some((entry) => entry.id === "cy")).toBe(false);
+  });
+});
+
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & podium refresh (QA7-02, R7-02)                    */
+/* -------------------------------------------------------------------------- */
+
+describe("On The Dial post-podium roster guards", () => {
+  function playSoloToPodium() {
+    const { ctx, initial } = setup([ADA, BEN, CY, MOD_GM], {
+      mode: "solo",
+      totalRounds: 2,
+    });
+    const target1 = initial.targetPos!;
+    const clue1 = act(ctx, initial, actorOf(ADA), {
+      type: "submit_clue",
+      clue: "Sunday morning",
+    });
+    const g1 = act(ctx, clue1.state, actorOf(BEN), {
+      type: "set_guess",
+      position: target1,
+      locked: true,
+    });
+    const g2 = act(ctx, g1.state, actorOf(CY), {
+      type: "set_guess",
+      position: guessPos(target1, 8),
+      locked: true,
+    });
+    expect(g2.state.phase).toBe("reveal");
+    const round2 = act(ctx, g2.state, actorOf(ADA), { type: "next_round" });
+    const target2 = round2.state.targetPos!;
+    const clue2 = act(ctx, round2.state, actorOf(BEN), {
+      type: "submit_clue",
+      clue: "Payday Friday",
+    });
+    const g3 = act(ctx, clue2.state, actorOf(ADA), {
+      type: "set_guess",
+      position: target2,
+      locked: true,
+    });
+    const g4 = act(ctx, g3.state, actorOf(CY), {
+      type: "set_guess",
+      position: guessPos(target2, 15),
+      locked: true,
+    });
+    expect(g4.state.phase).toBe("reveal");
+    const finished = act(ctx, g4.state, actorOf(BEN), { type: "next_round" });
+    expect(finished.state.phase).toBe("podium");
+    return { ctx, state: finished.state };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { ctx, state } = playSoloToPodium();
+    const late = participant("late", { nickname: "Late", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(ctx, state, { type: "joined", participant: late }).state;
+    expect(joined.roster.some((p) => p.id === "late")).toBe(true);
+    expect(joined.roster.find((p) => p.id === "late")?.competing).toBe(false);
+    expect(getLeaderboard(joined)?.entries.map((e) => e.id)).not.toContain("late");
+
+    const updated = handleParticipantChange(ctx, joined, {
+      type: "profile_updated",
+      participant: participant("late2", { nickname: "Late Two" }),
+    }).state;
+    expect(getLeaderboard(updated)?.entries.map((e) => e.id)).not.toContain("late2");
+
+    const gmPlaying = handleParticipantChange(ctx, updated, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(getLeaderboard(gmPlaying)?.entries.map((e) => e.id)).not.toContain("gm-mod");
+  });
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { ctx, state } = playSoloToPodium();
+    const winnerId = getLeaderboard(state)?.entries.find((e) => e.rank === 1)?.id;
+    if (!winnerId) throw new Error("missing winner");
+    const winnerEntry = state.roster.find((p) => p.id === winnerId);
+    if (!winnerEntry) throw new Error("missing winner entry");
+
+    const renamed = handleParticipantChange(ctx, state, {
+      type: "profile_updated",
+      participant: {
+        id: winnerEntry.id,
+        nickname: "Fresh Winner",
+        avatarColor: winnerEntry.avatarColor,
+        avatarIcon: winnerEntry.avatarIcon,
+        isGm: winnerEntry.isGm,
+        gmMode: winnerEntry.gmMode,
+        connected: winnerEntry.connected,
+        clubProfileId: null,
+      },
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.podium?.winnerLabel).toContain("Fresh Winner");
+
+    const tampered = {
+      ...renamed.state,
+      roster: renamed.state.roster.map((p) =>
+        p.id === winnerId ? { ...p, nickname: "GM Refresh Winner" } : p,
+      ),
+    };
+    const gmSwitched = handleParticipantChange(ctx, tampered, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect((gmSwitched.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(gmSwitched.state.podium?.winnerLabel).toContain("GM Refresh Winner");
+  });
+
+  it("returns a played competitor to their scored squad through Playing -> Moderating -> Playing at the podium", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, initial } = setup([ADA, BEN, MOD_GM], {
+      mode: "teams",
+      totalRounds: 2,
+      teamCount: 2,
+      useRoomTeams: false,
+      enableStealBet: false,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    expect(initial.phase).toBe("clue");
+    const target = initial.targetPos!;
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Solo squad" });
+    const guess = act(ctx, clue.state, actorOf(BEN), {
+      type: "set_guess",
+      position: target,
+      locked: true,
+    });
+    expect(guess.state.phase).toBe("reveal");
+    const round2 = act(ctx, guess.state, actorOf(MOD_GM), { type: "next_round" });
+    expect(round2.state.phase).toBe("clue");
+    const skipped = act(ctx, round2.state, actorOf(MOD_GM), { type: "force_reveal" });
+    expect(skipped.state.phase).toBe("reveal");
+    const finished = act(ctx, skipped.state, actorOf(MOD_GM), { type: "next_round" });
+    expect(finished.state.phase).toBe("podium");
+    expect(finished.state.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+
+    const moderating = handleParticipantChange(ctx, finished.state, {
+      type: "gm_changed",
+      participantId: ADA.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const restored = handleParticipantChange(ctx, moderating, {
+      type: "gm_changed",
+      participantId: ADA.id,
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(restored.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["ada"]);
+    expect(restored.podium?.winnerLabel).toBe(TEAM_PRESETS[0].name);
+    expect(view(restored, viewerOf(ADA)).myTeamId).toBe(teamAId);
+    expect(getLeaderboard(restored)?.entries[0]).toMatchObject({ id: teamAId, score: 4 });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 13 regression fixes                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("On The Dial Round 13 regressions", () => {
+  it("R13-A: old ex-member of a 0-point squad is never credited after moderating", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, initial } = setup([ADA, BEN, MOD_GM], {
+      mode: "teams",
+      totalRounds: 2,
+      teamCount: 2,
+      useRoomTeams: false,
+      enableStealBet: false,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    expect(initial.phase).toBe("clue");
+    expect(initial.currentPsychicId).toBe("ada");
+    const target = initial.targetPos!;
+
+    const clue = act(ctx, initial, actorOf(ADA), { type: "submit_clue", clue: "Solo start" });
+    expect(clue.state.phase).toBe("guess");
+
+    // Ada moderates before her 0-point squad scores.
+    let state = handleParticipantChange(ctx, clue.state, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(state.roster.find((p) => p.id === "ada")).toMatchObject({
+      formerTeamId: teamAId,
+      formerTeamScored: false,
+    });
+
+    // Eve joins the emptied 0-score squad.
+    const eve = participant("eve", {
+      nickname: "Eve",
+      avatarColor: "rust",
+      avatarIcon: "op_blitz",
+    });
+    state = handleParticipantChange(ctx, state, { type: "joined", participant: eve }).state;
+    expect(state.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["eve"]);
+
+    // Opposing player Ben lands the fallback guess -> Team A scores 4.
+    const guess = act(ctx, state, actorOf(BEN), {
+      type: "set_guess",
+      position: target,
+      locked: true,
+    });
+    expect(guess.state.phase).toBe("reveal");
+    expect(guess.state.teams.find((t) => t.id === teamAId)?.score).toBe(4);
+
+    const board = getLeaderboard(guess.state)!;
+    expect(board.secondaryEntries?.some((e) => e.id === "eve")).toBe(true);
+    expect(board.secondaryEntries?.some((e) => e.id === "ada")).toBe(false);
+
+    // Finish the match: Ada stays off the committed podium standings.
+    let current = act(ctx, guess.state, actorOf(MOD_GM), { type: "next_round" }).state;
+    expect(current.phase).toBe("clue");
+    current = act(ctx, current, actorOf(MOD_GM), { type: "force_reveal" }).state;
+    const finished = act(ctx, current, actorOf(MOD_GM), { type: "next_round" });
+    expect(finished.state.phase).toBe("podium");
+    const commit = (finished.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.some((s) => s.participantId === "ada")).toBe(false);
+    expect(commit.result.standings.some((s) => s.participantId === "eve")).toBe(true);
+
+    // Podium toggle for the old ex-member stays blocked.
+    const toggled = handleParticipantChange(ctx, finished.state, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(toggled.roster.find((p) => p.id === "ada")?.competing).toBe(true);
+    expect(toggled.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["eve"]);
+    const adaTeam = toggled.teams.find((t) => t.memberIds.includes("ada"));
+    expect(adaTeam?.id).not.toBe(teamAId);
+    expect(adaTeam?.score).toBe(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 14 regression fixes                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("On The Dial Round 14 regressions", () => {
+  it("R14-02: a real 0-point competitor survives Playing -> Moderating -> Playing at the podium", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, initial } = setup([ADA, BEN, MOD_GM], {
+      mode: "teams",
+      totalRounds: 2,
+      teamCount: 2,
+      useRoomTeams: false,
+      enableStealBet: false,
+      teamAssignments: { ada: teamAId, ben: teamBId },
+    });
+    expect(initial.phase).toBe("clue");
+    expect(initial.currentPsychicId).toBe("ada");
+
+    // Skipped 0-point round, then Ada moderates before her squad scores.
+    let current = act(ctx, initial, actorOf(MOD_GM), { type: "force_reveal" }).state;
+    expect(current.phase).toBe("reveal");
+    let state = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(state.roster.find((p) => p.id === "ada")).toMatchObject({
+      formerTeamId: teamAId,
+      formerTeamScored: false,
+    });
+    expect(state.teams.find((t) => t.id === teamAId)?.memberIds).toEqual([]);
+    expect(state.teams.find((t) => t.id === teamAId)?.score).toBe(0);
+
+    // Skip/reveal the second 0-point round to the podium.
+    current = act(ctx, state, actorOf(MOD_GM), { type: "next_round" }).state;
+    expect(current.phase).toBe("clue");
+    current = act(ctx, current, actorOf(MOD_GM), { type: "force_reveal" }).state;
+    expect(current.phase).toBe("reveal");
+    const finished = act(ctx, current, actorOf(MOD_GM), { type: "next_round" });
+    current = finished.state;
+    expect(current.phase).toBe("podium");
+
+    // Real 0-pt competitor toggles back to Playing -> Team A restored at 0.
+    const toggled = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(toggled.roster.find((p) => p.id === "ada")?.competing).toBe(true);
+    expect(toggled.teams.find((t) => t.id === teamAId)).toMatchObject({
+      memberIds: ["ada"],
+      score: 0,
+    });
+    const board = getLeaderboard(toggled)!;
+    expect(board.entries.some((e) => e.id === teamAId && e.score === 0)).toBe(true);
+    expect(board.secondaryEntries?.some((e) => e.id === "ada")).toBe(true);
+
+    // Initial-only moderator stays excluded.
+    const gmToggled = handleParticipantChange(ctx, toggled, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(gmToggled.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(gmToggled.playedParticipantIds).not.toContain("gm-mod");
+
+    // Post-podium late joiner stays excluded even after flipping to Playing.
+    const eve = participant("eve", {
+      nickname: "Eve",
+      avatarColor: "rust",
+      avatarIcon: "op_blitz",
+    });
+    let late = handleParticipantChange(ctx, gmToggled, {
+      type: "joined",
+      participant: eve,
+    }).state;
+    expect(late.roster.find((p) => p.id === "eve")?.competing).toBe(false);
+    late = handleParticipantChange(ctx, late, {
+      type: "gm_changed",
+      participantId: "eve",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(late.roster.find((p) => p.id === "eve")?.competing).toBe(false);
+    expect(late.playedParticipantIds).not.toContain("eve");
+    expect(getLeaderboard(late)!.secondaryEntries?.some((e) => e.id === "eve")).toBe(false);
+    expect(getLeaderboard(late)!.secondaryEntries?.some((e) => e.id === "ada")).toBe(true);
+  });
+});

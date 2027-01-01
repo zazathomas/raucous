@@ -105,6 +105,8 @@ export const TriviaActionSchema = z.discriminatedUnion("type", [
     optionIndex: z.number().int().optional(),
     boolValue: z.boolean().optional(),
     textAnswer: z.string().optional(),
+    /** Guards against a stale answer landing on the next question. */
+    expectedQuestionIndex: z.number().int().min(0).optional(),
   }),
   z.object({ type: z.literal("gm_next"), expectedPhase: TriviaPhaseSchema.optional() }),
   z.object({
@@ -123,6 +125,8 @@ export const TriviaActionSchema = z.discriminatedUnion("type", [
     /** In teams mode the moderating GM can target a squad directly. */
     teamId: z.string().optional(),
     isCorrect: z.boolean(),
+    /** Guards against overriding the wrong question after advancing. */
+    expectedQuestionIndex: z.number().int().min(0).optional(),
   }),
 ]);
 export type TriviaAction = z.infer<typeof TriviaActionSchema>;

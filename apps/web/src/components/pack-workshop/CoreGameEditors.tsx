@@ -86,7 +86,7 @@ export function TriviaQuestionCard({
         <div>
           <p className={LABEL_CLASS}>Options — tap the circle to mark the correct answer</p>
           <div className="space-y-2">
-            {[0, 1, 2, 3].map((optionIndex) => {
+            {item.options.map((optionValue, optionIndex) => {
               const correct = item.correctIndex === optionIndex;
               return (
                 <div
@@ -111,21 +111,52 @@ export function TriviaQuestionCard({
                     <Check className="h-4 w-4" strokeWidth={3} />
                   </button>
                   <input
-                    value={item.options[optionIndex] ?? ""}
+                    value={optionValue}
                     onChange={(event) => {
-                      const next = [0, 1, 2, 3].map((i) =>
-                        i === optionIndex ? event.target.value : (item.options[i] ?? ""),
+                      const next = item.options.map((value, index) =>
+                        index === optionIndex ? event.target.value : value,
                       );
                       onChange({ options: next });
                     }}
                     placeholder={"Option " + (optionIndex + 1)}
                     aria-label={"Option " + (optionIndex + 1)}
-                    className="min-h-[44px] w-full bg-transparent text-[15px] text-ink placeholder:text-stone/45 focus:outline-none"
+                    className="min-h-[44px] w-full bg-transparent text-base text-ink placeholder:text-stone focus:outline-none"
                   />
+                  {item.options.length > 2 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = item.options.filter((_, index) => index !== optionIndex);
+                        let nextCorrect = item.correctIndex;
+                        if (optionIndex < item.correctIndex) {
+                          nextCorrect = item.correctIndex - 1;
+                        } else if (optionIndex === item.correctIndex) {
+                          nextCorrect = Math.max(0, optionIndex - 1);
+                        }
+                        onChange({
+                          options: next,
+                          correctIndex: Math.min(nextCorrect, next.length - 1),
+                        });
+                      }}
+                      aria-label={"Remove option " + (optionIndex + 1)}
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-stone transition-colors hover:bg-terracotta-soft hover:text-terracotta"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  ) : null}
                 </div>
               );
             })}
           </div>
+          {item.options.length < 8 ? (
+            <button
+              type="button"
+              onClick={() => onChange({ options: [...item.options, ""] })}
+              className="btn-tactile mt-2 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-dashed border-line-strong px-3.5 text-sm font-semibold text-stone transition-colors hover:border-ink/30 hover:text-ink"
+            >
+              + Add option
+            </button>
+          ) : null}
         </div>
       ) : item.type === "true_false" ? (
         <div>
@@ -164,15 +195,16 @@ export function TriviaQuestionCard({
           <label className={LABEL_CLASS} htmlFor={"trivia-accepted-" + item.id}>
             Accepted answers
           </label>
-          <input
+          <textarea
             id={"trivia-accepted-" + item.id}
+            rows={3}
             value={item.acceptedText}
             onChange={(event) => onChange({ acceptedText: event.target.value })}
-            placeholder="Paris, City of Light"
-            className={INPUT_CLASS}
+            placeholder={"Paris\nCity of Light\nWashington, D.C."}
+            className={TEXTAREA_CLASS}
           />
           <p className="mt-1 text-xs leading-snug text-stone">
-            Separate alternatives with commas. Near-exact typos are forgiven automatically.
+            One accepted answer per line. Near-exact typos are forgiven automatically.
           </p>
         </div>
       )}

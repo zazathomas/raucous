@@ -113,8 +113,17 @@ export type CharadesPhase = z.infer<typeof CharadesPhaseSchema>;
 
 export const CharadesActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("actor_ready") }),
-  z.object({ type: z.literal("mark_got_it"), guesserId: z.string().optional() }),
-  z.object({ type: z.literal("mark_skip") }),
+  z.object({
+    type: z.literal("mark_got_it"),
+    guesserId: z.string().optional(),
+    expectedCardSequence: z.number().int().min(0).optional(),
+    expectedPromptId: z.string().min(1).optional(),
+  }),
+  z.object({
+    type: z.literal("mark_skip"),
+    expectedCardSequence: z.number().int().min(0).optional(),
+    expectedPromptId: z.string().min(1).optional(),
+  }),
   z.object({ type: z.literal("gm_pause_toggle") }),
   z.object({ type: z.literal("gm_toggle_word_result"), wordIndex: z.number().int().min(0) }),
   z.object({ type: z.literal("gm_next"), expectedPhase: CharadesPhaseSchema.optional() }),
@@ -211,6 +220,11 @@ export interface CharadesView {
   activePrompt: CharadesActivePromptPublic | null;
   /** Safe non-secret metadata shown to guessers and the Big Screen while acting. */
   activePromptMeta: CharadesActivePromptMeta | null;
+  /**
+   * Monotonically increasing non-secret counter bumped every time a prompt is
+   * drawn or cleared, so stale in-flight taps are ignored idempotently.
+   */
+  cardSequence: number;
   turnGuessedCount: number;
   turnSkippedCount: number;
   skipsRemaining: number;

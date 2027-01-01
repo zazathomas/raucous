@@ -306,9 +306,19 @@ function getCompetingRoster(state: DoOrDrinkState): DoOrDrinkRosterEntry[] {
   return state.roster.filter((entry) => entry.competing);
 }
 
+/**
+ * Players eligible for standings: active competitors plus still-in-room players
+ * who already scored before switching to moderating (R3-02).
+ */
+function getScoredRoster(state: DoOrDrinkState): DoOrDrinkRosterEntry[] {
+  return state.roster.filter(
+    (entry) => entry.competing || (state.participantScores[entry.id] ?? 0) > 0,
+  );
+}
+
 function computeRanks(state: DoOrDrinkState): Record<string, number> {
   const ranked = rankScoreEntries(
-    getCompetingRoster(state).map((entry) => ({
+    getScoredRoster(state).map((entry) => ({
       id: entry.id,
       score: state.participantScores[entry.id] ?? 0,
     })),
@@ -579,15 +589,15 @@ function startCardRound(
   ctx: GameContext,
   effects: GameEffect[],
   options: { drawNewCard: boolean },
-): boolean {
+): string | null {
   if (options.drawNewCard || !state.currentCard) {
     const drawn = drawCardFrom(state, ctx);
-    if (!drawn) return false;
+    if (!drawn) return "No Do or Drink cards are available.";
   }
   const card = state.currentCard;
-  if (!card) return false;
+  if (!card) return "No Do or Drink cards are available.";
   if (card.type === "solo" && getCompetingRoster(state).length === 0) {
-    return false;
+    return "No competing players at the table to take a solo card.";
   }
 
   state.phase = "card_active";
@@ -610,7 +620,7 @@ function startCardRound(
     });
   }
   effects.push({ type: "cue_sound", cue: "turn_start" });
-  return true;
+  return null;
 }
 
 function closeSolo(
@@ -766,6 +776,7 @@ function allConnectedResponded(state: DoOrDrinkState): boolean {
 }
 
 function maybeAutoCloseTable(state: DoOrDrinkState, effects: GameEffect[]): void {
+  if (state.paused) return;
   if (state.phase !== "card_active") return;
   if (state.currentCard?.type !== "table") return;
   if (!allConnectedResponded(state)) return;
@@ -804,9 +815,9 @@ function computePodiumOutcome(
   podium: DoOrDrinkPodiumView;
   result: GameFinalResult;
 } {
-  const competing = getCompetingRoster(state);
+  const scoredRoster = getScoredRoster(state);
   const ranked = rankScoreEntries(
-    competing.map((entry) => ({
+    scoredRoster.map((entry) => ({
       id: entry.id,
       label: entry.nickname,
       avatarColor: entry.avatarColor,
@@ -846,12 +857,12 @@ function computePodiumOutcome(
 
   const buildAward = (counts: Record<string, number>): DoOrDrinkAward | null => {
     let max = 0;
-    for (const entry of competing) {
+    for (const entry of scoredRoster) {
       const count = counts[entry.id] ?? 0;
       if (count > max) max = count;
     }
     if (max <= 0) return null;
-    const winnersForAward = competing.filter((entry) => (counts[entry.id] ?? 0) === max);
+    const winnersForAward = scoredRoster.filter((entry) => (counts[entry.id] ?? 0) === max);
     return {
       playerIds: winnersForAward.map((entry) => entry.id),
       names: winnersForAward.map((entry) => entry.nickname),
@@ -863,11 +874,11 @@ function computePodiumOutcome(
   const shotChampion = buildAward(state.shotsTaken);
 
   const roundsPlayed = state.history.length;
-  const totalShotsTaken = competing.reduce(
+  const totalShotsTaken = scoredRoster.reduce(
     (sum, entry) => sum + (state.shotsTaken[entry.id] ?? 0),
     0,
   );
-  const totalDares = competing.reduce(
+  const totalDares = scoredRoster.reduce(
     (sum, entry) => sum + (state.daresCompleted[entry.id] ?? 0),
     0,
   );
@@ -931,6 +942,42 @@ function computePodiumOutcome(
   };
 
   return { podium, result };
+}
+
+const NO_COMPETITORS_SUMMARY = "No competing players remain.";
+
+/**
+ * Recomputes the stored podium from the current active roster so a player
+ * kicked or demoted while the podium is showing is never left crowned or
+ * named as an award winner. Never re-emits commit_result.
+ */
+/**
+ * True when a participant actually took part in the finished match, so a post-
+ * podium role switch never inserts a brand-new late joiner / never-competing
+ * moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedDoOrDrinkMatch(state: DoOrDrinkState, participantId: string): boolean {
+  if (state.participantScores[participantId] !== undefined) return true;
+  if (state.previousRanks[participantId] !== undefined) return true;
+  if (state.daresCompleted[participantId] !== undefined) return true;
+  if (state.shotsTaken[participantId] !== undefined) return true;
+  if (state.turnOrder.includes(participantId)) return true;
+  return state.history.some(
+    (round) =>
+      round.spotlightPlayerId === participantId ||
+      round.soloResolvedByParticipantId === participantId ||
+      round.tableEntries.some((entry) => entry.playerId === participantId),
+  );
+}
+
+function refreshPodiumOutcomes(state: DoOrDrinkState): DoOrDrinkState {
+  if (state.phase !== "final_podium" || !state.podium) return state;
+  const computed = computePodiumOutcome(state).podium;
+  const summary =
+    state.podium.summary === NO_COMPETITORS_SUMMARY
+      ? NO_COMPETITORS_SUMMARY
+      : computed.summary;
+  return { ...state, podium: { ...computed, summary } };
 }
 
 function finishGame(
@@ -1050,6 +1097,9 @@ function handleResolveSolo(
   if (state.phase !== "card_active") {
     return { state, error: "No dare is active right now." };
   }
+  if (state.paused) {
+    return { state, error: "The card is paused — wait for the host to resume." };
+  }
   if (state.currentCard?.type !== "solo") {
     return { state, error: "This card is a Table-Wide card — everyone responds on their phone." };
   }
@@ -1090,6 +1140,9 @@ function handleRespondTable(
   if (state.phase !== "card_active") {
     return { state, error: "No table card is active right now." };
   }
+  if (state.paused) {
+    return { state, error: "The card is paused — wait for the host to resume." };
+  }
   if (state.currentCard?.type !== "table") {
     return { state, error: "This is a Solo Hot-Seat card — only the spotlight player answers." };
   }
@@ -1105,10 +1158,7 @@ function handleRespondTable(
   next.tableResponses = { ...next.tableResponses, [entry.id]: choice };
   const effects: GameEffect[] = [];
 
-  if (allConnectedResponded(next)) {
-    // Keep the master copy updated on `next` before scoring — closeTable reads it.
-    closeTable(next, effects, false);
-  }
+  maybeAutoCloseTable(next, effects);
   return { state: next, effects: effects.length > 0 ? effects : undefined };
 }
 
@@ -1156,8 +1206,9 @@ function handleGmNext(
     case "intro": {
       const next = cloneState(state);
       const effects: GameEffect[] = [];
-      if (!startCardRound(next, ctx, effects, { drawNewCard: false })) {
-        return { state, error: "No Do or Drink cards are available." };
+      const startError = startCardRound(next, ctx, effects, { drawNewCard: false });
+      if (startError) {
+        return { state, error: startError };
       }
       return { state: next, effects };
     }
@@ -1182,15 +1233,16 @@ function handleGmNext(
       if (getCompetingRoster(state).length === 0) {
         const next = cloneState(state);
         const effects: GameEffect[] = [];
-        finishGame(next, effects, "No competing players remain.");
+        finishGame(next, effects, NO_COMPETITORS_SUMMARY);
         return { state: next, effects };
       }
       const next = cloneState(state);
       if (next.roundIndex + 1 < next.totalRounds) {
         const effects: GameEffect[] = [{ type: "clear_all_timers" }];
         next.roundIndex += 1;
-        if (!startCardRound(next, ctx, effects, { drawNewCard: true })) {
-          return { state, error: "No Do or Drink cards are available." };
+        const startError = startCardRound(next, ctx, effects, { drawNewCard: true });
+        if (startError) {
+          return { state, error: startError };
         }
         return { state: next, effects };
       }
@@ -1231,8 +1283,9 @@ function handleGmSkipCard(
   }
 
   effects.push({ type: "clear_timer", timerId: DOORDRINK_TURN_TIMER_ID });
-  if (!startCardRound(next, ctx, effects, { drawNewCard: true })) {
-    return { state, error: "No Do or Drink cards are available." };
+  const startError = startCardRound(next, ctx, effects, { drawNewCard: true });
+  if (startError) {
+    return { state, error: startError };
   }
   return { state: next, effects };
 }
@@ -1247,15 +1300,18 @@ function handleGmPauseToggle(
   if (state.phase === "card_active" && state.config.turnSeconds > 0) {
     const next = cloneState(state);
     next.paused = !next.paused;
-    return {
-      state: next,
-      effects: [
-        {
-          type: next.paused ? "pause_timer" : "resume_timer",
-          timerId: DOORDRINK_TURN_TIMER_ID,
-        },
-      ],
-    };
+    if (next.paused) {
+      return {
+        state: next,
+        effects: [{ type: "pause_timer", timerId: DOORDRINK_TURN_TIMER_ID }],
+      };
+    }
+    const effects: GameEffect[] = [];
+    maybeAutoCloseTable(next, effects);
+    if (next.phase === "card_active") {
+      effects.unshift({ type: "resume_timer", timerId: DOORDRINK_TURN_TIMER_ID });
+    }
+    return { state: next, effects };
   }
   return { state, error: "There is no active timer to pause right now." };
 }
@@ -1305,16 +1361,20 @@ export function handleParticipantChange(
       const effects: GameEffect[] = [];
       if (existingIndex >= 0) {
         const previous = next.roster[existingIndex];
+        if (next.phase === "final_podium" && previous) {
+          incoming.competing = previous.competing;
+        }
         next.roster[existingIndex] = incoming;
-        if (incoming.competing) {
+        if (incoming.competing && next.phase !== "final_podium") {
           ensureTurnOrderMember(next, incoming.id);
         }
         if (previous?.competing && !incoming.competing) {
           dropPlayerFromCurrentRound(next, incoming.id, effects);
         }
       } else {
+        if (next.phase === "final_podium") incoming.competing = false;
         next.roster.push(incoming);
-        if (incoming.competing) {
+        if (incoming.competing && next.phase !== "final_podium") {
           ensureTurnOrderMember(next, incoming.id);
         }
       }
@@ -1326,6 +1386,12 @@ export function handleParticipantChange(
         next.spotlightPlayerId = pickNextSpotlight(next);
       }
       maybeAutoCloseTable(next, effects);
+      if (next.phase === "final_podium") {
+        return {
+          state: refreshPodiumOutcomes(next),
+          effects: effects.length > 0 ? effects : undefined,
+        };
+      }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1350,7 +1416,17 @@ export function handleParticipantChange(
       const wasCompeting = entry.competing;
       entry.isGm = event.isGm;
       entry.gmMode = event.gmMode;
-      entry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
+      const desiredCompeting = isCompetingParticipant({
+        isGm: event.isGm,
+        gmMode: event.gmMode,
+      });
+      entry.competing =
+        next.phase === "final_podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedDoOrDrinkMatch(state, entry.id)
+          ? false
+          : desiredCompeting;
       const effects: GameEffect[] = [];
 
       if (!wasCompeting && entry.competing) {
@@ -1367,7 +1443,8 @@ export function handleParticipantChange(
         dropPlayerFromCurrentRound(next, entry.id, effects);
       }
       maybeAutoCloseTable(next, effects);
-      return { state: next, effects: effects.length > 0 ? effects : undefined };
+      const withPodium = refreshPodiumOutcomes(next);
+      return { state: withPodium, effects: effects.length > 0 ? effects : undefined };
     }
 
     case "left": {
@@ -1378,7 +1455,8 @@ export function handleParticipantChange(
       const effects: GameEffect[] = [];
       dropPlayerFromCurrentRound(next, participantId, effects);
       maybeAutoCloseTable(next, effects);
-      return { state: next, effects: effects.length > 0 ? effects : undefined };
+      const withPodium = refreshPodiumOutcomes(next);
+      return { state: withPodium, effects: effects.length > 0 ? effects : undefined };
     }
 
     default:
@@ -1504,7 +1582,7 @@ export function projectState(state: DoOrDrinkState, viewer: StateViewer): DoOrDr
     : false;
 
   const competing = getCompetingRoster(state);
-  const players: DoOrDrinkPlayerPublic[] = competing.map((entry) => ({
+  const players: DoOrDrinkPlayerPublic[] = getScoredRoster(state).map((entry) => ({
     id: entry.id,
     nickname: entry.nickname,
     avatarColor: entry.avatarColor,
@@ -1512,6 +1590,7 @@ export function projectState(state: DoOrDrinkState, viewer: StateViewer): DoOrDr
     isGm: entry.isGm,
     gmMode: entry.gmMode,
     connected: entry.connected,
+    isCompeting: entry.competing,
     score: state.participantScores[entry.id] ?? 0,
     lastDelta: state.participantLastDeltas[entry.id] ?? 0,
     daresCompleted: state.daresCompleted[entry.id] ?? 0,
@@ -1530,6 +1609,7 @@ export function projectState(state: DoOrDrinkState, viewer: StateViewer): DoOrDr
 
   const canResolveSolo =
     state.phase === "card_active" &&
+    !state.paused &&
     state.currentCard?.type === "solo" &&
     isParticipant &&
     ((isSpotlight &&
@@ -1540,6 +1620,7 @@ export function projectState(state: DoOrDrinkState, viewer: StateViewer): DoOrDr
 
   const canRespondTable =
     state.phase === "card_active" &&
+    !state.paused &&
     state.currentCard?.type === "table" &&
     isParticipant &&
     viewerEntry !== undefined &&
@@ -1640,7 +1721,7 @@ export function projectState(state: DoOrDrinkState, viewer: StateViewer): DoOrDr
 
 export function getLeaderboard(state: DoOrDrinkState): LeaderboardSnapshot {
   const ranked = rankScoreEntries(
-    getCompetingRoster(state).map((entry) => ({
+    getScoredRoster(state).map((entry) => ({
       id: entry.id,
       label: entry.nickname,
       avatarColor: entry.avatarColor,

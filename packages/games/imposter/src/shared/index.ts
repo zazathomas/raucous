@@ -110,7 +110,10 @@ export type ImposterPhase = z.infer<typeof ImposterPhaseSchema>;
 
 export const ImposterActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ack_role") }),
-  z.object({ type: z.literal("next_speaker") }),
+  z.object({
+    type: z.literal("next_speaker"),
+    expectedSpeakerIndex: z.number().int().min(0).optional(),
+  }),
   z.object({ type: z.literal("submit_vote"), targetParticipantId: z.string().min(1) }),
   z.object({ type: z.literal("gm_next"), expectedPhase: ImposterPhaseSchema.optional() }),
   z.object({

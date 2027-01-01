@@ -882,7 +882,7 @@ export function TableResultList({
                   : isShot
                     ? dark
                       ? "#FFAD95"
-                      : PALETTE.terracotta
+                      : PALETTE.rust
                     : mutedColor,
                 whiteSpace: "nowrap",
                 textAlign: "right",
@@ -905,8 +905,8 @@ export function TableResultList({
 /* Leaderboard boards                                                         */
 /* -------------------------------------------------------------------------- */
 
-function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, dark: boolean, scoreless = false): CSSProperties {
+  if (!scoreless && rank === 1) {
     return {
       background: PALETTE.ochre,
       color: PALETTE.onOchre,
@@ -929,17 +929,22 @@ function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
 
 function LeaderboardRow({
   entry,
+  rank,
+  scoreless,
   unit,
   dark,
   nonAlcoholMode,
 }: {
   entry: LeaderboardEntry;
+  rank: number;
+  scoreless: boolean;
   unit: string;
   dark: boolean;
   nonAlcoholMode: boolean;
 }) {
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
+  const isGold = !scoreless && rank === 1 && entry.score > 0;
   const daresRaw = entry.meta?.daresCompleted;
   const dares = typeof daresRaw === "number" ? daresRaw : 0;
   const shotsRaw = entry.meta?.shotsTaken;
@@ -962,18 +967,18 @@ function LeaderboardRow({
         padding: dark ? "11px 14px" : "10px 12px",
         borderRadius: 16,
         background: dark
-          ? entry.rank === 1
+          ? isGold
             ? "rgba(217, 155, 38, 0.14)"
             : PALETTE.feltCardAlt
-          : entry.rank === 1
+          : isGold
             ? PALETTE.ochreSoft
             : PALETTE.cardAlt,
         border: `1px solid ${
           dark
-            ? entry.rank === 1
+            ? isGold
               ? "rgba(217, 155, 38, 0.4)"
               : PALETTE.feltBorder
-            : entry.rank === 1
+            : isGold
               ? PALETTE.ochreBorder
               : PALETTE.border
         }`,
@@ -991,10 +996,10 @@ function LeaderboardRow({
           fontSize: 13,
           fontWeight: 800,
           flexShrink: 0,
-          ...rankBadgeStyle(entry.rank, dark),
+          ...rankBadgeStyle(rank, dark, scoreless),
         }}
       >
-        {entry.rank}
+        {rank}
       </span>
 
       {entry.avatarColor && entry.avatarIcon ? (
@@ -1015,9 +1020,7 @@ function LeaderboardRow({
             whiteSpace: "nowrap",
           }}
         >
-          {entry.rank === 1 && entry.score > 0 ? (
-            <Crown size={14} color={PALETTE.ochre} strokeWidth={2.6} />
-          ) : null}
+          {isGold ? <Crown size={14} color={PALETTE.ochre} strokeWidth={2.6} /> : null}
           {entry.label}
         </div>
         {subtitleParts.length > 0 ? (
@@ -1031,15 +1034,8 @@ function LeaderboardRow({
         <span
           className="doordrink-chip doordrink-tabular tabular-nums"
           style={{
-            background: entry.delta > 0 ? "rgba(45, 122, 94, 0.18)" : "rgba(224, 90, 58, 0.16)",
-            color:
-              entry.delta > 0
-                ? dark
-                  ? "#8FE0C0"
-                  : PALETTE.sage
-                : dark
-                  ? "#FFAD95"
-                  : PALETTE.terracotta,
+            background: entry.delta > 0 ? PALETTE.sageSoft : PALETTE.terracottaSoft,
+            color: entry.delta > 0 ? "#1B5E46" : PALETTE.rust,
             border: "none",
             padding: "3px 8px",
             fontSize: 11,
@@ -1105,6 +1101,8 @@ export function StandingsBoard({
   const titleColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
   const entries = maxEntries ? leaderboard.entries.slice(0, maxEntries) : leaderboard.entries;
+  const topScore = leaderboard.entries.reduce((max, entry) => Math.max(max, entry.score), 0);
+  const scoreless = leaderboard.entries.length > 0 && topScore <= 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -1128,10 +1126,12 @@ export function StandingsBoard({
           ) : null}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
-          {entries.map((entry) => (
+          {entries.map((entry, index) => (
             <LeaderboardRow
               key={entry.id}
               entry={entry}
+              rank={scoreless ? index + 1 : entry.rank}
+              scoreless={scoreless}
               unit={leaderboard.unit}
               dark={dark}
               nonAlcoholMode={nonAlcoholMode}
@@ -1167,7 +1167,7 @@ export function AwardCard({
   const hasWinner = names.length > 0;
   const accentBg =
     accent === "sage" ? PALETTE.sage : accent === "ochre" ? PALETTE.ochre : PALETTE.crimson;
-  const iconFg = accent === "ochre" ? PALETTE.ink : "#FFFFFF";
+  const iconFg = accent === "ochre" ? "var(--g-on-ochre, #FFFFFF)" : "#FFFFFF";
   return (
     <div
       className={dark ? "doordrink-felt-card" : "doordrink-card"}

@@ -48,6 +48,19 @@ import {
   doodleDriftPromptDraftToPayload,
   doOrDrinkDraftToPayload,
   imposterDraftToPayload,
+  isBlankBanterDraft,
+  isBlankCharadesDraft,
+  isBlankDebateDraft,
+  isBlankDoodleDriftPromptDraft,
+  isBlankDoOrDrinkDraft,
+  isBlankImposterDraft,
+  isBlankLastPeekArenaDraft,
+  isBlankNaWhoDraft,
+  isBlankNpatDraft,
+  isBlankRiddleDraft,
+  isBlankSpectrumDraft,
+  isBlankTabooDraft,
+  isBlankWordShakeDraft,
   lastpeekArenaDraftToPayload,
   naWhoDraftToPayload,
   npatDraftToPayload,
@@ -442,7 +455,7 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftNpat((prev) => [...prev, ...parsed]);
+    setDraftNpat((prev) => [...prev.filter((item) => !isBlankNpatDraft(item)), ...parsed]);
     setBulkText("");
   }, [bulkText]);
 
@@ -455,7 +468,7 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftTaboo((prev) => [...prev, ...parsed]);
+    setDraftTaboo((prev) => [...prev.filter((item) => !isBlankTabooDraft(item)), ...parsed]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
 
@@ -468,7 +481,7 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftNaWho((prev) => [...prev, ...parsed]);
+    setDraftNaWho((prev) => [...prev.filter((item) => !isBlankNaWhoDraft(item)), ...parsed]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkSpice, draftCategory]);
 
@@ -481,7 +494,7 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftBanter((prev) => [...prev, ...parsed]);
+    setDraftBanter((prev) => [...prev.filter((item) => !isBlankBanterDraft(item)), ...parsed]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkRoundType, draftCategory]);
 
@@ -500,7 +513,10 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftDoOrDrink((prev) => [...prev, ...parsed]);
+    setDraftDoOrDrink((prev) => [
+      ...prev.filter((item) => !isBlankDoOrDrinkDraft(item)),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkSpice, bulkDoOrDrinkType, bulkDoOrDrinkShots, draftCategory]);
 
@@ -515,7 +531,10 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftWavelength((prev) => [...prev, ...parsed]);
+    setDraftWavelength((prev) => [
+      ...prev.filter((item) => !isBlankSpectrumDraft(item)),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
 
@@ -530,7 +549,10 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftWordShake((prev) => [...prev, ...parsed]);
+    setDraftWordShake((prev) => [
+      ...prev.filter((item) => !isBlankWordShakeDraft(item)),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkCategory, draftCategory]);
 
@@ -545,7 +567,10 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftRiddles((prev) => [...prev, ...parsed]);
+    setDraftRiddles((prev) => [
+      ...prev.filter((item) => !isBlankRiddleDraft(item)),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
 
@@ -559,12 +584,7 @@ export function usePackEditor(): PackEditorHandle {
     }
     setEditorError(null);
     setDraftLastPeekArenas((prev) => [
-      ...prev.filter(
-        (item) =>
-          item.name.trim().length > 0 ||
-          item.location.trim().length > 0 ||
-          item.flavor.trim().length > 0,
-      ),
+      ...prev.filter((item) => !isBlankLastPeekArenaDraft(item)),
       ...parsed,
     ]);
     setBulkText("");
@@ -580,12 +600,7 @@ export function usePackEditor(): PackEditorHandle {
     }
     setEditorError(null);
     setDraftDoodleDriftPrompts((prev) => [
-      ...prev.filter(
-        (item) =>
-          item.prompt.trim().length > 0 ||
-          item.decoys.some((decoy) => decoy.trim().length > 0) ||
-          item.tag.trim().length > 0,
-      ),
+      ...prev.filter((item) => !isBlankDoodleDriftPromptDraft(item)),
       ...parsed,
     ]);
     setBulkText("");
@@ -600,7 +615,10 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftDebate((prev) => [...prev, ...parsed]);
+    setDraftDebate((prev) => [
+      ...prev.filter((item) => !isBlankDebateDraft(item)),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
 
@@ -612,7 +630,10 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftImposter((prev) => [...prev, ...parsed]);
+    setDraftImposter((prev) => [
+      ...prev.filter((item) => !isBlankImposterDraft(item)),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
 
@@ -624,7 +645,10 @@ export function usePackEditor(): PackEditorHandle {
       return;
     }
     setEditorError(null);
-    setDraftCharades((prev) => [...prev, ...parsed]);
+    setDraftCharades((prev) => [
+      ...prev.filter((item) => !isBlankCharadesDraft(item)),
+      ...parsed,
+    ]);
     setBulkText("");
   }, [bulkText, bulkCategory, bulkDifficulty, draftCategory]);
 

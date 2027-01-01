@@ -537,6 +537,31 @@ describe("RIDDLES_BUILTIN_PACKS", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("Solo mode", () => {
+  it("rejects zero-width-only guesses and strips them from real answers (P3-7)", () => {
+    const { state, ctx } = startGame({
+      participants: [modGm, playerOne],
+      config: { mode: "solo", riddleCount: 2, turnSeconds: 30 },
+    });
+    expect(state.phase).toBe("answering");
+
+    const blank = act(state, ctx, p1Actor, {
+      type: "submit_answer",
+      guess: "\u200B\u200C\u200D\u2060\uFEFF",
+    });
+    expect(blank.error).toBe("Type an answer first.");
+    expect(blank.state).toBe(state);
+    expect(blank.state.phase).toBe("answering");
+
+    const r1 = currentRiddle(state);
+    const solved = act(state, ctx, p1Actor, {
+      type: "submit_answer",
+      guess: `\u200B${r1.answer}\u2060`,
+    });
+    expect(solved.error).toBeUndefined();
+    expect(solved.state.phase).toBe("reveal");
+    expect(solved.state.reveal?.outcome).toBe("solved");
+  });
+
   it("runs sequentially with wrong reveal, hint penalty, streak bonus, and finish commit", () => {
     const { state: initial, ctx } = startGame({
       participants: [modGm, playerOne],
@@ -2112,5 +2137,454 @@ describe("Riddles regression fixes", () => {
     const teamBoard = riddlesServerModule.getLeaderboard(teamState)!;
     expect(teamBoard.mode).toBe("team");
     expect(teamBoard.entries.every((entry) => entry.previousRank !== undefined)).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Unified squad & moderator invariant + leave/peek regressions               */
+/* -------------------------------------------------------------------------- */
+
+describe("Riddles unified squad/moderator invariant & leave regressions", () => {
+  it("drops a kicked zero-roster scored squad from standings, leaderboard, summary and crown", () => {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playerOne, playerTwo, playerThree, playerFour],
+      config: {
+        mode: "teams",
+        riddleCount: 3,
+        teamCount: 2,
+        teamNames: ["Naija Stars", "Lagos Lions"],
+      },
+    });
+    let state = initial;
+    expect(state.teams[0]?.memberIds).toEqual(["p1", "p3"]);
+    const r1 = currentRiddle(state);
+    const solve = act(state, ctx, p1Actor, { type: "submit_answer", guess: r1.answer });
+    expect(solve.error).toBeUndefined();
+    state = solve.state;
+    const scoredTeam = state.teams[0]!;
+    expect(scoredTeam.score).toBeGreaterThan(0);
+
+    // Kick every member of the scored squad (0-roster ghost squad).
+    for (const id of ["p1", "p3"]) {
+      state = riddlesServerModule.handleParticipantChange(ctx, state, {
+        type: "left",
+        participantId: id,
+      }).state;
+    }
+    expect(state.teams[0]?.memberIds).toEqual([]);
+
+    const board = riddlesServerModule.getLeaderboard(state)!;
+    expect(board.mode).toBe("team");
+    expect(board.entries.some((entry) => entry.id === scoredTeam.id)).toBe(false);
+    expect(playerView(state, "p2").teams.some((team) => team.id === scoredTeam.id)).toBe(
+      false,
+    );
+
+    const finished = act(state, ctx, gmActor, { type: "gm_end_game" });
+    expect(finished.error).toBeUndefined();
+    const commit = (finished.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      expect(commit.result.standings.some((row) => row.teamId === scoredTeam.id)).toBe(false);
+      expect(commit.result.standings.map((row) => row.participantId).sort()).toEqual([
+        "p2",
+        "p4",
+      ]);
+      expect(commit.result.summary).not.toContain(scoredTeam.name);
+      expect(commit.result.summary).toContain("nobody cracked");
+    }
+  });
+
+  it("excludes a 0-score moderating GM from squads, standings, leaderboard and awards in teams mode", () => {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playingGm, playerOne, playerTwo],
+      config: {
+        mode: "teams",
+        riddleCount: 3,
+        teamCount: 2,
+        teamNames: ["Squad A", "Squad B"],
+        teamAssignments: { p1: 0, p2: 0, pgm: 1 },
+      },
+    });
+    let state = initial;
+    expect(state.teams[0]?.memberIds).toEqual(["p1", "p2"]);
+    expect(state.teams[1]?.memberIds).toEqual(["pgm"]);
+    const ghostTeam = state.teams[1]!;
+
+    // Playing GM switches to Moderating without ever scoring.
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(state.roster.pgm).toBeDefined();
+    expect(state.players.pgm?.score ?? 0).toBe(0);
+
+    const p1View = playerView(state, "p1");
+    expect(p1View.players.some((player) => player.participantId === "pgm")).toBe(false);
+    expect(p1View.teams.some((team) => team.id === ghostTeam.id)).toBe(false);
+
+    const r1 = currentRiddle(state);
+    const solve = act(state, ctx, p1Actor, { type: "submit_answer", guess: r1.answer });
+    expect(solve.error).toBeUndefined();
+    state = solve.state;
+
+    const board = riddlesServerModule.getLeaderboard(state)!;
+    expect(board.entries.some((entry) => entry.id === ghostTeam.id)).toBe(false);
+    expect(board.entries[0]?.teamId).toBe(state.teams[0]?.id);
+
+    const finished = act(state, ctx, gmActor, { type: "gm_end_game" });
+    const commit = (finished.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      expect(commit.result.standings.every((row) => row.teamId === state.teams[0]?.id)).toBe(
+        true,
+      );
+      expect(commit.result.standings.some((row) => row.participantId === "pgm")).toBe(false);
+      expect(commit.result.summary).toContain("Squad A");
+      expect(commit.result.summary).not.toContain("Squad B");
+    }
+    expect(state.awards.some((award) => award.winnerName === "Player Host")).toBe(false);
+  });
+
+  it("keeps a scored still-in-room former player consistent across leaderboard, summaries, standings and awards when they switch to Moderating", () => {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playingGm, playerOne],
+      config: { mode: "free_for_all", riddleCount: 3, turnSeconds: 30 },
+    });
+    let state = initial;
+    const r1 = currentRiddle(state);
+    const solve = act(state, ctx, playingGmActor, { type: "submit_answer", guess: r1.answer });
+    expect(solve.error).toBeUndefined();
+    state = solve.state;
+    const earnedScore = state.players.pgm?.score ?? 0;
+    expect(earnedScore).toBeGreaterThan(0);
+
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(state.roster.pgm?.gmMode).toBe("moderating");
+
+    const p1View = playerView(state, "p1");
+    expect(
+      p1View.players.find((player) => player.participantId === "pgm")?.score,
+    ).toBe(earnedScore);
+    expect(p1View.players.some((player) => player.participantId === "gm")).toBe(false);
+
+    const board = riddlesServerModule.getLeaderboard(state)!;
+    expect(board.entries.find((entry) => entry.id === "pgm")?.score).toBe(earnedScore);
+    expect(board.entries.some((entry) => entry.id === "gm")).toBe(false);
+
+    const finished = act(state, ctx, gmActor, { type: "gm_end_game" });
+    state = finished.state;
+    const commit = (finished.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      expect(
+        commit.result.standings.find((row) => row.participantId === "pgm")?.rawScore,
+      ).toBe(earnedScore);
+      expect(commit.result.standings.some((row) => row.participantId === "gm")).toBe(false);
+      expect(commit.result.summary).toContain("Player Host");
+    }
+    expect(state.awards.some((award) => award.winnerName === "Player Host")).toBe(true);
+    expect(state.awards.some((award) => award.winnerName === "Host")).toBe(false);
+  });
+
+  it("never places a 0-score moderating GM in a solo leaderboard after switching from Playing", () => {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playingGm, playerOne],
+      config: { mode: "solo", riddleCount: 2, turnSeconds: 30 },
+    });
+    let state = initial;
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const board = riddlesServerModule.getLeaderboard(state)!;
+    expect(board.entries.map((entry) => entry.id)).toEqual(["p1"]);
+    expect(playerView(state, "p1").players.map((player) => player.participantId)).toEqual([
+      "p1",
+    ]);
+  });
+
+  it("clears the anti-peek lock for the sole solo player but keeps it when other competitors exist", () => {
+    const solo = startGame({
+      participants: [playingGm],
+      config: { mode: "solo", riddleCount: 3, turnSeconds: 30 },
+      now: 1_000,
+    });
+    let state = solo.state;
+    const ctx = solo.ctx;
+    const r1 = currentRiddle(state);
+
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(state.paused).toBe(true);
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(state.riddleModeratedByIds).not.toContain("pgm");
+
+    const resumed = act(state, ctx, playingGmActor, { type: "gm_pause_toggle" });
+    expect(resumed.error).toBeUndefined();
+    state = resumed.state;
+    expect(playerView(state, "pgm", true, "playing").canAnswerNow).toBe(true);
+    const answer = act(state, ctx, playingGmActor, {
+      type: "submit_answer",
+      guess: r1.answer,
+    });
+    expect(answer.error).toBeUndefined();
+
+    // With another competing player present, switching back remains anti-peek blocked.
+    const multi = startGame({
+      participants: [modGm, playerOne, playingGm],
+      config: { mode: "solo", riddleCount: 3, turnSeconds: 30 },
+      now: 1_000,
+    });
+    let multiState = multi.state;
+    const multiCtx = multi.ctx;
+    const holderId = multiState.activeParticipantId!;
+    const holder = multiState.roster[holderId]!;
+    const holderActor: GameActor = {
+      participantId: holderId,
+      isGm: holder.isGm,
+      gmMode: holder.gmMode,
+    };
+    multiState = riddlesServerModule.handleParticipantChange(multiCtx, multiState, {
+      type: "gm_changed",
+      participantId: holderId,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    multiState = riddlesServerModule.handleParticipantChange(multiCtx, multiState, {
+      type: "gm_changed",
+      participantId: holderId,
+      isGm: holder.isGm,
+      gmMode: "playing",
+    }).state;
+    expect(multiState.riddleModeratedByIds).toContain(holderId);
+    const multiResumed = act(multiState, multiCtx, gmActor, { type: "gm_pause_toggle" });
+    multiState = multiResumed.state;
+    const blocked = act(multiState, multiCtx, holderActor, {
+      type: "submit_answer",
+      guess: currentRiddle(multiState).answer,
+    });
+    expect(blocked.error).toBe(
+      "You moderated this riddle — you'll rejoin on the next riddle.",
+    );
+  });
+
+  it("prunes departed attempts on leave and rejects stale override without creating ghost player records", () => {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playerOne, playerTwo],
+      config: { mode: "free_for_all", riddleCount: 2, turnSeconds: 30 },
+      now: 1_000,
+    });
+    let state = initial;
+    state = act(state, ctx, p1Actor, { type: "submit_answer", guess: "banana" }).state;
+    const p1AttemptId = state.attempts.find((a) => a.participantId === "p1")?.id ?? "";
+    expect(p1AttemptId.length).toBeGreaterThan(0);
+    state = act(state, ctx, p2Actor, { type: "submit_answer", guess: "plantain" }).state;
+    ctx.now = 40_000;
+    state = riddlesServerModule.handleTimer(ctx, state, RIDDLES_TIMER_ID).state;
+    expect(state.phase).toBe("reveal");
+
+    state = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "left",
+      participantId: "p1",
+    }).state;
+    expect(state.attempts.some((attempt) => attempt.participantId === "p1")).toBe(false);
+    expect(state.attempts.some((attempt) => attempt.participantId === "p2")).toBe(true);
+    expect(
+      playerView(state, "p2").attempts.some((attempt) => attempt.participantId === "p1"),
+    ).toBe(false);
+
+    const override = act(state, ctx, gmActor, {
+      type: "gm_override_accept",
+      attemptId: p1AttemptId,
+    });
+    expect(override.error).toBeDefined();
+    expect(override.state.players.p1).toBeUndefined();
+    expect(Object.keys(override.state.players).sort()).toEqual(["p2"]);
+
+    // A departed solver also loses their reveal winner attribution.
+    const solved = startGame({
+      participants: [modGm, playerOne, playerTwo],
+      config: { mode: "free_for_all", riddleCount: 2, turnSeconds: 30 },
+      now: 1_000,
+    });
+    let solvedState = solved.state;
+    const r1 = currentRiddle(solvedState);
+    solvedState = act(solvedState, solved.ctx, p1Actor, {
+      type: "submit_answer",
+      guess: r1.answer,
+    }).state;
+    expect(solvedState.reveal?.winnerParticipantId).toBe("p1");
+    solvedState = riddlesServerModule.handleParticipantChange(solved.ctx, solvedState, {
+      type: "left",
+      participantId: "p1",
+    }).state;
+    expect(solvedState.reveal?.winnerParticipantId).toBeNull();
+    expect(solvedState.attempts).toEqual([]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 6 regressions                                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("Riddle Me This Round 6 regressions", () => {
+  it("R6-06: refreshes stored awards and summary when a podium player is kicked or changes role", () => {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playerOne, playerTwo],
+      config: { mode: "free_for_all", riddleCount: 2, turnSeconds: 30 },
+    });
+    let state = initial;
+    const r1 = currentRiddle(state);
+    const solve = act(state, ctx, p1Actor, { type: "submit_answer", guess: r1.answer });
+    expect(solve.error).toBeUndefined();
+    state = solve.state;
+    expect(state.players.p1?.score ?? 0).toBeGreaterThan(0);
+
+    const ended = act(state, ctx, gmActor, { type: "gm_end_game" });
+    expect(ended.error).toBeUndefined();
+    state = ended.state;
+    expect(state.phase).toBe("finished");
+    expect(state.summaryText ?? "").toContain("Ada");
+    expect(state.awards.some((award) => award.winnerName === "Ada")).toBe(true);
+
+    // Kick the champion while the podium is showing.
+    const kicked = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "left",
+      participantId: "p1",
+    });
+    expect((kicked.effects ?? []).some((effect) => effect.type === "commit_result")).toBe(false);
+    expect(kicked.state.phase).toBe("finished");
+    expect(kicked.state.summaryText ?? "").not.toContain("Ada");
+    expect(kicked.state.summaryText ?? "").toContain("nobody cracked");
+    expect(kicked.state.awards).toEqual([]);
+    expect(
+      JSON.stringify({ awards: kicked.state.awards, summaryText: kicked.state.summaryText }),
+    ).not.toContain("Ada");
+
+    // A 0-score player switching to moderating refreshes without re-committing.
+    const gmChanged = riddlesServerModule.handleParticipantChange(ctx, kicked.state, {
+      type: "gm_changed",
+      participantId: "p2",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(
+      (gmChanged.effects ?? []).some((effect) => effect.type === "commit_result"),
+    ).toBe(false);
+    expect(gmChanged.state.phase).toBe("finished");
+    expect(gmChanged.state.awards).toEqual([]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & refresh (QA7-02, R7-02)                           */
+/* -------------------------------------------------------------------------- */
+
+describe("Riddle Me This post-podium roster guards", () => {
+  function playToPodium() {
+    const { state: initial, ctx } = startGame({
+      participants: [modGm, playerOne, playerTwo],
+      config: { mode: "free_for_all", riddleCount: 3, turnSeconds: 30 },
+    });
+    const r1 = currentRiddle(initial);
+    const solve = act(initial, ctx, p1Actor, { type: "submit_answer", guess: r1.answer });
+    expect(solve.error).toBeUndefined();
+    const finished = act(solve.state, ctx, gmActor, { type: "gm_end_game" });
+    expect(finished.error).toBeUndefined();
+    expect(finished.state.phase).toBe("finished");
+    return { ctx, state: finished.state };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { ctx, state } = playToPodium();
+    const late = makeParticipant({
+      id: "late",
+      nickname: "Late",
+      avatarColor: "rust",
+      avatarIcon: "op_blitz",
+    });
+    const joined = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "joined",
+      participant: late,
+    }).state;
+    expect(joined.roster.late).toBeDefined();
+    expect(joined.players.late).toBeUndefined();
+    expect(riddlesServerModule.getLeaderboard(joined)?.entries.map((e) => e.id)).not.toContain(
+      "late",
+    );
+
+    const updated = riddlesServerModule.handleParticipantChange(ctx, joined, {
+      type: "profile_updated",
+      participant: makeParticipant({ id: "late2", nickname: "Late Two" }),
+    }).state;
+    expect(updated.players.late2).toBeUndefined();
+    expect(riddlesServerModule.getLeaderboard(updated)?.entries.map((e) => e.id)).not.toContain(
+      "late2",
+    );
+
+    const gmPlaying = riddlesServerModule.handleParticipantChange(ctx, updated, {
+      type: "gm_changed",
+      participantId: "gm",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.players.gm).toBeUndefined();
+    expect(riddlesServerModule.getLeaderboard(gmPlaying)?.entries.map((e) => e.id)).not.toContain(
+      "gm",
+    );
+  });
+
+  it("refreshes stored awards and summary on profile_updated during finished without re-committing", () => {
+    const { ctx, state } = playToPodium();
+    expect(state.summaryText).toContain("Ada");
+    const renamed = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "profile_updated",
+      participant: { ...playerOne, nickname: "Ada Lovelace" },
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.summaryText).toContain("Ada Lovelace");
+  });
+
+  it("keeps a real 0-score solo competitor through Playing -> Moderating -> Playing at the finished podium", () => {
+    const { ctx, state } = playToPodium();
+    expect(riddlesServerModule.getLeaderboard(state)?.entries.map((e) => e.id)).toContain("p2");
+    const moderating = riddlesServerModule.handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "p2",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(
+      riddlesServerModule.getLeaderboard(moderating)?.entries.map((e) => e.id),
+    ).not.toContain("p2");
+    const restored = riddlesServerModule.handleParticipantChange(ctx, moderating, {
+      type: "gm_changed",
+      participantId: "p2",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(riddlesServerModule.getLeaderboard(restored)?.entries.map((e) => e.id)).toContain("p2");
+    expect(
+      playerView(restored, "p2").players.map((player) => player.participantId),
+    ).toContain("p2");
   });
 });

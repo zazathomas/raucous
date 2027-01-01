@@ -65,12 +65,16 @@ import {
 import { useClubAuth } from "../context/ClubAuthContext";
 import { useRoomSocket } from "../hooks/useRoomSocket";
 import { fetchPacks, pairTvWithRoom } from "../lib/api";
+import { copyTextToClipboard } from "../lib/clipboard";
 import {
   GAME_MANIFESTS,
   getEffectiveManifestCopy,
   getGameManifest,
   useClientGameModule,
 } from "../lib/games";
+import { hasPriorHistoryEntry, planLeaveNavigation } from "../lib/historyNavigation";
+import { advanceRoomControlsSync } from "../lib/roomControlsSync";
+import type { RoomControlsSyncCursor } from "../lib/roomControlsSync";
 import { clearRoomSession, getRoomSession, saveIdentity, saveRoomSession } from "../lib/storage";
 import type { StoredClubAuth, StoredRoomSession } from "../lib/storage";
 
@@ -79,7 +83,7 @@ const PackWorkshopModal = lazy(() =>
 );
 
 const INPUT_CLASS =
-  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone/60 focus:border-terracotta focus:outline-none";
+  "w-full rounded-2xl border-2 border-line-strong bg-cream px-4 py-3 text-base font-semibold text-ink placeholder:font-medium placeholder:text-stone focus:border-terracotta focus:outline-none";
 
 const SEG_ACTIVE =
   "flex-1 rounded-xl border border-line bg-card px-3 py-2.5 text-sm font-bold text-ink shadow-sm";
@@ -164,6 +168,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   );
   const [packs, setPacks] = useState<ContentPackMeta[]>([]);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const copyInviteTimerRef = useRef<number | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [kickConfirmId, setKickConfirmId] = useState<string | null>(null);
@@ -185,6 +190,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   const draftConfigGameIdRef = useRef<string | null>(null);
   const baseConfigRef = useRef<unknown>(null);
   const historyGuardPushedRef = useRef(false);
+  const pendingLeavePathRef = useRef<string | null>(null);
 
   const [editNickname, setEditNickname] = useState("");
   const [editColor, setEditColor] = useState<AvatarColorId>(DEFAULT_AVATAR_COLOR_ID);
@@ -192,6 +198,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   const [roomNameDraft, setRoomNameDraft] = useState("");
   const [scoringDraft, setScoringDraft] = useState<SessionScoringMode>("placement");
   const [profileSaved, setProfileSaved] = useState(false);
+  const controlsSyncCursorRef = useRef<RoomControlsSyncCursor>({ wasOpen: false, selfId: null });
 
   const [tvCodeDraft, setTvCodeDraft] = useState("");
   const [tvPairBusy, setTvPairBusy] = useState(false);
@@ -237,11 +244,16 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   const queryGameManifest = getGameManifest(searchParams.get("game"));
   const selectedGameId = room?.selectedGameId ?? GAME_MANIFESTS[0]?.id ?? null;
   const selectedManifest = getGameManifest(selectedGameId) ?? null;
-  const { module: selectedModule, loading: selectedModuleLoading } =
-    useClientGameModule(selectedGameId);
-  const { module: activeModule, loading: activeModuleLoading } = useClientGameModule(
-    activeGame?.gameId ?? null,
-  );
+  const {
+    module: selectedModule,
+    loading: selectedModuleLoading,
+    error: selectedModuleError,
+  } = useClientGameModule(selectedGameId);
+  const {
+    module: activeModule,
+    loading: activeModuleLoading,
+    error: activeModuleError,
+  } = useClientGameModule(activeGame?.gameId ?? null);
   const autoSelectedRef = useRef(false);
   const queryGameAppliedRef = useRef(false);
 
@@ -275,6 +287,15 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
 
   // Tick every second while the sole GM is offline so players can claim host.
   const gmDisconnectedSince = room?.allGmsDisconnectedSince ?? null;
+  const gmClaimGraceMs = room?.gmClaimGraceMs ?? 30_000;
+  // Local offset against the server clock so the rescue countdown doesn't drift
+  // with a phone's skewed clock (allGmsDisconnectedSince is server time).
+  const serverClockNow = room?.serverNow ?? snapshot?.serverNow ?? null;
+  const serverClockOffsetRef = useRef(0);
+  useEffect(() => {
+    if (serverClockNow === null) return;
+    serverClockOffsetRef.current = serverClockNow - Date.now();
+  }, [serverClockNow]);
   useEffect(() => {
     if (isGm || gmDisconnectedSince === null) return;
     setGmTick(Date.now());
@@ -330,10 +351,18 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
   }, [closeRoomArmed]);
 
   useEffect(() => {
-    if (room?.status !== "in_game") {
-      setEndGameArmed(false);
-      setBackSheetOpen(false);
+    if (room?.status === "in_game") return;
+    setEndGameArmed(false);
+    setBackSheetOpen(false);
+    // Leaving in_game (game ended, room closed, etc.) — pop the guard entry we
+    // pushed so it never lingers in history and bounces Back into the room.
+    if (historyGuardPushedRef.current) {
       historyGuardPushedRef.current = false;
+      try {
+        window.history.back();
+      } catch {
+        /* ignore */
+      }
     }
   }, [room?.status]);
 
@@ -436,33 +465,88 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
     if (room?.status !== "in_game") return;
     if (!historyGuardPushedRef.current) {
       try {
-        window.history.pushState({ raucousInGameGuard: true, code }, "");
+        const currentState =
+          window.history.state && typeof window.history.state === "object"
+            ? (window.history.state as Record<string, unknown>)
+            : {};
+        window.history.pushState({ ...currentState, raucousInGameGuard: true, code }, "");
         historyGuardPushedRef.current = true;
       } catch {
         /* ignore */
       }
     }
+  }, [room?.status, code]);
+
+  // Single popstate listener: intercepts in-game Back, and also completes an
+  // intentional unwind (history.back()) by replacing the room entry with the
+  // target route so Back from Home never bounces into the room again.
+  //
+  // A foreground takeover (the wheel spin or the mid-game Back sheet) dismisses
+  // any open sheets first so only one dialog — and one focus trap — is on top.
+  const closeCompetingSheets = useCallback(() => {
+    setLeaderboardOpen(false);
+    setControlsOpen(false);
+    setRulesOpen(false);
+    setShareOpen(false);
+    setEndGameSheetOpen(false);
+    setPackWorkshopOpen(false);
+    setClubModalOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!activeWheelSpin) return;
+    closeCompetingSheets();
+  }, [activeWheelSpin, closeCompetingSheets]);
+
+  useEffect(() => {
     const handlePopState = () => {
+      const leaveTarget = pendingLeavePathRef.current;
+      if (leaveTarget !== null) {
+        pendingLeavePathRef.current = null;
+        navigate(leaveTarget, { replace: true });
+        return;
+      }
       if (!historyGuardPushedRef.current) return;
       try {
-        window.history.pushState({ raucousInGameGuard: true, code }, "");
+        const currentState =
+          window.history.state && typeof window.history.state === "object"
+            ? (window.history.state as Record<string, unknown>)
+            : {};
+        window.history.pushState({ ...currentState, raucousInGameGuard: true, code }, "");
       } catch {
         /* ignore */
       }
+      closeCompetingSheets();
       setBackSheetOpen(true);
     };
     window.addEventListener("popstate", handlePopState);
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-    };
-  }, [room?.status, code]);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [code, navigate, closeCompetingSheets]);
+
+  const leaveRoomTo = useCallback(
+    (target: string) => {
+      setBackSheetOpen(false);
+      setControlsOpen(false);
+      const hadGuard = historyGuardPushedRef.current;
+      const plan = planLeaveNavigation(target, hadGuard, hasPriorHistoryEntry());
+      if (hadGuard) historyGuardPushedRef.current = false;
+      if (plan.mode === "unwind") {
+        pendingLeavePathRef.current = target;
+        try {
+          window.history.go(-plan.steps);
+          return;
+        } catch {
+          pendingLeavePathRef.current = null;
+        }
+      }
+      navigate(target, { replace: true });
+    },
+    [navigate],
+  );
 
   const handleGoHomeKeepSeat = useCallback(() => {
-    historyGuardPushedRef.current = false;
-    setBackSheetOpen(false);
-    setControlsOpen(false);
-    navigate("/");
-  }, [navigate]);
+    leaveRoomTo("/");
+  }, [leaveRoomTo]);
 
   const handleHeaderBackClick = useCallback(() => {
     if (room?.status === "in_game") {
@@ -474,32 +558,47 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
 
   const handleCopyInviteLink = useCallback(async () => {
     const url = `${window.location.origin}/?code=${encodeURIComponent(code)}`;
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      // Clipboard permissions can fail in embedded browsers; still show feedback.
-    }
+    const copied = await copyTextToClipboard(url);
+    if (!copied) return;
     setCopiedInvite(true);
-    window.setTimeout(() => setCopiedInvite(false), 2000);
+    if (copyInviteTimerRef.current !== null) {
+      window.clearTimeout(copyInviteTimerRef.current);
+    }
+    copyInviteTimerRef.current = window.setTimeout(() => {
+      copyInviteTimerRef.current = null;
+      setCopiedInvite(false);
+    }, 2000);
   }, [code]);
 
   useEffect(() => {
-    if (!controlsOpen || !selfParticipant || !room) return;
+    const selfId = selfParticipant?.id ?? null;
+    const { cursor, shouldSync } = advanceRoomControlsSync(
+      controlsSyncCursorRef.current,
+      controlsOpen,
+      selfId,
+    );
+    controlsSyncCursorRef.current = cursor;
+    if (!shouldSync || !controlsOpen || !selfParticipant || !room) return;
     setEditNickname(selfParticipant.nickname);
     setEditColor(selfParticipant.avatarColor);
     setEditIcon(selfParticipant.avatarIcon);
     setRoomNameDraft(room.name);
     setScoringDraft(room.sessionScoringMode);
+  }, [controlsOpen, selfParticipant, room]);
+
+  useEffect(() => {
+    if (controlsOpen) return;
     setProfileSaved(false);
-  }, [
-    controlsOpen,
-    selfParticipant?.id,
-    selfParticipant?.nickname,
-    selfParticipant?.avatarColor,
-    selfParticipant?.avatarIcon,
-    room?.name,
-    room?.sessionScoringMode,
-  ]);
+  }, [controlsOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (copyInviteTimerRef.current !== null) {
+        window.clearTimeout(copyInviteTimerRef.current);
+        copyInviteTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const openLeaderboard = useCallback((tab: LeaderboardTab) => {
     setLeaderboardTab(tab);
@@ -522,7 +621,12 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
 
   const handleClearSeatAndRejoin = () => {
     clearRoomSession(code);
-    navigate(`/join/${code}`, { replace: true });
+    leaveRoomTo(`/join/${code}`);
+  };
+
+  const handleFreshRoomCode = () => {
+    clearRoomSession(code);
+    leaveRoomTo("/join");
   };
 
   /* --------------------------- Room closed by host -------------------------- */
@@ -547,7 +651,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
               variant="primary"
               size="lg"
               fullWidth
-              onClick={() => navigate("/")}
+              onClick={() => leaveRoomTo("/")}
             >
               Go Home
             </Button>
@@ -580,7 +684,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
               variant="primary"
               size="lg"
               fullWidth
-              onClick={() => navigate("/")}
+              onClick={() => leaveRoomTo("/")}
             >
               Go Home
             </Button>
@@ -613,21 +717,33 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                     : "We couldn't find your seat in this room anymore. Grab a new one below.")}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="primary"
-              size="lg"
-              fullWidth
-              onClick={handleClearSeatAndRejoin}
-            >
-              Clear saved seat &amp; rejoin
-            </Button>
+            {errorCode === "ROOM_NOT_FOUND" ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                fullWidth
+                onClick={handleFreshRoomCode}
+              >
+                Enter a Fresh Room Code
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                fullWidth
+                onClick={handleClearSeatAndRejoin}
+              >
+                Clear saved seat &amp; rejoin
+              </Button>
+            )}
             <Button
               type="button"
               variant="secondary"
               size="lg"
               fullWidth
-              onClick={() => navigate("/")}
+              onClick={() => leaveRoomTo("/")}
             >
               Go Home
             </Button>
@@ -671,7 +787,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => navigate("/")}
+              onClick={() => leaveRoomTo("/")}
             >
               <ArrowLeft size={15} /> Back Home
             </Button>
@@ -891,8 +1007,13 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
         : activeGame.manifest.rules ?? getGameManifest(activeGame.gameId)?.rules ?? []
       : [];
   const gmElapsedMs =
-    gmDisconnectedSince !== null ? Math.max(0, gmTick - gmDisconnectedSince) : 0;
-  const gmClaimRemainingSeconds = Math.max(1, Math.ceil((30_000 - gmElapsedMs) / 1000));
+    gmDisconnectedSince !== null
+      ? Math.max(0, gmTick + serverClockOffsetRef.current - gmDisconnectedSince)
+      : 0;
+  const gmClaimRemainingSeconds = Math.max(
+    1,
+    Math.ceil((gmClaimGraceMs - gmElapsedMs) / 1000),
+  );
   const showGmRescueBanner = !isGm && gmDisconnectedSince !== null;
 
   return (
@@ -987,23 +1108,25 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
         }`}
       >
         {showGmRescueBanner ? (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-ochre/50 bg-ochre-soft px-3.5 py-3 text-[#6E4C0A]"
-          >
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-ochre/50 bg-ochre-soft px-3.5 py-3 text-[#6E4C0A]">
+            {gmElapsedMs >= gmClaimGraceMs ? (
+              <span role="status" className="sr-only">
+                Game Master disconnected. You can claim host now.
+              </span>
+            ) : null}
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold leading-tight">
-                {gmElapsedMs < 30_000
+              <p className="tabular-nums text-sm font-bold leading-tight">
+                {gmElapsedMs < gmClaimGraceMs
                   ? `Game Master disconnected — you can claim host in ${gmClaimRemainingSeconds}s`
                   : "Game Master disconnected"}
               </p>
-              <p className="mt-0.5 text-[11px] font-medium leading-snug opacity-80">
-                {gmElapsedMs < 30_000
+              <p className="mt-0.5 text-[11px] font-medium leading-snug">
+                {gmElapsedMs < gmClaimGraceMs
                   ? "Hang tight — if the host doesn't return, you can take over as GM."
                   : "No GM has come back. Claim host to pick games and keep the night going."}
               </p>
             </div>
-            {gmElapsedMs >= 30_000 ? (
+            {gmElapsedMs >= gmClaimGraceMs ? (
               <Button
                 type="button"
                 variant="primary"
@@ -1124,6 +1247,35 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                   startLabel={`Start ${selectedManifest.name}`}
                 />
               </ErrorBoundary>
+            ) : selectedModuleError && !selectedModule ? (
+              <Card className="space-y-3 text-center">
+                <div role="alert" className="space-y-3">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-terracotta-soft text-terracotta">
+                    <RefreshCw size={24} />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-ink">
+                      Couldn&apos;t load {selectedManifest.name} setup
+                    </h2>
+                    <p className="mt-1 text-sm font-medium text-stone">
+                      The setup panel didn&apos;t finish downloading. Check your connection and
+                      reload — your room is still safe.
+                    </p>
+                    <p className="mt-2 truncate font-mono text-xs text-stone">
+                      {selectedModuleError}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  onClick={() => window.location.reload()}
+                >
+                  <RefreshCw size={16} /> Retry / Reload
+                </Button>
+              </Card>
             ) : null}
           </div>
         ) : null}
@@ -1371,7 +1523,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                           {participant.clubHandle ? (
                             <span className="truncate">@{participant.clubHandle}</span>
                           ) : (
-                            <span className="text-stone/70">Guest</span>
+                            <span className="text-stone">Guest</span>
                           )}
                           <span aria-hidden="true">·</span>
                           <span className="tabular-nums">{participant.sessionPoints} pts</span>
@@ -1557,7 +1709,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                             <span className="font-display line-clamp-2 text-[13px] font-bold leading-snug text-ink">
                               {manifest.name}
                             </span>
-                            <span className="mt-0.5 block text-[10px] font-bold uppercase tracking-wide text-stone/80">
+                            <span className="mt-0.5 block text-[10px] font-bold uppercase tracking-wide text-stone">
                               {manifest.minPlayers === manifest.maxPlayers
                                 ? `${manifest.minPlayers} players`
                                 : `${manifest.minPlayers}–${manifest.maxPlayers} players`}
@@ -1841,6 +1993,44 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                   />
                 </ErrorBoundary>
               )
+            ) : activeModuleError && !activeModule ? (
+              <Card className="space-y-3 text-center">
+                <div role="alert" className="space-y-3">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-terracotta-soft text-terracotta">
+                    <RefreshCw size={26} />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-ink">
+                      Couldn&apos;t load {activeGame.manifest.name}
+                    </h2>
+                    <p className="mt-1 text-sm font-medium text-stone">
+                      The game board didn&apos;t finish downloading. Check your connection and
+                      reload to jump back in — your room and scores are safe.
+                    </p>
+                    <p className="mt-2 truncate font-mono text-xs text-stone">
+                      {activeModuleError}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  onClick={() => window.location.reload()}
+                >
+                  <RefreshCw size={16} /> Retry / Reload
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  onClick={() => openLeaderboard("game")}
+                >
+                  <Trophy size={16} /> View Leaderboard
+                </Button>
+              </Card>
             ) : (
               <Card className="space-y-3 text-center">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-terracotta-soft text-terracotta">
@@ -1888,7 +2078,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
               variant="primary"
               size="md"
               fullWidth
-              onClick={() => navigate("/")}
+              onClick={() => leaveRoomTo("/")}
             >
               Go Home
             </Button>
@@ -2057,7 +2247,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                 }
                 placeholder="TV CODE"
                 aria-label="TV pairing code"
-                className="font-display min-w-0 flex-1 rounded-xl border-2 border-line-strong bg-card px-3 py-2 text-center text-base font-black uppercase tracking-[0.22em] text-ink placeholder:text-stone/40 focus:border-terracotta focus:outline-none"
+                className="font-display min-w-0 flex-1 rounded-xl border-2 border-line-strong bg-card px-3 py-2 text-center text-base font-black uppercase tracking-[0.22em] text-ink placeholder:text-stone focus:border-terracotta focus:outline-none"
               />
               <Button
                 type="submit"
@@ -2387,7 +2577,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
             <div className="space-y-1.5">
               <label
                 htmlFor="room-edit-nickname"
-                className="text-[11px] font-bold uppercase tracking-wider text-stone/80"
+                className="text-[11px] font-bold uppercase tracking-wider text-stone"
               >
                 Nickname
               </label>
@@ -2507,7 +2697,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
               <div className="space-y-1.5">
                 <label
                   htmlFor="room-edit-name"
-                  className="text-[11px] font-bold uppercase tracking-wider text-stone/80"
+                  className="text-[11px] font-bold uppercase tracking-wider text-stone"
                 >
                   Room Name
                 </label>
@@ -2520,7 +2710,7 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-stone/80">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-stone">
                   Session Scoring
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -2634,7 +2824,6 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                   fullWidth
                   data-armed-confirm="close-room"
                   onClick={() => {
-                    historyGuardPushedRef.current = false;
                     send({ type: "room:close_room" });
                     setCloseRoomArmed(false);
                     setControlsOpen(false);
@@ -2670,9 +2859,8 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                 size="md"
                 fullWidth
                 onClick={() => {
-                  historyGuardPushedRef.current = false;
                   clearRoomSession(code);
-                  navigate("/");
+                  leaveRoomTo("/");
                 }}
               >
                 <LogOut size={16} /> Tap Again to Forget Seat &amp; Leave
@@ -2767,7 +2955,6 @@ function RoomSessionView({ code, session }: { code: string; session: StoredRoomS
                 fullWidth
                 data-armed-confirm="close-room"
                 onClick={() => {
-                  historyGuardPushedRef.current = false;
                   send({ type: "room:close_room" });
                   setCloseRoomArmed(false);
                   setBackSheetOpen(false);

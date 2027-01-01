@@ -14,16 +14,19 @@ export type Difficulty = z.infer<typeof DifficultySchema>;
 export const TriviaQuestionTypeSchema = z.enum(["multiple_choice", "true_false", "open_text"]);
 export type TriviaQuestionType = z.infer<typeof TriviaQuestionTypeSchema>;
 
+const PACK_ID_MAX = 128;
+const PACK_CATEGORY_MAX = 120;
+
 export const TriviaQuestionSchema = z.object({
-  id: z.string(),
+  id: z.string().max(PACK_ID_MAX),
   type: TriviaQuestionTypeSchema,
-  prompt: z.string().min(1),
-  options: z.array(z.string()).optional(),
+  prompt: z.string().min(1).max(600),
+  options: z.array(z.string().max(200)).max(8).optional(),
   correctIndex: z.number().int().optional(),
   correctBool: z.boolean().optional(),
-  acceptedAnswers: z.array(z.string()).optional(),
-  explanation: z.string().optional(),
-  category: z.string().optional(),
+  acceptedAnswers: z.array(z.string().max(200)).max(20).optional(),
+  explanation: z.string().max(600).optional(),
+  category: z.string().max(PACK_CATEGORY_MAX).optional(),
   difficulty: DifficultySchema.default("medium"),
   pointsMultiplier: z.number().positive().optional(),
 });
@@ -34,11 +37,11 @@ export type TriviaQuestion = z.infer<typeof TriviaQuestionSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const CharadesPromptSchema = z.object({
-  id: z.string(),
-  text: z.string().min(1),
-  category: z.string().min(1),
+  id: z.string().max(PACK_ID_MAX),
+  text: z.string().min(1).max(300),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   difficulty: DifficultySchema.default("medium"),
-  hint: z.string().optional(),
+  hint: z.string().max(300).optional(),
 });
 export type CharadesPrompt = z.infer<typeof CharadesPromptSchema>;
 
@@ -47,11 +50,11 @@ export type CharadesPrompt = z.infer<typeof CharadesPromptSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const ImposterWordSchema = z.object({
-  id: z.string(),
-  word: z.string().min(1),
-  category: z.string().min(1),
+  id: z.string().max(PACK_ID_MAX),
+  word: z.string().min(1).max(120),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   difficulty: DifficultySchema.default("medium"),
-  hint: z.string().optional(),
+  hint: z.string().max(300).optional(),
 });
 export type ImposterWord = z.infer<typeof ImposterWordSchema>;
 
@@ -60,11 +63,11 @@ export type ImposterWord = z.infer<typeof ImposterWordSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const DebateTopicSchema = z.object({
-  id: z.string(),
-  motion: z.string().min(1),
-  category: z.string().min(1),
+  id: z.string().max(PACK_ID_MAX),
+  motion: z.string().min(1).max(500),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   difficulty: DifficultySchema.default("medium"),
-  context: z.string().optional(),
+  context: z.string().max(800).optional(),
 });
 export type DebateTopic = z.infer<typeof DebateTopicSchema>;
 
@@ -73,10 +76,10 @@ export type DebateTopic = z.infer<typeof DebateTopicSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const NpatCategorySchema = z.object({
-  id: z.string(),
-  label: z.string().min(1),
-  placeholder: z.string().optional(),
-  hint: z.string().optional(),
+  id: z.string().max(PACK_ID_MAX),
+  label: z.string().min(1).max(PACK_CATEGORY_MAX),
+  placeholder: z.string().max(120).optional(),
+  hint: z.string().max(300).optional(),
 });
 export type NpatCategory = z.infer<typeof NpatCategorySchema>;
 
@@ -85,10 +88,10 @@ export type NpatCategory = z.infer<typeof NpatCategorySchema>;
 /* -------------------------------------------------------------------------- */
 
 export const TabooCardSchema = z.object({
-  id: z.string(),
-  word: z.string().min(1),
-  forbidden: z.array(z.string().min(1)).min(3).max(6),
-  category: z.string().min(1),
+  id: z.string().max(PACK_ID_MAX),
+  word: z.string().min(1).max(120),
+  forbidden: z.array(z.string().min(1).max(120)).min(3).max(6),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   difficulty: DifficultySchema.default("medium"),
 });
 export type TabooCard = z.infer<typeof TabooCardSchema>;
@@ -101,9 +104,9 @@ export const NaWhoSpiceSchema = z.enum(["chill", "chaos", "spicy"]);
 export type NaWhoSpice = z.infer<typeof NaWhoSpiceSchema>;
 
 export const NaWhoPromptSchema = z.object({
-  id: z.string(),
-  prompt: z.string().min(1),
-  category: z.string().min(1),
+  id: z.string().max(PACK_ID_MAX),
+  prompt: z.string().min(1).max(400),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   spice: NaWhoSpiceSchema.default("chaos"),
 });
 export type NaWhoPrompt = z.infer<typeof NaWhoPromptSchema>;
@@ -116,9 +119,9 @@ export const BanterRoundTypeSchema = z.enum(["standard", "final"]);
 export type BanterRoundType = z.infer<typeof BanterRoundTypeSchema>;
 
 export const BanterPromptSchema = z.object({
-  id: z.string(),
-  prompt: z.string().min(1),
-  category: z.string().min(1),
+  id: z.string().max(PACK_ID_MAX),
+  prompt: z.string().min(1).max(400),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   roundType: BanterRoundTypeSchema.default("standard"),
 });
 export type BanterPrompt = z.infer<typeof BanterPromptSchema>;
@@ -134,13 +137,13 @@ export const DoOrDrinkSpiceSchema = z.enum(["chill", "chaos", "spicy"]);
 export type DoOrDrinkSpice = z.infer<typeof DoOrDrinkSpiceSchema>;
 
 export const DoOrDrinkCardSchema = z.object({
-  id: z.string(),
+  id: z.string().max(PACK_ID_MAX),
   type: DoOrDrinkCardTypeSchema.default("solo"),
-  prompt: z.string().min(1),
+  prompt: z.string().min(1).max(400),
   shots: z.number().int().min(1).max(3).default(1),
-  category: z.string().min(1),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   spice: DoOrDrinkSpiceSchema.default("chaos"),
-  altNonAlcohol: z.string().optional(),
+  altNonAlcohol: z.string().max(300).optional(),
 });
 export type DoOrDrinkCard = z.infer<typeof DoOrDrinkCardSchema>;
 
@@ -149,12 +152,12 @@ export type DoOrDrinkCard = z.infer<typeof DoOrDrinkCardSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const WavelengthSpectrumSchema = z.object({
-  id: z.string(),
-  leftLabel: z.string().min(1),
-  rightLabel: z.string().min(1),
-  category: z.string().min(1),
+  id: z.string().max(PACK_ID_MAX),
+  leftLabel: z.string().min(1).max(120),
+  rightLabel: z.string().min(1).max(120),
+  category: z.string().min(1).max(PACK_CATEGORY_MAX),
   difficulty: DifficultySchema.default("medium"),
-  hint: z.string().optional(),
+  hint: z.string().max(300).optional(),
 });
 export type WavelengthSpectrum = z.infer<typeof WavelengthSpectrumSchema>;
 
@@ -163,14 +166,14 @@ export type WavelengthSpectrum = z.infer<typeof WavelengthSpectrumSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const WordShakeWordSchema = z.object({
-  id: z.string(),
+  id: z.string().max(PACK_ID_MAX),
   word: z
     .string()
     .trim()
     .min(3, "Words must be at least 3 letters.")
     .max(14, "Words must be at most 14 letters.")
     .regex(/^[A-Za-z]+$/, "Words may only contain letters A–Z."),
-  category: z.string().trim().min(1).default("Bonus"),
+  category: z.string().trim().min(1).max(PACK_CATEGORY_MAX).default("Bonus"),
   hint: z.string().trim().max(120).optional(),
 });
 export type WordShakeWord = z.infer<typeof WordShakeWordSchema>;
@@ -180,13 +183,13 @@ export type WordShakeWord = z.infer<typeof WordShakeWordSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const RiddleItemSchema = z.object({
-  id: z.string(),
+  id: z.string().max(PACK_ID_MAX),
   riddle: z.string().trim().min(4, "Riddle text must be at least 4 characters.").max(420),
   answer: z.string().trim().min(1, "Answer is required.").max(100),
   aliases: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
   hint: z.string().trim().min(1).max(200).optional(),
   explanation: z.string().trim().max(240).optional(),
-  category: z.string().trim().min(1).default("Classic"),
+  category: z.string().trim().min(1).max(PACK_CATEGORY_MAX).default("Classic"),
   difficulty: DifficultySchema.default("medium"),
 });
 export type RiddleItem = z.infer<typeof RiddleItemSchema>;
@@ -206,7 +209,7 @@ export const LastPeekPaletteKeySchema = z.enum([
 export type LastPeekPaletteKey = z.infer<typeof LastPeekPaletteKeySchema>;
 
 export const LastPeekArenaItemSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).max(PACK_ID_MAX),
   name: z.string().trim().min(1).max(60),
   location: z.string().trim().min(1).max(80),
   flavor: z.string().trim().min(1).max(160),
@@ -224,7 +227,7 @@ export type LastPeekArenaItem = z.infer<typeof LastPeekArenaItemSchema>;
 /* -------------------------------------------------------------------------- */
 
 export const DoodleDriftPromptItemSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).max(PACK_ID_MAX),
   prompt: z.string().trim().min(3, "Prompt must be at least 3 characters.").max(120),
   decoys: z
     .array(z.string().trim().min(3).max(120))

@@ -2079,3 +2079,361 @@ describe("Do or Drink regression fixes", () => {
     }
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* Pause / auto-close and zero-competing-player error message regressions     */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink pause bypass & solo error message regressions", () => {
+  it("blocks table responses while paused and auto-closes only when resuming", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-table"], turnSeconds: 45 },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    let current = respondTable(ctx, state, ADA, "safe");
+    current = respondTable(ctx, current, BEN, "shot");
+    expect(current.phase).toBe("card_active");
+
+    const pausedResult = handleAction(ctx, current, actorOf(MOD_GM), {
+      type: "gm_pause_toggle",
+    });
+    const paused = noError(pausedResult);
+    expect(paused.paused).toBe(true);
+
+    const blockedWhilePaused = handleAction(ctx, paused, actorOf(CY), {
+      type: "respond_table",
+      choice: "safe",
+    });
+    expect(blockedWhilePaused.error).toBeDefined();
+    expect(blockedWhilePaused.state.phase).toBe("card_active");
+    expect(blockedWhilePaused.state.paused).toBe(true);
+
+    // Connecting player drops while paused: everyone left has answered, but
+    // the card must stay paused until the host resumes.
+    const afterDisconnect = noError(
+      handleParticipantChange(ctx, paused, {
+        type: "disconnected",
+        participantId: CY.id,
+      }),
+    );
+    expect(afterDisconnect.phase).toBe("card_active");
+    expect(afterDisconnect.paused).toBe(true);
+
+    const resumedResult = handleAction(ctx, afterDisconnect, actorOf(MOD_GM), {
+      type: "gm_pause_toggle",
+    });
+    const resumed = noError(resumedResult);
+    expect(resumed.phase).toBe("card_result");
+    expect(resumed.paused).toBe(false);
+    expect(resumed.participantScores).toEqual({ ada: 50 });
+    expect(resumed.shotsTaken).toEqual({ ben: 1 });
+    expect(effectsOfType(resumedResult.effects, "clear_timer")).toHaveLength(1);
+  });
+
+  it("distinguishes zero competing players blocking a solo card from an empty deck", () => {
+    const { ctx, state: intro } = start(
+      [MOD_GM],
+      { packIds: ["custom-solo"], turnSeconds: 0 },
+      { packs: [soloPack("custom-solo", 1)] },
+    );
+    expect(intro.phase).toBe("intro");
+    expect(intro.currentCard?.type).toBe("solo");
+    const startResult = handleAction(ctx, intro, actorOf(MOD_GM), { type: "gm_next" });
+    expect(startResult.error).toBe(
+      "No competing players at the table to take a solo card.",
+    );
+
+    // Skipping a live solo card after the last competitor leaves reports the
+    // same accurate reason instead of blaming the deck.
+    const active = startActive(
+      [ADA, MOD_GM],
+      { packIds: ["custom-solo"], turnSeconds: 0 },
+      { packs: [soloPack("custom-solo", 2)] },
+    );
+    let current = noError(
+      handleParticipantChange(active.ctx, active.state, {
+        type: "left",
+        participantId: ADA.id,
+      }),
+    );
+    expect(current.phase).toBe("card_active");
+    expect(current.currentCard?.type).toBe("solo");
+    const skipResult = handleAction(active.ctx, current, actorOf(MOD_GM), {
+      type: "gm_skip_card",
+    });
+    expect(skipResult.error).toBe(
+      "No competing players at the table to take a solo card.",
+    );
+  });
+
+  it("blocks solo resolves and reports canResolveSolo/canRespondTable false while paused (R2-5)", () => {
+    const { ctx, state } = startActive(
+      CORE,
+      { packIds: ["custom-solo"], turnSeconds: 30 },
+      { packs: [soloPack("custom-solo", 2)] },
+    );
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === state.spotlightPlayerId);
+    if (!spotlight) throw new Error("expected a spotlight player");
+
+    const pausedResult = handleAction(ctx, state, actorOf(MOD_GM), {
+      type: "gm_pause_toggle",
+    });
+    const paused = noError(pausedResult);
+    expect(paused.paused).toBe(true);
+    expect(viewOf(paused, viewerOf(spotlight)).canResolveSolo).toBe(false);
+
+    const blockedSpotlight = handleAction(ctx, paused, actorOf(spotlight), {
+      type: "resolve_solo",
+      choice: "did_it",
+    });
+    expect(blockedSpotlight.error).toBe(
+      "The card is paused — wait for the host to resume.",
+    );
+    expect(blockedSpotlight.state.phase).toBe("card_active");
+
+    const blockedGm = handleAction(ctx, paused, actorOf(MOD_GM), {
+      type: "resolve_solo",
+      choice: "shot",
+    });
+    expect(blockedGm.error).toBe("The card is paused — wait for the host to resume.");
+    expect(blockedGm.state.phase).toBe("card_active");
+
+    // Resuming restores the ability to resolve.
+    const resumed = noError(
+      handleAction(ctx, paused, actorOf(MOD_GM), { type: "gm_pause_toggle" }),
+    );
+    expect(viewOf(resumed, viewerOf(spotlight)).canResolveSolo).toBe(true);
+    const resolved = noError(
+      handleAction(ctx, resumed, actorOf(spotlight), {
+        type: "resolve_solo",
+        choice: "did_it",
+      }),
+    );
+    expect(resolved.phase).toBe("card_result");
+
+    // Table cards report canRespondTable false while paused too.
+    const table = startActive(
+      CORE,
+      { packIds: ["custom-table"], turnSeconds: 45 },
+      { packs: [tablePack("custom-table", 1)] },
+    );
+    expect(viewOf(table.state, viewerOf(ADA)).canRespondTable).toBe(true);
+    const tablePaused = noError(
+      handleAction(table.ctx, table.state, actorOf(MOD_GM), { type: "gm_pause_toggle" }),
+    );
+    expect(viewOf(tablePaused, viewerOf(ADA)).canRespondTable).toBe(false);
+  });
+});
+
+describe("Do or Drink Round 5 regressions", () => {
+  it("keeps a scored player who switches to moderating on leaderboard, score rows and podium (R3-02)", () => {
+    const { ctx, state: active } = startActive(
+      CORE,
+      { packIds: ["custom-solo"], turnSeconds: 0, roundCount: 6 },
+      { packs: [soloPack("custom-solo", 2)] },
+    );
+    const spotlight = [ADA, BEN, CY].find((p) => p.id === active.spotlightPlayerId);
+    if (!spotlight) throw new Error("expected a spotlight player");
+
+    const resolved = resolveSolo(ctx, active, spotlight, "did_it");
+    expect(resolved.phase).toBe("card_result");
+    const points = resolved.participantScores[spotlight.id] ?? 0;
+    expect(points).toBeGreaterThan(0);
+
+    const switched = handleParticipantChange(ctx, resolved, {
+      type: "gm_changed",
+      participantId: spotlight.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+
+    const board = getLeaderboard(switched);
+    expect(board.entries.find((entry) => entry.id === spotlight.id)).toMatchObject({
+      score: points,
+      rank: 1,
+      badge: "Leading",
+    });
+    // Zero-score moderating GM is still excluded.
+    expect(board.entries.some((entry) => entry.id === MOD_GM.id)).toBe(false);
+
+    const projected = viewOf(switched, viewerOf(ADA));
+    expect(projected.players.find((p) => p.id === spotlight.id)?.score).toBe(points);
+    expect(projected.players.some((p) => p.id === MOD_GM.id)).toBe(false);
+    // The demoted GM stays in standings but drops out of competing-only views (P3-3).
+    expect(projected.players.find((p) => p.id === spotlight.id)?.isCompeting).toBe(false);
+    expect(projected.players.filter((p) => p.isCompeting).map((p) => p.id)).not.toContain(
+      spotlight.id,
+    );
+
+    // Flip the remaining zero-score players to moderating so the card result
+    // immediately crowns the standings leader.
+    let current = switched;
+    for (const player of [ADA, BEN, CY]) {
+      if (player.id === spotlight.id) continue;
+      current = handleParticipantChange(ctx, current, {
+        type: "gm_changed",
+        participantId: player.id,
+        isGm: true,
+        gmMode: "moderating",
+      }).state;
+    }
+    const podiumResult = handleAction(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    const finished = noError(podiumResult);
+    expect(finished.phase).toBe("final_podium");
+    expect(finished.podium?.winnerLabel).toBe(spotlight.nickname);
+    const commit = (podiumResult.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings).toEqual([
+      { participantId: spotlight.id, rawScore: points, rank: 1 },
+    ]);
+    expect(getLeaderboard(finished).entries.find((entry) => entry.id === spotlight.id)?.score).toBe(
+      points,
+    );
+  });
+});
+
+describe("Do or Drink Round 6 regressions", () => {
+  it("R6-06: refreshes the stored podium when a podium player is kicked or changes role", () => {
+    const solo = soloPack("custom-solo", 1);
+    const players = [ADA, BEN, MOD_GM];
+    const { ctx, state: intro } = start(
+      players,
+      { packIds: ["custom-solo"], roundCount: 6, turnSeconds: 0 },
+      { packs: [solo] },
+    );
+    let current = gmNext(ctx, intro);
+    for (let round = 0; round < 6; round += 1) {
+      const spotlightId = current.spotlightPlayerId;
+      const spotlight = [ADA, BEN].find((p) => p.id === spotlightId) ?? ADA;
+      current = resolveSolo(
+        ctx,
+        current,
+        spotlight,
+        spotlight.id === "ada" ? "did_it" : "shot",
+      );
+      if (round < 5) current = gmNext(ctx, current);
+    }
+    expect(current.phase).toBe("card_result");
+    const finished = gmNext(ctx, current);
+    expect(finished.phase).toBe("final_podium");
+    const before = viewOf(finished, viewerOf(ADA)).podium!;
+    expect(before.bravest?.names).toContain("Ada");
+    expect(before.bravest?.names).not.toContain("Ben");
+    expect(before.shotChampion?.names).toContain("Ben");
+    expect(before.shotChampion?.names).not.toContain("Ada");
+
+    // Kick the dare champion while the podium is showing.
+    const kicked = handleParticipantChange(ctx, finished, {
+      type: "left",
+      participantId: "ada",
+    });
+    expect(kicked.state.phase).toBe("final_podium");
+    expect(effectsOfType(kicked.effects, "commit_result")).toHaveLength(0);
+    const afterKick = viewOf(kicked.state, viewerOf(BEN)).podium!;
+    expect(afterKick.bravest).toBeNull();
+    expect(afterKick.winnerLabel).toBe("Pure Vibes");
+    expect(afterKick.summary).toContain("Nobody scored");
+    expect(
+      afterKick.highlights.find((h) => h.label === "Bravest at the Table")?.value,
+    ).toBe("Nobody completed a dare");
+    expect(JSON.stringify(afterKick)).not.toContain("Ada");
+
+    // A 0-score player switching to moderating also refreshes without re-committing.
+    const demoted = handleParticipantChange(ctx, kicked.state, {
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(effectsOfType(demoted.effects, "commit_result")).toHaveLength(0);
+    expect(demoted.state.phase).toBe("final_podium");
+    const afterDemote = viewOf(demoted.state, viewerOf(MOD_GM)).podium!;
+    expect(afterDemote.shotChampion).toBeNull();
+    expect(JSON.stringify(afterDemote)).not.toContain("Ben");
+  });
+});
+
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & podium refresh (QA7-02, R7-02)                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Do or Drink post-podium roster guards", () => {
+  function playToPodium() {
+    const solo = soloPack("custom-solo", 1);
+    const { ctx, state: intro } = start(
+      [ADA, BEN, MOD_GM],
+      { packIds: ["custom-solo"], roundCount: 6, turnSeconds: 0 },
+      { packs: [solo] },
+    );
+    let current = gmNext(ctx, intro);
+    for (let round = 0; round < 6; round += 1) {
+      const spotlightId = current.spotlightPlayerId;
+      const spotlight = [ADA, BEN].find((p) => p.id === spotlightId) ?? ADA;
+      current = resolveSolo(
+        ctx,
+        current,
+        spotlight,
+        spotlight.id === ADA.id ? "did_it" : "shot",
+      );
+      if (round < 5) current = gmNext(ctx, current);
+    }
+    expect(current.phase).toBe("card_result");
+    current = gmNext(ctx, current);
+    expect(current.phase).toBe("final_podium");
+    return { ctx, state: current, spotlight: ADA };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { ctx, state } = playToPodium();
+    const late = participant("late", { nickname: "Late", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(ctx, state, { type: "joined", participant: late }).state;
+    expect(joined.roster.some((p) => p.id === "late")).toBe(true);
+    expect(joined.roster.find((p) => p.id === "late")?.competing).toBe(false);
+    expect(joined.turnOrder).not.toContain("late");
+    expect(getLeaderboard(joined).entries.map((e) => e.id)).not.toContain("late");
+
+    const updated = handleParticipantChange(ctx, joined, {
+      type: "profile_updated",
+      participant: participant("late2", { nickname: "Late Two" }),
+    }).state;
+    expect(getLeaderboard(updated).entries.map((e) => e.id)).not.toContain("late2");
+
+    const gmPlaying = handleParticipantChange(ctx, updated, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(getLeaderboard(gmPlaying).entries.map((e) => e.id)).not.toContain("gm-mod");
+  });
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { ctx, state, spotlight } = playToPodium();
+    expect(state.podium?.winnerLabel).toBe(spotlight.nickname);
+
+    const renamed = handleParticipantChange(ctx, state, {
+      type: "profile_updated",
+      participant: { ...spotlight, nickname: "Fresh Winner" },
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.podium?.winnerLabel).toBe("Fresh Winner");
+
+    const tampered = {
+      ...renamed.state,
+      roster: renamed.state.roster.map((p) =>
+        p.id === spotlight.id ? { ...p, nickname: "GM Refresh Winner" } : p,
+      ),
+    };
+    const gmSwitched = handleParticipantChange(ctx, tampered, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect((gmSwitched.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(gmSwitched.state.podium?.winnerLabel).toBe("GM Refresh Winner");
+  });
+});

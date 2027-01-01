@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS club_profiles (
   avatar_color TEXT NOT NULL,
   avatar_icon TEXT NOT NULL,
   pin_hash TEXT NOT NULL,
+  failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER,
   created_at INTEGER NOT NULL
 );
 
@@ -129,6 +131,22 @@ export function createDatabase(dbPath: string): DatabaseHandle {
     sqlite.exec(
       "ALTER TABLE rooms ADD COLUMN reaction_audio_mode TEXT NOT NULL DEFAULT 'tv_only'",
     );
+  }
+  if (!roomCols.some((c) => c.name === "closed_at")) {
+    sqlite.exec("ALTER TABLE rooms ADD COLUMN closed_at INTEGER");
+  }
+
+  // Additive migrations for PIN brute-force lockout columns.
+  const profileCols = sqlite.prepare("PRAGMA table_info(club_profiles)").all() as Array<{
+    name: string;
+  }>;
+  if (!profileCols.some((c) => c.name === "failed_login_attempts")) {
+    sqlite.exec(
+      "ALTER TABLE club_profiles ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0",
+    );
+  }
+  if (!profileCols.some((c) => c.name === "locked_until")) {
+    sqlite.exec("ALTER TABLE club_profiles ADD COLUMN locked_until INTEGER");
   }
 
   // Additive migration for pre-existing SQLite databases lacking win_streak.

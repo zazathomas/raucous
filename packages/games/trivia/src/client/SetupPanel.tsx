@@ -673,6 +673,7 @@ export function SetupPanel({
 }: GameSetupProps<TriviaConfig>) {
   const [fineTuneOpen, setFineTuneOpen] = useState(false);
   const [mixCursor, setMixCursor] = useState(0);
+  const [teamNameDrafts, setTeamNameDrafts] = useState<Record<number, string>>({});
   // Track the newest config so two clicks in the same tick merge both patches.
   const latestConfigRef = useRef(config);
   latestConfigRef.current = config;
@@ -724,6 +725,11 @@ export function SetupPanel({
     hex: preset.hex,
     colorId: preset.colorId,
   }));
+  const teamNameValue = (index: number, fallback: string): string => {
+    const draft = teamNameDrafts[index];
+    if (draft !== undefined) return draft;
+    return config.teamNames?.[index]?.trim() || fallback;
+  };
   const activeTeamIds = teamDefs.slice(0, effectiveTeamCount).map((t) => t.id);
   const resolvedAssignments = resolveAssignments(
     competing.map((p) => p.id),
@@ -774,12 +780,24 @@ export function SetupPanel({
     update({ teamAssignments: nextMap });
   };
 
-  const updateTeamName = (index: number, rawValue: string) => {
-    const trimmed = rawValue.slice(0, 28);
+  const setTeamNameDraft = (index: number, rawValue: string) => {
+    const raw = rawValue.slice(0, 28);
+    setTeamNameDrafts((prev) => ({ ...prev, [index]: raw }));
+  };
+
+  const commitTeamName = (index: number) => {
+    const draft = teamNameDrafts[index];
+    if (draft === undefined) return;
+    const normalized = draft.trim().slice(0, 28);
     const liveNames = latestConfigRef.current.teamNames;
     const names = teamDefs.map((team, i) => {
       if (i !== index) return liveNames?.[i]?.trim() || team.preset.name;
-      return trimmed.trim().length > 0 ? trimmed : team.preset.name;
+      return normalized.length > 0 ? normalized : team.preset.name;
+    });
+    setTeamNameDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[index];
+      return copy;
     });
     update({ teamNames: names });
   };
@@ -812,8 +830,22 @@ export function SetupPanel({
     return selectedSubKeys.has(key) || selectedPackIdSet.has(pack.id);
   });
   const selectedGroups = groups.filter((group) => groupSelectionState(group) !== "none");
-  const availableQuestions = selectedPacks.reduce((sum, pack) => sum + pack.itemCount, 0);
   const selectedSubcategoryCount = selectedGroups.length;
+  // Mirror the server's fallback: when nothing is selected, the General
+  // Knowledge pack (or the first available pack) is what actually gets played,
+  // so the pool summary must not claim "0 in pool" (R5-21).
+  const generalKey = subcategoryKey("General Knowledge");
+  const fallbackPoolPack =
+    visiblePacks.find((pack) => pack.id === "builtin-trivia-general") ??
+    visiblePacks.find(
+      (pack) => subcategoryKey(normalizeSubcategory(pack.category ?? "")) === generalKey,
+    ) ??
+    visiblePacks[0];
+  const selectedQuestions = selectedPacks.reduce((sum, pack) => sum + pack.itemCount, 0);
+  const availableQuestions =
+    selectedSubcategoryCount === 0 && selectedPacks.length === 0
+      ? (fallbackPoolPack?.itemCount ?? 0)
+      : selectedQuestions;
 
   function toggleSubcategory(group: SubcategoryGroup) {
     if (!isGm) return;
@@ -1463,10 +1495,18 @@ export function SetupPanel({
                         >
                           <input
                             aria-label={`Trivia team ${index + 1} name`}
-                            value={team.name}
+                            value={teamNameValue(index, team.preset.name)}
                             maxLength={28}
                             disabled={!isGm}
-                            onChange={(e) => updateTeamName(index, e.target.value)}
+                            onChange={(e) => setTeamNameDraft(index, e.target.value)}
+                            onBlur={() => commitTeamName(index)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                commitTeamName(index);
+                                e.currentTarget.blur();
+                              }
+                            }}
                             style={{
                               width: "100%",
                               boxSizing: "border-box",
@@ -1478,7 +1518,7 @@ export function SetupPanel({
                               color: WARM.espresso,
                               fontFamily: FONT_BODY,
                               fontWeight: 800,
-                              fontSize: 14,
+                              fontSize: 16,
                               outline: "none",
                             }}
                           />

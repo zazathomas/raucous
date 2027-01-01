@@ -324,11 +324,11 @@ function gridLabel(gridSize: number): string {
   return gridSize === 3 ? "3×3" : "4×4";
 }
 
-function rankBadgeStyle(rank: number): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, scoreless = false): CSSProperties {
+  if (!scoreless && rank === 1) {
     return {
       background: PALETTE.ochre,
-      color: "#1F1A17",
+      color: "var(--g-on-ochre, #FFFFFF)",
       border: "1px solid #B8841A",
     };
   }
@@ -344,6 +344,43 @@ function rankBadgeStyle(rank: number): CSSProperties {
     color: PALETTE.muted,
     border: `1px solid ${PALETTE.border}`,
   };
+}
+
+function sortPlayerStandings(
+  players: readonly WordShakePlayerStanding[],
+): WordShakePlayerStanding[] {
+  return [...players].sort(
+    (a, b) =>
+      b.totalScore - a.totalScore ||
+      (b.uniqueWordCount ?? 0) - (a.uniqueWordCount ?? 0) ||
+      a.nickname.localeCompare(b.nickname),
+  );
+}
+
+function sortTeamStandings(
+  teams: readonly WordShakeTeamStanding[],
+): WordShakeTeamStanding[] {
+  return [...teams].sort(
+    (a, b) =>
+      b.totalScore - a.totalScore ||
+      (b.uniqueWordCount ?? 0) - (a.uniqueWordCount ?? 0) ||
+      a.teamName.localeCompare(b.teamName),
+  );
+}
+
+/** Shared tie ranks by score equality, matching engine ordering/scores. */
+function computeTieRanks(rows: readonly { totalScore: number }[]): number[] {
+  let previousScore: number | undefined;
+  let previousRank = 0;
+  return rows.map((row, index) => {
+    const rank =
+      previousScore !== undefined && row.totalScore === previousScore
+        ? previousRank
+        : index + 1;
+    previousScore = row.totalScore;
+    previousRank = rank;
+    return rank;
+  });
 }
 
 function TopBar({
@@ -475,10 +512,10 @@ function BreakdownWordChip({ entry }: { entry: WordShakeSubmittedWordView }) {
           : entry.isThemeBonus
             ? PALETTE.ochreSoft
             : PALETTE.cardAlt,
-        color: cancelled ? PALETTE.terracotta : PALETTE.ink,
+        color: cancelled ? PALETTE.rust : PALETTE.ink,
         border: `1px solid ${
           cancelled
-            ? PALETTE.terracottaBorder
+            ? PALETTE.rust
             : entry.isThemeBonus
               ? PALETTE.ochreBorder
               : PALETTE.border
@@ -794,7 +831,7 @@ function feedbackStyles(tone: FeedbackTone): { bg: string; border: string; fg: s
     case "theme":
       return { bg: PALETTE.ochreSoft, border: PALETTE.ochre, fg: "#8A6012" };
     case "bad":
-      return { bg: PALETTE.terracottaSoft, border: PALETTE.terracotta, fg: PALETTE.terracotta };
+      return { bg: PALETTE.terracottaSoft, border: PALETTE.rust, fg: PALETTE.rust };
     default:
       return { bg: PALETTE.cardAlt, border: PALETTE.border, fg: PALETTE.muted };
   }
@@ -1068,6 +1105,12 @@ function PlayingPhase({
     } else {
       validPath = findWordPathOnBoard(board, gridSize, word, false) ?? undefined;
     }
+    if (!validPath) {
+      showFeedback("bad", "Not on the board", word.toUpperCase());
+      triggerFlash("bad", idxs);
+      clearInput();
+      return;
+    }
 
     if (pendingRef.current) {
       if (pendingRef.current.word === word) return;
@@ -1077,11 +1120,13 @@ function PlayingPhase({
     const timerId = window.setTimeout(() => {
       if (pendingRef.current && pendingRef.current.word === word) {
         pendingRef.current = null;
-        showFeedback("bad", "Not in dictionary", word.toUpperCase());
+        // The server can reject for many reasons (round ended, paused, duplicate
+        // race), so never claim the word is missing from the dictionary here.
+        showFeedback("bad", "Word not accepted", word.toUpperCase());
         triggerFlash("bad", idxs);
       }
     }, 900);
-    pendingRef.current = { word, path: validPath ? [...validPath] : idxs, timer: timerId };
+    pendingRef.current = { word, path: [...validPath], timer: timerId };
     dispatch({ type: "submit_word", word, path: validPath });
     clearInput();
   };
@@ -2035,13 +2080,14 @@ function PlayerRevealRow({
   rank: number;
 }) {
   const roundDelta = standing.roundScore;
+  const isGold = rank === 1 && standing.totalScore > 0;
   return (
     <div
       style={{
         padding: "11px 12px",
         borderRadius: 16,
-        background: rank === 1 ? PALETTE.ochreSoft : PALETTE.cardAlt,
-        border: `1px solid ${rank === 1 ? PALETTE.ochreBorder : PALETTE.border}`,
+        background: isGold ? PALETTE.ochreSoft : PALETTE.cardAlt,
+        border: `1px solid ${isGold ? PALETTE.ochreBorder : PALETTE.border}`,
         display: "flex",
         flexDirection: "column",
         gap: 9,
@@ -2061,7 +2107,7 @@ function PlayerRevealRow({
             fontSize: 12,
             fontWeight: 900,
             flexShrink: 0,
-            ...rankBadgeStyle(rank),
+            ...rankBadgeStyle(rank, standing.totalScore <= 0),
           }}
         >
           {rank}
@@ -2146,7 +2192,7 @@ function TeamRevealRow({
             fontSize: 12,
             fontWeight: 900,
             flexShrink: 0,
-            ...rankBadgeStyle(rank),
+            ...rankBadgeStyle(rank, team.totalScore <= 0),
           }}
         >
           {rank}
@@ -2227,12 +2273,17 @@ function RoundRevealPhase({
   };
 
   const uniqueOnly = view.config.scoringMode === "unique_only";
-  const sortedTeams = reveal
-    ? [...reveal.teamStandings].sort((a, b) => b.totalScore - a.totalScore)
-    : [...view.teams].sort((a, b) => b.totalScore - a.totalScore);
-  const sortedPlayers = reveal
-    ? [...reveal.standings].sort((a, b) => b.totalScore - a.totalScore)
-    : [...view.players].sort((a, b) => b.totalScore - a.totalScore);
+  const sortedTeams = sortTeamStandings(reveal ? reveal.teamStandings : view.teams);
+  const sortedPlayers = sortPlayerStandings(reveal ? reveal.standings : view.players);
+  const revealScoreless =
+    (sortedTeams.length > 0 && (sortedTeams[0]?.totalScore ?? 0) <= 0) ||
+    (sortedTeams.length === 0 && sortedPlayers.length > 0 && (sortedPlayers[0]?.totalScore ?? 0) <= 0);
+  const teamRanks = revealScoreless
+    ? sortedTeams.map((_, index) => index + 1)
+    : computeTieRanks(sortedTeams);
+  const playerRanks = revealScoreless
+    ? sortedPlayers.map((_, index) => index + 1)
+    : computeTieRanks(sortedPlayers);
 
   const themeWords = reveal?.themeWordsOnBoard ?? [];
   const cancelled = reveal?.cancelledDuplicates ?? [];
@@ -2412,7 +2463,7 @@ function RoundRevealPhase({
                   {item.foundBy.length > 0 ? (
                     item.foundBy.join(", ")
                   ) : (
-                    <span style={{ color: PALETTE.terracotta }}>Nobody found it</span>
+                    <span style={{ color: PALETTE.rust }}>Nobody found it</span>
                   )}
                 </div>
               </div>
@@ -2442,7 +2493,7 @@ function RoundRevealPhase({
                   padding: "8px 11px",
                   borderRadius: 12,
                   background: PALETTE.terracottaSoft,
-                  border: `1px solid ${PALETTE.terracottaBorder}`,
+                  border: `1px solid ${PALETTE.rust}`,
                   minWidth: 0,
                 }}
               >
@@ -2454,7 +2505,7 @@ function RoundRevealPhase({
                       fontSize: 14,
                       fontWeight: 800,
                       letterSpacing: "0.04em",
-                      color: PALETTE.terracotta,
+                      color: PALETTE.rust,
                       textDecoration: "line-through",
                     }}
                   >
@@ -2464,8 +2515,8 @@ function RoundRevealPhase({
                     className="wsh-chip wsh-tabular"
                     style={{
                       background: PALETTE.card,
-                      color: PALETTE.terracotta,
-                      border: `1px solid ${PALETTE.terracottaBorder}`,
+                      color: PALETTE.rust,
+                      border: `1px solid ${PALETTE.rust}`,
                       padding: "1px 7px",
                       fontSize: 10.5,
                     }}
@@ -2498,13 +2549,17 @@ function RoundRevealPhase({
         <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
           {isTeams
             ? sortedTeams.map((team, index) => (
-                <TeamRevealRow key={team.teamId} team={team} rank={index + 1} />
+                <TeamRevealRow
+                  key={team.teamId}
+                  team={team}
+                  rank={teamRanks[index] ?? index + 1}
+                />
               ))
             : sortedPlayers.map((standing, index) => (
                 <PlayerRevealRow
                   key={standing.participantId}
                   standing={standing}
-                  rank={index + 1}
+                  rank={playerRanks[index] ?? index + 1}
                 />
               ))}
         </div>
@@ -2678,22 +2733,31 @@ function FinalPodiumPhase({
   onOpenLeaderboard?: () => void;
 }) {
   const isTeams = view.config.mode === "teams";
-  const sortedTeams = [...view.teams].sort((a, b) => b.totalScore - a.totalScore);
-  const sortedPlayers = [...view.players].sort((a, b) => b.totalScore - a.totalScore);
+  const sortedTeams = sortTeamStandings(view.teams);
+  const sortedPlayers = sortPlayerStandings(view.players);
   const topScore = isTeams
     ? (sortedTeams[0]?.totalScore ?? 0)
     : (sortedPlayers[0]?.totalScore ?? 0);
-  const winnerNames = isTeams
-    ? sortedTeams
-        .filter((team) => team.totalScore === topScore)
-        .map((team) => team.teamName)
-    : sortedPlayers
-        .filter((player) => player.totalScore === topScore)
-        .map((player) => player.nickname);
+  const scoreless = topScore <= 0;
+  const teamRanks = scoreless
+    ? sortedTeams.map((_, index) => index + 1)
+    : computeTieRanks(sortedTeams);
+  const playerRanks = scoreless
+    ? sortedPlayers.map((_, index) => index + 1)
+    : computeTieRanks(sortedPlayers);
+  const winnerNames = scoreless
+    ? []
+    : isTeams
+      ? sortedTeams
+          .filter((team) => team.totalScore === topScore)
+          .map((team) => team.teamName)
+      : sortedPlayers
+          .filter((player) => player.totalScore === topScore)
+          .map((player) => player.nickname);
   const hasStandings = isTeams ? sortedTeams.length > 0 : sortedPlayers.length > 0;
   const awards = view.awards;
   const winnerLabel = awards?.winnerLabel;
-  const noWinner = winnerLabel === "No winner";
+  const noWinner = winnerLabel === "No winner" || scoreless;
 
   const lockRef = useRef(0);
   const [locking, setLocking] = useState(false);
@@ -2722,8 +2786,8 @@ function FinalPodiumPhase({
         style={{
           alignItems: "center",
           textAlign: "center",
-          background: PALETTE.ochreSoft,
-          borderColor: PALETTE.ochreBorder,
+          background: scoreless ? PALETTE.cardAlt : PALETTE.ochreSoft,
+          borderColor: scoreless ? PALETTE.border : PALETTE.ochreBorder,
           gap: 10,
         }}
       >
@@ -2734,12 +2798,12 @@ function FinalPodiumPhase({
             width: 62,
             height: 62,
             borderRadius: "50%",
-            background: PALETTE.ochre,
-            color: "#1F1A17",
+            background: scoreless ? PALETTE.card : PALETTE.ochre,
+            color: scoreless ? PALETTE.muted : "var(--g-on-ochre, #FFFFFF)",
             display: "inline-flex",
             alignItems: "center",
             justifyContent: "center",
-            boxShadow: "0 4px 0 #A87518",
+            boxShadow: scoreless ? "none" : "0 4px 0 #A87518",
           }}
         >
           <Trophy size={32} />
@@ -2750,7 +2814,7 @@ function FinalPodiumPhase({
             fontWeight: 800,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
-            color: "#8A6012",
+            color: scoreless ? PALETTE.muted : "#8A6012",
           }}
         >
           {noWinner
@@ -2781,16 +2845,17 @@ function FinalPodiumPhase({
               style={{
                 background: PALETTE.card,
                 color: PALETTE.ink,
-                border: `1px solid ${PALETTE.ochreBorder}`,
+                border: `1px solid ${scoreless ? PALETTE.border : PALETTE.ochreBorder}`,
                 fontSize: 14,
                 fontWeight: 800,
                 padding: "6px 13px",
               }}
             >
-              <Star size={14} color={PALETTE.ochre} /> {topScore} pts ·{" "}
+              <Star size={14} color={scoreless ? PALETTE.muted : PALETTE.ochre} />{" "}
+              {topScore} pts ·{" "}
               {view.totalRounds} {view.totalRounds === 1 ? "round" : "rounds"} · {scoringModeLabel(view)}
             </div>
-            {isTeams ? (
+            {isTeams && !scoreless ? (
               <div className="wsh-wrap" style={{ fontSize: 12, fontWeight: 600, color: PALETTE.muted }}>
                 {sortedTeams
                   .filter((team) => team.totalScore === topScore)
@@ -2906,7 +2971,8 @@ function FinalPodiumPhase({
             {isTeams
               ? sortedTeams.map((team, index) => {
                   const swatch = getAvatarColor(team.color);
-                  const rank = index + 1;
+                  const rank = teamRanks[index] ?? index + 1;
+                  const isGold = !scoreless && rank === 1;
                   return (
                     <div
                       key={team.teamId}
@@ -2916,8 +2982,8 @@ function FinalPodiumPhase({
                         gap: 10,
                         padding: "10px 12px",
                         borderRadius: 15,
-                        background: rank === 1 ? PALETTE.ochreSoft : PALETTE.cardAlt,
-                        border: `1px solid ${rank === 1 ? PALETTE.ochreBorder : PALETTE.border}`,
+                        background: isGold ? PALETTE.ochreSoft : PALETTE.cardAlt,
+                        border: `1px solid ${isGold ? PALETTE.ochreBorder : PALETTE.border}`,
                         minWidth: 0,
                       }}
                     >
@@ -2933,7 +2999,7 @@ function FinalPodiumPhase({
                           fontSize: 12.5,
                           fontWeight: 900,
                           flexShrink: 0,
-                          ...rankBadgeStyle(rank),
+                          ...rankBadgeStyle(rank, scoreless),
                         }}
                       >
                         {rank}
@@ -2980,7 +3046,8 @@ function FinalPodiumPhase({
                   );
                 })
               : sortedPlayers.map((player, index) => {
-                  const rank = index + 1;
+                  const rank = playerRanks[index] ?? index + 1;
+                  const isGold = !scoreless && rank === 1;
                   return (
                     <div
                       key={player.participantId}
@@ -2990,8 +3057,8 @@ function FinalPodiumPhase({
                         gap: 10,
                         padding: "10px 12px",
                         borderRadius: 15,
-                        background: rank === 1 ? PALETTE.ochreSoft : PALETTE.cardAlt,
-                        border: `1px solid ${rank === 1 ? PALETTE.ochreBorder : PALETTE.border}`,
+                        background: isGold ? PALETTE.ochreSoft : PALETTE.cardAlt,
+                        border: `1px solid ${isGold ? PALETTE.ochreBorder : PALETTE.border}`,
                         minWidth: 0,
                       }}
                     >
@@ -3007,7 +3074,7 @@ function FinalPodiumPhase({
                           fontSize: 12.5,
                           fontWeight: 900,
                           flexShrink: 0,
-                          ...rankBadgeStyle(rank),
+                          ...rankBadgeStyle(rank, scoreless),
                         }}
                       >
                         {rank}

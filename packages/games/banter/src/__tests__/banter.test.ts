@@ -954,8 +954,15 @@ describe("writing phase & caption submission", () => {
     const ignored = handleTimer(rePaused, BANTER_WRITING_TIMER_ID);
     expect(ignored.state).toBe(rePaused);
 
-    // Unpaused writing timer closes writing and opens voting.
-    const expired = handleTimer(state, BANTER_WRITING_TIMER_ID);
+    // Unpaused writing timer closes writing and opens voting once captions exist.
+    let withCaptions = noError(
+      act(ctx, state, actorOf(ADA), { type: "submit_caption", text: "Ada caption" }),
+    );
+    withCaptions = noError(
+      act(ctx, withCaptions, actorOf(BEN), { type: "submit_caption", text: "Ben caption" }),
+    );
+    expect(withCaptions.phase).toBe("writing");
+    const expired = handleTimer(withCaptions, BANTER_WRITING_TIMER_ID);
     expect(expired.error).toBeUndefined();
     expect(expired.state.phase).toBe("voting");
     expect(expired.effects).toContainEqual({
@@ -2396,10 +2403,8 @@ describe("full game flow, podium & final result", () => {
       matchupMode: "all_in",
     });
     let current = state;
-    // Round 1: nobody votes (GM closes writing & voting immediately) → all 0.
+    // Round 1: nobody submits or votes → the all-blank All-In auto-finalizes.
     current = openWriting(ctx, current);
-    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
-    expect(current.phase).toBe("voting");
     current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
     expect(current.phase).toBe("matchup_reveal");
     current = nextRound(ctx, current);
@@ -2838,5 +2843,356 @@ describe("Banter Battle Round 2 voting regressions", () => {
     expect(banterVotingNotice(pausedView, pausedView.voting!)).toBeNull();
     const pausedJoiner = viewOf(paused, viewerOf(DEE));
     expect(banterVotingNotice(pausedJoiner, pausedJoiner.voting!)).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* QA regression fixes                                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("Banter Battle QA regression fixes", () => {
+  it("starts round 1 with no previous ranks so no phantom rank arrows appear", () => {
+    const players = [ADA, BEN, CY];
+    const { ctx, state } = start(players, { packIds: [SINGLE_PACK], roundCount: 2 });
+    expect(state.previousRanks).toEqual({});
+    const writing = openWriting(ctx, state);
+    expect(writing.previousRanks).toEqual({});
+
+    const afterRound1 = playRound(ctx, writing, players, {
+      textFor: (player) => `${player.nickname} caption`,
+      chooser: (voting, voter) => {
+        if (voter.id === "ada") return voting.captions.find((c) => c.text === "Ben caption");
+        return voting.captions.find((c) => c.text === "Ada caption");
+      },
+    });
+    expect(afterRound1.participantScores).toMatchObject({ ada: 200, ben: 100 });
+    expect(afterRound1.participantScores.cy ?? 0).toBe(0);
+    const round1Rows = viewOf(afterRound1, viewerOf(ADA)).roundSummary?.standings ?? [];
+    expect(round1Rows.every((row) => row.previousRank === undefined)).toBe(true);
+
+    const round2Writing = nextRound(ctx, afterRound1);
+    expect(round2Writing.roundIndex).toBe(1);
+    expect(round2Writing.previousRanks).toEqual({ ada: 1, ben: 2, cy: 3 });
+  });
+
+  it("emits a scoreless podium when every player finishes on zero", () => {
+    const players = [ADA, BEN, CY];
+    const { ctx, state } = start(players, {
+      packIds: [SINGLE_PACK],
+      roundCount: 2,
+      matchupMode: "all_in",
+    });
+    const zeroChooser = () => undefined;
+    let current = playRound(ctx, state, players, {
+      textFor: (player) => `${player.nickname} caption`,
+      chooser: zeroChooser,
+    });
+    expect(current.phase).toBe("round_scores");
+    current = nextRound(ctx, current);
+    current = playRound(ctx, current, players, {
+      textFor: (player) => `${player.nickname} caption`,
+      chooser: zeroChooser,
+    });
+    expect(current.phase).toBe("round_scores");
+    const finished = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(finished.phase).toBe("final_podium");
+
+    const view = viewOf(finished, viewerOf(ADA));
+    expect(view.podium?.winnerLabel).toBe("No points scored");
+    expect(view.podium?.winnerNames).toEqual([]);
+    expect(view.podium?.summary).toBe("Nobody landed a point this game!");
+    expect(view.podium?.highlights.some((h) => h.label === "Banter Champion")).toBe(false);
+    expect(view.podium?.highlights[0]?.label).toBe("Banter Knockouts");
+    expect(view.podium?.standings).toHaveLength(3);
+    expect(view.podium?.standings.every((row) => row.score === 0 && row.rank === 1)).toBe(true);
+  });
+
+  it("labels a positive tie as Joint Champions on the podium", () => {
+    const players = [ADA, BEN];
+    const { ctx, state } = start(players, {
+      packIds: [SINGLE_PACK],
+      roundCount: 2,
+    });
+    let current = playRound(ctx, state, players);
+    expect(current.phase).toBe("round_scores");
+    current = nextRound(ctx, current);
+    current = playRound(ctx, current, players);
+    expect(current.phase).toBe("round_scores");
+    expect(current.participantScores).toMatchObject({ ada: 300, ben: 300 });
+
+    const finished = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(finished.phase).toBe("final_podium");
+    const view = viewOf(finished, viewerOf(ADA));
+    expect(view.podium?.winnerNames).toEqual(["Ada", "Ben"]);
+    expect(view.podium?.highlights[0]).toEqual({
+      label: "Joint Champions",
+      value: "Ada & Ben · 300 pts",
+    });
+  });
+
+  it("auto-finalizes an all-blank All-In clash without a dead voting timer", () => {
+    const { ctx, state } = start([ADA, BEN, CY], {
+      packIds: [SINGLE_PACK],
+      roundCount: 2,
+      matchupMode: "all_in",
+    });
+    const writing = openWriting(ctx, state);
+    const closed = act(ctx, writing, actorOf(MOD_GM), { type: "gm_next" });
+    expect(closed.error).toBeUndefined();
+    expect(closed.state.phase).toBe("matchup_reveal");
+    expect(closed.state.currentMatchupIndex).toBe(0);
+    expect(
+      (closed.effects ?? []).some(
+        (effect) =>
+          effect.type === "schedule_timer" && effect.timerId === BANTER_VOTING_TIMER_ID,
+      ),
+    ).toBe(false);
+    const reveal = viewOf(closed.state, viewerOf(ADA)).matchupReveal!;
+    expect(reveal.totalVotes).toBe(0);
+    expect(reveal.entries.every((entry) => entry.isBlank)).toBe(true);
+    expect(closed.state.matchupsPlayed).toBe(1);
+
+    // The notice helper stays quiet when every caption on the board is blank.
+    expect(
+      banterVotingNotice(
+        { isCompeting: true, isModerating: false, paused: false },
+        {
+          canVote: false,
+          myVoteCaptionId: null,
+          isAuthor: true,
+          kind: "all_in",
+          captions: [{ isBlank: true }, { isBlank: true }],
+        },
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("Banter Round 4 regressions", () => {
+  it("rejects zero-width-space-only captions and stores stripped text (R2-6)", () => {
+    const { ctx, state: intro } = start([ADA, BEN, CY], { packIds: [SINGLE_PACK] });
+    const writing = openWriting(ctx, intro);
+
+    const rejected = act(ctx, writing, actorOf(ADA), {
+      type: "submit_caption",
+      text: "\u200B\u200C\u200D\u2060\uFEFF",
+    });
+    expect(rejected.error).toBe("Write a punchline before submitting.");
+    expect(rejected.state.matchups[0]?.captions).toEqual({});
+    expect(viewOf(rejected.state, viewerOf(ADA)).writingProgress?.submittedCount).toBe(0);
+
+    const accepted = act(ctx, writing, actorOf(ADA), {
+      type: "submit_caption",
+      text: "jollof\u200B never\u2060 lies",
+    });
+    expect(accepted.error).toBeUndefined();
+    expect(viewOf(accepted.state, viewerOf(ADA)).myPrompts[0]?.caption).toBe(
+      "jollof never lies",
+    );
+  });
+});
+
+describe("Banter Round 5 regressions", () => {
+  it("keeps a scored player who switches to moderating on standings, score rows and podium (R3-02)", () => {
+    const players = [ADA, BEN, CY];
+    const { ctx, state } = start(players, { packIds: [SINGLE_PACK], roundCount: 2 });
+    let current = playRound(ctx, state, players, {
+      textFor: (player) => player.nickname + " caption",
+      chooser: (voting, voter) => {
+        if (voter.id === "ada") return voting.captions.find((c) => c.text === "Ben caption");
+        return voting.captions.find((c) => c.text === "Ada caption");
+      },
+    });
+    expect(current.phase).toBe("round_scores");
+    expect(current.participantScores).toMatchObject({ ada: 200, ben: 100 });
+
+    const switched = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: ADA.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+
+    const board = getLeaderboard(switched);
+    expect(board.entries.find((entry) => entry.id === "ada")).toMatchObject({
+      score: 200,
+      badge: "Leading",
+    });
+
+    const summaryView = viewOf(switched, viewerOf(BEN));
+    expect(
+      summaryView.roundSummary?.standings.find((row) => row.participantId === "ada"),
+    ).toMatchObject({
+      score: 200,
+      roundPoints: 200,
+      rank: 1,
+    });
+
+    // Round 2: the former player stays off writing/voting eligibility.
+    current = nextRound(ctx, switched);
+    expect(current.phase).toBe("writing");
+    expect(viewOf(current, viewerOf(BEN)).isCompeting).toBe(true);
+    current = playRound(ctx, current, [BEN, CY]);
+    expect(current.phase).toBe("round_scores");
+
+    const podiumResult = act(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    const finished = noError(podiumResult);
+    expect(finished.phase).toBe("final_podium");
+    const commit = (podiumResult.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.find((s) => s.participantId === "ada")).toMatchObject({
+      rawScore: 200,
+    });
+    const podiumView = viewOf(finished, STAGE_VIEWER);
+    expect(
+      podiumView.podium?.standings.find((row) => row.participantId === "ada")?.score,
+    ).toBe(200);
+    expect(getLeaderboard(finished).entries.find((entry) => entry.id === "ada")?.score).toBe(200);
+  });
+});
+
+describe("Banter Round 6 regressions", () => {
+  it("R6-06: refreshes the stored podium when a podium player is kicked or changes role", () => {
+    const players = [ADA, BEN, CY];
+    const { ctx, state } = start(players, { packIds: [SINGLE_PACK], roundCount: 2 });
+    let current = playRound(ctx, state, players, {
+      textFor: (player) => `${player.nickname} caption`,
+      chooser: (voting, voter) => {
+        if (voter.id === "ada") return voting.captions.find((c) => c.text === "Ben caption");
+        return voting.captions.find((c) => c.text === "Ada caption");
+      },
+    });
+    expect(current.phase).toBe("round_scores");
+    current = nextRound(ctx, current);
+    current = playRound(ctx, current, players, {
+      textFor: (player) => `${player.nickname} finale caption`,
+      chooser: (voting, voter) => {
+        if (voter.id === "ada") return voting.captions.find((c) => c.text === "Ben finale caption");
+        return voting.captions.find((c) => c.text === "Ada finale caption");
+      },
+    });
+    expect(current.phase).toBe("round_scores");
+    expect(current.participantScores).toMatchObject({ ada: 600, ben: 300 });
+    expect(current.participantScores.cy ?? 0).toBe(0);
+
+    const podiumResult = act(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    const finished = noError(podiumResult);
+    expect(finished.phase).toBe("final_podium");
+    expect(viewOf(finished, STAGE_VIEWER).podium?.winnerLabel).toBe("Ada");
+
+    // Kick the champion while the podium is showing.
+    const kicked = handleParticipantChange(ctx, finished, {
+      type: "left",
+      participantId: "ada",
+    });
+    expect(kicked.error).toBeUndefined();
+    expect(kicked.state.phase).toBe("final_podium");
+    expect((kicked.effects ?? []).some((effect) => effect.type === "commit_result")).toBe(false);
+    const kickedPodium = viewOf(kicked.state, STAGE_VIEWER).podium!;
+    expect(kickedPodium.winnerLabel).not.toBe("Ada");
+    expect(kickedPodium.winnerNames).toEqual(["Ben"]);
+    expect(kickedPodium.standings.some((row) => row.participantId === "ada")).toBe(false);
+    expect(kickedPodium.highlights[0]).toEqual({ label: "Banter Champion", value: "Ben · 300 pts" });
+    expect(JSON.stringify(kickedPodium)).not.toContain("Ada");
+
+    // Demoting a 0-score player to moderating also refreshes without re-committing.
+    const gmChanged = handleParticipantChange(ctx, kicked.state, {
+      type: "gm_changed",
+      participantId: "cy",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect((gmChanged.effects ?? []).some((effect) => effect.type === "commit_result")).toBe(false);
+    expect(gmChanged.state.phase).toBe("final_podium");
+    const afterGmChange = viewOf(gmChanged.state, STAGE_VIEWER).podium!;
+    expect(afterGmChange.standings.map((row) => row.participantId)).toEqual(["ben"]);
+    expect(afterGmChange.winnerLabel).toBe("Ben");
+  });
+});
+
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & podium refresh (QA7-02, R7-02)                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Banter Battle post-podium roster guards", () => {
+  function playToPodium() {
+    const players = [ADA, BEN, CY];
+    const { ctx, state } = start([...players, MOD_GM], {
+      packIds: [SINGLE_PACK],
+      roundCount: 2,
+    });
+    let current = state;
+    for (let round = 0; round < 2; round += 1) {
+      current = playRound(ctx, current, players, {
+        textFor: (player) => `${player.nickname} caption ${round + 1}`,
+        chooser: (voting, voter) => {
+          if (voter.id === "ada") {
+            return voting.captions.find((c) => c.text.startsWith("Ben caption"));
+          }
+          return voting.captions.find((c) => c.text.startsWith("Ada caption"));
+        },
+      });
+      expect(current.phase).toBe("round_scores");
+      if (round < 1) current = nextRound(ctx, current);
+    }
+    const podium = act(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    expect(podium.state.phase).toBe("final_podium");
+    return { ctx, state: podium.state };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { ctx, state } = playToPodium();
+    const late = participant("late", { nickname: "Late", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(ctx, state, { type: "joined", participant: late }).state;
+    expect(joined.roster.some((p) => p.id === "late")).toBe(true);
+    expect(joined.roster.find((p) => p.id === "late")?.competing).toBe(false);
+    expect(getLeaderboard(joined).entries.map((e) => e.id)).not.toContain("late");
+    expect(viewOf(joined, STAGE_VIEWER).podium?.standings.map((r) => r.participantId)).not.toContain(
+      "late",
+    );
+
+    const updated = handleParticipantChange(ctx, joined, {
+      type: "profile_updated",
+      participant: participant("late2", { nickname: "Late Two" }),
+    }).state;
+    expect(getLeaderboard(updated).entries.map((e) => e.id)).not.toContain("late2");
+
+    const gmPlaying = handleParticipantChange(ctx, updated, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(getLeaderboard(gmPlaying).entries.map((e) => e.id)).not.toContain("gm-mod");
+  });
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { ctx, state } = playToPodium();
+    expect(state.podium?.winnerLabel).toBe("Ada");
+
+    const renamed = handleParticipantChange(ctx, state, {
+      type: "profile_updated",
+      participant: { ...ADA, nickname: "Ada Lovelace" },
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.podium?.winnerLabel).toBe("Ada Lovelace");
+    expect(renamed.state.podium?.summary).toContain("Ada Lovelace");
+
+    const tampered = {
+      ...renamed.state,
+      roster: renamed.state.roster.map((p) =>
+        p.id === "ada" ? { ...p, nickname: "GM Refresh Ada" } : p,
+      ),
+    };
+    const gmSwitched = handleParticipantChange(ctx, tampered, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect((gmSwitched.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(gmSwitched.state.podium?.winnerLabel).toBe("GM Refresh Ada");
   });
 });

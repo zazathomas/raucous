@@ -308,33 +308,69 @@ export interface ReactionDef {
   /** Fuller iconic catchphrase for Big Screen TV floating callouts. */
   stageLabel: string;
   accent: string;
+  /**
+   * Brightened accent for the dark stage felt (`#1C1714` / `#1B1714`): every
+   * value clears WCAG AA (>= 4.5:1) for callout text, icons and chip borders.
+   */
+  stageAccent: string;
 }
 
 export const REACTION_DEFS: Record<ReactionKind, ReactionDef> = {
-  fire: { kind: "fire", icon: Flame, label: "FIRE!", stageLabel: "FIRE!", accent: "#E05A47" },
+  fire: {
+    kind: "fire",
+    icon: Flame,
+    label: "FIRE!",
+    stageLabel: "FIRE!",
+    accent: "#E05A47",
+    stageAccent: "#FCA5A5",
+  },
   laugh: {
     kind: "laugh",
     icon: LaughingDogIcon,
     label: "DEAD!",
     stageLabel: "DEAD! HAHA!",
     accent: "#E6A23C",
+    stageAccent: "#FDBA74",
   },
-  cap: { kind: "cap", icon: ShieldAlert, label: "CAP!", stageLabel: "CAP!", accent: "#3B6FD8" },
+  cap: {
+    kind: "cap",
+    icon: ShieldAlert,
+    label: "CAP!",
+    stageLabel: "CAP!",
+    accent: "#3B6FD8",
+    stageAccent: "#93C5FD",
+  },
   clap: {
     kind: "clap",
     icon: ClappingHandsIcon,
     label: "CLAP!",
     stageLabel: "CLAP!",
     accent: "#4E9A6F",
+    stageAccent: "#6EE7B7",
   },
-  shock: { kind: "shock", icon: Zap, label: "NO WAY!", stageLabel: "NO WAY!", accent: "#9B59B6" },
-  crown: { kind: "crown", icon: Crown, label: "MVP!", stageLabel: "MVP!", accent: "#D4962A" },
+  shock: {
+    kind: "shock",
+    icon: Zap,
+    label: "NO WAY!",
+    stageLabel: "NO WAY!",
+    accent: "#9B59B6",
+    stageAccent: "#D8B4FE",
+  },
+  crown: {
+    kind: "crown",
+    icon: Crown,
+    label: "MVP!",
+    stageLabel: "MVP!",
+    accent: "#D4962A",
+    stageAccent: "#FCD34D",
+  },
   boom: {
     kind: "boom",
     icon: ShockwaveBoomIcon,
     label: "FAHH!",
     stageLabel: "FAHH! BOOM!",
     accent: "#D9462F",
+    stageAccent: "#FF8F7A",
   },
   ehee: {
     kind: "ehee",
@@ -342,6 +378,7 @@ export const REACTION_DEFS: Record<ReactionKind, ReactionDef> = {
     label: "EHEE!",
     stageLabel: "EHEE!!",
     accent: "#C86D1F",
+    stageAccent: "#FFB86B",
   },
   quiet: {
     kind: "quiet",
@@ -349,6 +386,7 @@ export const REACTION_DEFS: Record<ReactionKind, ReactionDef> = {
     label: "QUIET!",
     stageLabel: "WILL YOU KEEP QUIET!",
     accent: "#7C3AED",
+    stageAccent: "#C4B5FD",
   },
   haveit: {
     kind: "haveit",
@@ -356,6 +394,7 @@ export const REACTION_DEFS: Record<ReactionKind, ReactionDef> = {
     label: "HAVE IT!",
     stageLabel: "LET'S HAVE IT!",
     accent: "#0F8B6D",
+    stageAccent: "#5EEAD4",
   },
   win: {
     kind: "win",
@@ -363,6 +402,7 @@ export const REACTION_DEFS: Record<ReactionKind, ReactionDef> = {
     label: "WIN!",
     stageLabel: "ALL I DO IS WIN!",
     accent: "#C98A0E",
+    stageAccent: "#FDE047",
   },
   problems: {
     kind: "problems",
@@ -370,6 +410,7 @@ export const REACTION_DEFS: Record<ReactionKind, ReactionDef> = {
     label: "PROBLEMS!",
     stageLabel: "I WANT PROBLEMS!",
     accent: "#BE185D",
+    stageAccent: "#F472B6",
   },
 };
 
@@ -620,7 +661,7 @@ export function ReactionStageOverlay({
           <div
             className="raucous-hype-pill font-display inline-flex items-center gap-2 whitespace-nowrap rounded-full border-2 px-4 py-2 text-base font-black uppercase tracking-wide shadow-[0_12px_32px_rgba(0,0,0,0.38)]"
             style={{
-              backgroundColor: "#E05A47",
+              backgroundColor: "#B23A2A",
               borderColor: "#FAF6EF",
               color: "#FAF6EF",
             }}
@@ -637,6 +678,7 @@ export function ReactionStageOverlay({
         const swatch = getAvatarColor(event.avatarColor);
         const lane = stableLane(event.id, LANE_COUNT);
         const bottom = (isStage ? 20 : 12) + lane * (isStage ? 54 : 46);
+        const accent = isStage ? def.stageAccent : def.accent;
 
         return (
           <span
@@ -648,7 +690,7 @@ export function ReactionStageOverlay({
             style={{
               right: isStage ? 20 : 10,
               bottom,
-              borderColor: def.accent,
+              borderColor: accent,
               backgroundColor: isStage ? "rgba(28, 23, 20, 0.9)" : "var(--g-card)",
               color: isStage ? "#FAF6EF" : "var(--g-ink)",
             }}
@@ -669,13 +711,13 @@ export function ReactionStageOverlay({
             )}
             <Icon
               className={isStage ? "h-5 w-5 shrink-0" : "h-3.5 w-3.5 shrink-0"}
-              style={{ color: def.accent }}
+              style={{ color: accent }}
               strokeWidth={2.4}
               aria-hidden="true"
             />
             <span
               className="whitespace-nowrap font-extrabold uppercase tracking-wide"
-              style={{ color: isStage ? def.accent : "var(--g-ink)" }}
+              style={{ color: isStage ? accent : "var(--g-ink)" }}
             >
               {isStage ? def.stageLabel : def.label}
             </span>

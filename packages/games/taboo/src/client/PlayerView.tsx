@@ -45,7 +45,7 @@ import {
   useTurnTimer,
   useWakeLock,
 } from "./primitives.js";
-import { FONT_DISPLAY, PALETTE } from "./theme.js";
+import { FONT_DISPLAY, PALETTE, teamTextColor } from "./theme.js";
 
 /* -------------------------------------------------------------------------- */
 /* Local pieces                                                               */
@@ -763,7 +763,7 @@ function IntroPhase({
                             {view.canActAsGm && view.teams.length > 1 ? (
                               <select
                                 aria-label={`Move ${member.nickname} to team`}
-                                className="taboo-input"
+                                className="taboo-input taboo-team-select"
                                 value={team.id}
                                 onChange={(e) =>
                                   dispatch({
@@ -776,7 +776,6 @@ function IntroPhase({
                                   width: 88,
                                   minHeight: 40,
                                   padding: "3px 5px",
-                                  fontSize: 11,
                                   fontWeight: 700,
                                 }}
                               >
@@ -879,7 +878,14 @@ function HandoffPhase({
                 {clueGiver.nickname}
               </div>
               {clueGiver.teamName ? (
-                <div style={{ fontSize: 14, fontWeight: 700, color: teamColor, marginTop: 4 }}>
+                <div
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 700,
+                    color: teamTextColor(teamColor),
+                    marginTop: 4,
+                  }}
+                >
                   {clueGiver.teamName}
                 </div>
               ) : null}
@@ -958,7 +964,13 @@ function HandoffPhase({
           <button
             type="button"
             className="taboo-btn taboo-btn-ghost"
-            onClick={() => dispatch({ type: "next_turn", expectedPhase: view.phase })}
+            onClick={() =>
+              dispatch({
+                type: "next_turn",
+                expectedPhase: view.phase,
+                expectedTurnIndex: view.turnIndex,
+              })
+            }
             style={{
               width: "100%",
               padding: "14px 16px",
@@ -1217,7 +1229,7 @@ function GuesserTurn({
             />
             <div style={{ fontSize: 22, fontWeight: 900 }}>{clueGiver.nickname}</div>
             {clueGiver.teamName ? (
-              <div style={{ fontSize: 13, fontWeight: 700, color: teamColor }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: teamTextColor(teamColor) }}>
                 {clueGiver.teamName}
               </div>
             ) : null}
@@ -1559,7 +1571,7 @@ function TurnSummaryPhase({
                   style={{
                     marginLeft: 8,
                     fontSize: 12,
-                    color: team.lastTurnDelta > 0 ? PALETTE.sage : PALETTE.terracotta,
+                    color: team.lastTurnDelta > 0 ? PALETTE.sage : PALETTE.rust,
                   }}
                 >
                   ({team.lastTurnDelta > 0 ? `+${team.lastTurnDelta}` : team.lastTurnDelta})
@@ -1596,7 +1608,13 @@ function TurnSummaryPhase({
           <button
             type="button"
             className="taboo-btn taboo-btn-primary"
-            onClick={() => dispatch({ type: "next_turn", expectedPhase: view.phase })}
+            onClick={() =>
+              dispatch({
+                type: "next_turn",
+                expectedPhase: view.phase,
+                expectedTurnIndex: view.turnIndex,
+              })
+            }
             style={{
               width: "100%",
               padding: "16px 18px",
@@ -1858,14 +1876,28 @@ export function PlayerView({
   const cardActionLockRef = useRef(false);
   const [cardActionLocked, setCardActionLocked] = useState(false);
   const cardLockTimerRef = useRef<number | null>(null);
+  const nextTurnLockRef = useRef(false);
+  const nextTurnLockTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (cardLockTimerRef.current !== null) {
         window.clearTimeout(cardLockTimerRef.current);
       }
+      if (nextTurnLockTimerRef.current !== null) {
+        window.clearTimeout(nextTurnLockTimerRef.current);
+      }
     };
   }, []);
+
+  // A phase/turn change confirms the advance landed — release any ref lock.
+  useEffect(() => {
+    nextTurnLockRef.current = false;
+    if (nextTurnLockTimerRef.current !== null) {
+      window.clearTimeout(nextTurnLockTimerRef.current);
+      nextTurnLockTimerRef.current = null;
+    }
+  }, [view.phase, view.turnIndex]);
 
   const guardedDispatch = (action: TabooAction) => {
     if (action.type === "got_it" || action.type === "buzz_taboo" || action.type === "pass") {
@@ -1881,6 +1913,17 @@ export function PlayerView({
         cardLockTimerRef.current = null;
       }, 450);
     }
+    if (action.type === "next_turn") {
+      if (nextTurnLockRef.current) return;
+      nextTurnLockRef.current = true;
+      if (nextTurnLockTimerRef.current !== null) {
+        window.clearTimeout(nextTurnLockTimerRef.current);
+      }
+      nextTurnLockTimerRef.current = window.setTimeout(() => {
+        nextTurnLockRef.current = false;
+        nextTurnLockTimerRef.current = null;
+      }, 500);
+    }
     dispatch(action);
   };
 
@@ -1890,7 +1933,7 @@ export function PlayerView({
       body = <IntroPhase view={view} self={self} dispatch={dispatch} />;
       break;
     case "handoff":
-      body = <HandoffPhase view={view} dispatch={dispatch} />;
+      body = <HandoffPhase view={view} dispatch={guardedDispatch} />;
       break;
     case "turn":
       if (view.viewerRole === "clue_giver") {
@@ -1925,7 +1968,7 @@ export function PlayerView({
       }
       break;
     case "turn_summary":
-      body = <TurnSummaryPhase view={view} dispatch={dispatch} />;
+      body = <TurnSummaryPhase view={view} dispatch={guardedDispatch} />;
       break;
     case "final_podium":
       body = <FinalPodiumPhase view={view} leaderboard={leaderboard} />;
@@ -1952,8 +1995,8 @@ export function PlayerView({
         }}
       >
         <Crown size={11} style={{ display: "inline", verticalAlign: "-1px" }} />{" "}
-        {view.packTitles.join(" · ") || "Taboo"} · {formatClock(timer.remainingMs)} on the
-        clock
+        {view.packTitles.join(" · ") || "Taboo"}
+        {timer.active ? ` · ${formatClock(timer.remainingMs)} on the clock` : null}
       </div>
     </Scope>
   );

@@ -195,7 +195,7 @@ function ModeratorIntro({
                 <AvatarBadge color={player.avatarColor} icon={player.avatarIcon} size={22} />
                 {player.nickname}
                 {!player.connected ? (
-                  <span style={{ fontSize: 10, fontWeight: 700, color: PALETTE.terracotta }}>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: PALETTE.rust }}>
                     offline
                   </span>
                 ) : null}
@@ -491,7 +491,7 @@ function ModeratorVoting({
                 className="banter-chip"
                 style={{
                   background: PALETTE.ochre,
-                  color: PALETTE.ink,
+                  color: PALETTE.onOchre,
                   border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
                 }}
               >
@@ -750,7 +750,7 @@ function ModeratorReveal({
                 height: 36,
                 borderRadius: 12,
                 background: PALETTE.ochre,
-                color: PALETTE.ink,
+                color: PALETTE.onOchre,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -837,7 +837,7 @@ function ModeratorRoundScores({
               className="banter-chip"
               style={{
                 background: PALETTE.ochre,
-                color: PALETTE.ink,
+                color: PALETTE.onOchre,
                 border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
               }}
             >
@@ -908,7 +908,7 @@ function ModeratorPodium({ view }: { view: BanterView }) {
           className="banter-chip"
           style={{
             background: PALETTE.ochre,
-            color: PALETTE.ink,
+            color: PALETTE.onOchre,
             border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
             letterSpacing: "0.08em",
           }}

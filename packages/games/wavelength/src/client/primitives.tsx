@@ -398,11 +398,11 @@ export function TierBadge({
 /* Standings board                                                            */
 /* -------------------------------------------------------------------------- */
 
-function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, dark: boolean, scoreless = false): CSSProperties {
+  if (!scoreless && rank === 1) {
     return {
       background: PALETTE.ochre,
-      color: PALETTE.espresso,
+      color: "var(--g-on-ochre, #FFFFFF)",
       border: "1px solid #B8841A",
     };
   }
@@ -422,15 +422,20 @@ function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
 
 function LeaderboardRow({
   entry,
+  rank,
+  scoreless,
   unit,
   dark,
 }: {
   entry: LeaderboardEntry;
+  rank: number;
+  scoreless: boolean;
   unit: string;
   dark: boolean;
 }) {
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
+  const isGold = !scoreless && rank === 1 && entry.score > 0;
   return (
     <div
       style={{
@@ -440,18 +445,18 @@ function LeaderboardRow({
         padding: dark ? "12px 14px" : "10px 12px",
         borderRadius: 16,
         background: dark
-          ? entry.rank === 1
+          ? isGold
             ? "rgba(217, 155, 38, 0.14)"
             : PALETTE.feltCardAlt
-          : entry.rank === 1
+          : isGold
             ? PALETTE.ochreSoft
             : PALETTE.cardAlt,
         border: `1px solid ${
           dark
-            ? entry.rank === 1
+            ? isGold
               ? "rgba(217, 155, 38, 0.4)"
               : PALETTE.feltBorder
-            : entry.rank === 1
+            : isGold
               ? PALETTE.ochreBorder
               : PALETTE.border
         }`,
@@ -469,10 +474,10 @@ function LeaderboardRow({
           fontSize: 13,
           fontWeight: 800,
           flexShrink: 0,
-          ...rankBadgeStyle(entry.rank, dark),
+          ...rankBadgeStyle(rank, dark, scoreless),
         }}
       >
-        {entry.rank}
+        {rank}
       </span>
 
       {entry.teamColor ? (
@@ -520,16 +525,8 @@ function LeaderboardRow({
         <span
           className="wl-chip wl-tabular"
           style={{
-            background:
-              entry.delta > 0 ? "rgba(45, 122, 94, 0.18)" : "rgba(224, 90, 71, 0.16)",
-            color:
-              entry.delta > 0
-                ? dark
-                  ? "#8FE0C0"
-                  : PALETTE.sage
-                : dark
-                  ? "#FFAD95"
-                  : PALETTE.terracotta,
+            background: entry.delta > 0 ? PALETTE.sageSoft : PALETTE.terracottaSoft,
+            color: entry.delta > 0 ? "#1B5E46" : PALETTE.rust,
             border: "none",
             padding: "3px 8px",
           }}
@@ -579,6 +576,11 @@ export function StandingsBoard({
       </div>
     );
   }
+  const topScore = leaderboard.entries.reduce(
+    (max, entry) => Math.max(max, entry.score),
+    0,
+  );
+  const scoreless = topScore <= 0;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div
@@ -596,10 +598,12 @@ export function StandingsBoard({
         {leaderboard.title}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {leaderboard.entries.map((entry) => (
+        {leaderboard.entries.map((entry, index) => (
           <LeaderboardRow
             key={entry.id}
             entry={entry}
+            rank={scoreless ? index + 1 : entry.rank}
+            scoreless={scoreless}
             unit={leaderboard.unit}
             dark={dark}
           />
@@ -619,6 +623,7 @@ export function ConfirmButton({
   disabled,
   onConfirm,
   variant = "ghost",
+  resetKey,
 }: {
   label: string;
   confirmLabel: string;
@@ -626,6 +631,7 @@ export function ConfirmButton({
   disabled: boolean;
   onConfirm: () => void;
   variant?: "ghost" | "primary" | "sage";
+  resetKey?: string | number;
 }) {
   const [armed, setArmed] = useState(false);
   const timeoutRef = useRef<number | null>(null);
@@ -635,6 +641,14 @@ export function ConfirmButton({
       if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    setArmed(false);
+    if (timeoutRef.current !== null) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+  }, [resetKey]);
 
   useEffect(() => {
     if (disabled && armed) {

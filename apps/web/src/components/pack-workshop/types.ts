@@ -242,7 +242,7 @@ export function parseForbiddenInput(value: unknown): string[] {
       .filter((entry) => entry.length > 0);
   }
   if (typeof value === "string") {
-    return parseAcceptedText(value);
+    return parseCommaOrLineList(value);
   }
   return [];
 }
@@ -277,6 +277,30 @@ export function parseAcceptedText(text: string): string[] {
     out.push(trimmed);
   }
   return out;
+}
+
+/** One answer per line so commas inside an answer ("Washington, D.C.") survive round-trips. */
+export function parseAcceptedLines(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of text.split(/\r?\n/)) {
+    const trimmed = part.trim();
+    if (trimmed.length === 0) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Newline-serialized entries stay line-based (preserving commas inside an
+ * entry); legacy single-line strings still accept comma separation.
+ */
+export function parseCommaOrLineList(text: string): string[] {
+  if (/[\r\n]/.test(text)) return parseAcceptedLines(text);
+  return parseAcceptedText(text);
 }
 
 export function createBlankTrivia(): TriviaDraft {
@@ -427,6 +451,84 @@ export function createBlankDoodleDriftPrompt(prompt = ""): DoodleDriftPromptDraf
   };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Pristine blank-draft checks (used to prune starter rows before bulk paste) */
+/* -------------------------------------------------------------------------- */
+
+export function isBlankCharadesDraft(draft: CharadesDraft): boolean {
+  return draft.text.trim().length === 0 && draft.hint.trim().length === 0;
+}
+
+export function isBlankImposterDraft(draft: ImposterDraft): boolean {
+  return draft.word.trim().length === 0 && draft.hint.trim().length === 0;
+}
+
+export function isBlankDebateDraft(draft: DebateDraft): boolean {
+  return draft.motion.trim().length === 0 && draft.context.trim().length === 0;
+}
+
+export function isBlankNpatDraft(draft: NpatDraft): boolean {
+  return (
+    draft.label.trim().length === 0 &&
+    draft.placeholder.trim().length === 0 &&
+    draft.hint.trim().length === 0
+  );
+}
+
+export function isBlankTabooDraft(draft: TabooDraft): boolean {
+  return draft.word.trim().length === 0 && draft.forbiddenText.trim().length === 0;
+}
+
+export function isBlankNaWhoDraft(draft: NaWhoDraft): boolean {
+  return draft.prompt.trim().length === 0;
+}
+
+export function isBlankBanterDraft(draft: BanterDraft): boolean {
+  return draft.prompt.trim().length === 0;
+}
+
+export function isBlankDoOrDrinkDraft(draft: DoOrDrinkDraft): boolean {
+  return draft.prompt.trim().length === 0 && draft.altNonAlcohol.trim().length === 0;
+}
+
+export function isBlankSpectrumDraft(draft: SpectrumDraft): boolean {
+  return (
+    draft.leftLabel.trim().length === 0 &&
+    draft.rightLabel.trim().length === 0 &&
+    draft.hint.trim().length === 0
+  );
+}
+
+export function isBlankWordShakeDraft(draft: WordShakeDraft): boolean {
+  return draft.word.trim().length === 0 && draft.hint.trim().length === 0;
+}
+
+export function isBlankRiddleDraft(draft: RiddleDraft): boolean {
+  return (
+    draft.riddle.trim().length === 0 &&
+    draft.answer.trim().length === 0 &&
+    draft.aliasesText.trim().length === 0 &&
+    draft.hint.trim().length === 0 &&
+    draft.explanation.trim().length === 0
+  );
+}
+
+export function isBlankLastPeekArenaDraft(draft: LastPeekArenaDraft): boolean {
+  return (
+    draft.name.trim().length === 0 &&
+    draft.location.trim().length === 0 &&
+    draft.flavor.trim().length === 0
+  );
+}
+
+export function isBlankDoodleDriftPromptDraft(draft: DoodleDriftPromptDraft): boolean {
+  return (
+    draft.prompt.trim().length === 0 &&
+    draft.decoys.every((decoy) => decoy.trim().length === 0) &&
+    draft.tag.trim().length === 0
+  );
+}
+
 export function toTriviaDraft(raw: unknown): TriviaDraft {
   const rec = isRecord(raw) ? raw : {};
   const rawType = rec.type;
@@ -437,13 +539,19 @@ export function toTriviaDraft(raw: unknown): TriviaDraft {
   const rawOptions = Array.isArray(rec.options)
     ? rec.options.filter((option): option is string => typeof option === "string")
     : [];
-  const options = [0, 1, 2, 3].map((index) => rawOptions[index] ?? "");
+  const options =
+    rawOptions.length >= 2
+      ? rawOptions.slice(0, 8)
+      : [0, 1, 2, 3].map((index) => rawOptions[index] ?? "");
   const accepted = Array.isArray(rec.acceptedAnswers)
     ? rec.acceptedAnswers.filter((answer): answer is string => typeof answer === "string")
     : [];
   const rawIndex = rec.correctIndex;
+  const maxIndex = Math.max(0, options.length - 1);
   const correctIndex =
-    typeof rawIndex === "number" && rawIndex >= 0 && rawIndex <= 3 ? Math.floor(rawIndex) : 0;
+    typeof rawIndex === "number" && Number.isFinite(rawIndex)
+      ? Math.min(Math.max(0, Math.floor(rawIndex)), maxIndex)
+      : 0;
 
   return {
     id: typeof rec.id === "string" && rec.id.length > 0 ? rec.id : makeId("q"),
@@ -452,7 +560,7 @@ export function toTriviaDraft(raw: unknown): TriviaDraft {
     options,
     correctIndex,
     correctBool: typeof rec.correctBool === "boolean" ? rec.correctBool : true,
-    acceptedText: accepted.join(", "),
+    acceptedText: accepted.join("\n"),
     explanation: typeof rec.explanation === "string" ? rec.explanation : "",
     category: typeof rec.category === "string" ? rec.category : "",
     difficulty: parseDifficulty(rec.difficulty),
@@ -524,7 +632,7 @@ export function toTabooDraft(raw: unknown): TabooDraft {
   return {
     id: typeof rec.id === "string" && rec.id.length > 0 ? rec.id : makeId("w"),
     word: typeof rec.word === "string" ? rec.word : "",
-    forbiddenText: parseForbiddenInput(rec.forbidden).join(", "),
+    forbiddenText: parseForbiddenInput(rec.forbidden).join("\n"),
     category: typeof rec.category === "string" ? rec.category : "",
     difficulty: parseDifficulty(rec.difficulty),
   };
@@ -629,13 +737,15 @@ export function toRiddleDraft(raw: unknown): RiddleDraft {
   const aliases = Array.isArray(rec.aliases)
     ? rec.aliases.filter((alias): alias is string => typeof alias === "string")
     : typeof rec.aliasesText === "string"
-      ? parseAcceptedText(rec.aliasesText)
-      : [];
+      ? parseCommaOrLineList(rec.aliasesText)
+      : typeof rec.aliases === "string"
+        ? parseCommaOrLineList(rec.aliases)
+        : [];
   return {
     id: typeof rec.id === "string" && rec.id.length > 0 ? rec.id : makeId("rd"),
     riddle,
     answer,
-    aliasesText: aliases.join(", "),
+    aliasesText: aliases.join("\n"),
     hint: typeof rec.hint === "string" ? rec.hint : "",
     explanation: typeof rec.explanation === "string" ? rec.explanation : "",
     category: typeof rec.category === "string" ? rec.category : "",
@@ -713,19 +823,28 @@ export function triviaDraftToPayload(draft: TriviaDraft, index: number): Payload
   if (category) payload.category = category;
 
   if (draft.type === "multiple_choice") {
-    const options = [0, 1, 2, 3].map((optionIndex) => (draft.options[optionIndex] ?? "").trim());
+    const options = draft.options.map((option) => option.trim());
+    if (options.length < 2 || options.length > 8) {
+      return {
+        ok: false,
+        error: "Question " + (index + 1) + " needs between 2 and 8 answer options.",
+      };
+    }
     if (options.some((option) => option.length === 0)) {
       return {
         ok: false,
-        error: "Question " + (index + 1) + " needs all four answer options filled in.",
+        error: "Question " + (index + 1) + " needs all answer options filled in.",
       };
     }
     payload.options = options;
-    payload.correctIndex = Math.min(Math.max(0, Math.floor(draft.correctIndex)), 3);
+    payload.correctIndex = Math.min(
+      Math.max(0, Math.floor(draft.correctIndex)),
+      options.length - 1,
+    );
   } else if (draft.type === "true_false") {
     payload.correctBool = draft.correctBool;
   } else {
-    const acceptedAnswers = parseAcceptedText(draft.acceptedText);
+    const acceptedAnswers = parseAcceptedLines(draft.acceptedText);
     if (acceptedAnswers.length === 0) {
       return {
         ok: false,
@@ -845,7 +964,7 @@ export function tabooDraftToPayload(
   if (!word) {
     return { ok: false, error: "Card " + (index + 1) + " needs a secret word." };
   }
-  const forbidden = parseForbiddenInput(draft.forbiddenText);
+  const forbidden = parseAcceptedLines(draft.forbiddenText);
   const forbiddenError = validateTabooForbidden(word, forbidden);
   if (forbiddenError) {
     return {
@@ -997,7 +1116,7 @@ export function riddleDraftToPayload(
   if (!answer) {
     return { ok: false, error: "Riddle " + (index + 1) + " needs an answer." };
   }
-  const aliases = parseAcceptedText(draft.aliasesText).slice(0, 12);
+  const aliases = parseAcceptedLines(draft.aliasesText).slice(0, 12);
   const category = draft.category.trim() || fallbackCategory.trim() || "Classic";
   const payload: RiddleItem = {
     id: draft.id.length > 0 ? draft.id : makeId("rd"),

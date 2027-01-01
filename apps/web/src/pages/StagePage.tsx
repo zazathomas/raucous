@@ -19,6 +19,7 @@ import { getAvatarColor, normalizeRoomCode } from "@raucous/shared";
 
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { GameWheelModal } from "../components/GameWheelModal";
+import { useFocusTrap } from "../components/focusTrap";
 import { LeaderboardPanel } from "../components/LeaderboardSheet";
 import { ReactionStageOverlay } from "../components/Reactions";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -68,6 +69,7 @@ export function StagePage() {
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qrOverlayOpen, setQrOverlayOpen] = useState(false);
+  const qrOverlayRef = useFocusTrap<HTMLDivElement>(qrOverlayOpen, () => setQrOverlayOpen(false));
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => probeAudioUnlocked());
 
   useEffect(() => {
@@ -90,9 +92,11 @@ export function StagePage() {
   }, [audioUnlocked]);
 
   const activeGame = snapshot?.activeGame ?? null;
-  const { module: activeModule, loading: activeModuleLoading } = useClientGameModule(
-    activeGame?.gameId ?? null,
-  );
+  const {
+    module: activeModule,
+    loading: activeModuleLoading,
+    error: activeModuleError,
+  } = useClientGameModule(activeGame?.gameId ?? null);
 
   useEffect(() => {
     if (snapshot?.room.code) {
@@ -105,15 +109,6 @@ export function StagePage() {
     document.addEventListener("fullscreenchange", handleChange);
     return () => document.removeEventListener("fullscreenchange", handleChange);
   }, []);
-
-  useEffect(() => {
-    if (!qrOverlayOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setQrOverlayOpen(false);
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [qrOverlayOpen]);
 
   const toggleFullscreen = async () => {
     try {
@@ -328,7 +323,7 @@ export function StagePage() {
               <div className="text-xs font-bold uppercase tracking-[0.22em] text-[#B8AB9C]">
                 Scan to join
               </div>
-              <h2 className="font-display mt-1 text-3xl font-black leading-tight text-[#FAF6EF]">
+              <h2 className="font-display mt-1 max-w-full break-words text-3xl font-black leading-tight text-[#FAF6EF] [overflow-wrap:anywhere]">
                 {room.name}
               </h2>
             </div>
@@ -631,6 +626,29 @@ export function StagePage() {
               </div>
             </div>
           </ErrorBoundary>
+        ) : activeModuleError && !activeModule ? (
+          <div
+            role="alert"
+            className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
+          >
+            <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/10 text-terracotta">
+              <RefreshCw size={32} aria-hidden="true" />
+            </span>
+            <h2 className="font-display text-3xl font-black">
+              Couldn&apos;t load {activeGame.manifest.name}
+            </h2>
+            <p className="max-w-md text-sm font-medium text-[#B8AB9C]">
+              The big-screen view didn&apos;t finish downloading. Check the connection and reload to
+              bring the game back.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="btn-tactile inline-flex min-h-[48px] items-center gap-2 rounded-2xl border-2 border-[#FAF6EF] bg-[#B23C22] px-5 py-2.5 text-base font-black text-white"
+            >
+              <RefreshCw size={18} aria-hidden="true" /> Retry / Reload
+            </button>
+          </div>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
             <Loader2 className="animate-spin text-terracotta" size={28} />
@@ -651,14 +669,19 @@ export function StagePage() {
           onClick={() => setQrOverlayOpen(false)}
         >
           <div
-            className="animate-pop relative rounded-3xl border border-felt-line bg-felt-card p-6"
+            ref={qrOverlayRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Room QR code"
+            tabIndex={-1}
+            className="animate-pop relative rounded-3xl border border-felt-line bg-felt-card p-6 outline-none"
             onClick={(event) => event.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setQrOverlayOpen(false)}
               aria-label="Close QR overlay"
-              className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full border border-felt-line bg-[#1C1815] text-[#FAF6EF]"
+              className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-full border border-felt-line bg-[#1C1815] text-[#FAF6EF]"
             >
               <X size={16} />
             </button>
@@ -666,7 +689,7 @@ export function StagePage() {
               <div className="text-xs font-bold uppercase tracking-[0.22em] text-[#B8AB9C]">
                 Scan to join
               </div>
-              <div className="font-display mt-1 text-2xl font-black text-[#FAF6EF]">
+              <div className="font-display mt-1 max-w-full break-words text-2xl font-black text-[#FAF6EF] [overflow-wrap:anywhere]">
                 {room.name}
               </div>
             </div>

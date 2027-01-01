@@ -259,5 +259,9 @@ export const RoomStatePublicSchema = z.object({
   stageConnected: z.boolean().default(false),
   /** Per-room GM preference: when a TV is connected, play hype sounds on TV only or TV + all phones. */
   reactionAudioMode: ReactionAudioModeSchema.default("tv_only"),
+  /** Grace window (ms) players must wait before claiming GM after every GM disconnects. */
+  gmClaimGraceMs: z.number().optional(),
+  /** Server clock at the moment this state was built, so clients can align countdowns. */
+  serverNow: z.number().optional(),
 });
 export type RoomStatePublic = z.infer<typeof RoomStatePublicSchema>;

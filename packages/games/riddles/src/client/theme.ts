@@ -288,7 +288,7 @@ html[data-theme="riso"] .rdl-btn[aria-pressed="true"] {
 }
 .rdl-input::placeholder {
   color: ${PALETTE.muted};
-  opacity: 0.78;
+  opacity: 1;
   font-weight: 500;
 }
 .rdl-input:focus {

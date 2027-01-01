@@ -24,6 +24,7 @@ import {
   formatClock,
   useTurnTimer,
 } from "./primitives.js";
+import { safeTeamTextColor } from "./PlayerView.js";
 import { PALETTE } from "./theme.js";
 
 function ModeratorScope({ children }: { children: ReactNode }) {
@@ -82,7 +83,7 @@ function RecapRow({
           alignItems: "center",
           justifyContent: "center",
           background: guessed ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-          color: guessed ? PALETTE.sage : PALETTE.terracotta,
+          color: guessed ? PALETTE.sage : PALETTE.rust,
           flexShrink: 0,
         }}
       >
@@ -215,7 +216,11 @@ export function ModeratorView({
         lastPromptActionKeyRef.current = null;
         promptActionUnlockTimerRef.current = null;
       }, 1200);
-      dispatch(action);
+      dispatch({
+        ...action,
+        expectedCardSequence: view.cardSequence,
+        ...(view.activePrompt?.id ? { expectedPromptId: view.activePrompt.id } : {}),
+      } as CharadesAction);
       return;
     }
     if (action.type === "gm_next" || action.type === "gm_show_leaderboard") {
@@ -358,7 +363,7 @@ export function ModeratorView({
               className="charades-chip"
               style={{
                 background: PALETTE.terracottaSoft,
-                color: PALETTE.terracotta,
+                color: PALETTE.rust,
                 border: "1px solid #F0BFB1",
               }}
             >
@@ -485,7 +490,7 @@ export function ModeratorView({
               />
               <div style={{ fontSize: 24, fontWeight: 900 }}>{actor.nickname}</div>
               {actor.teamName ? (
-                <div style={{ fontSize: 13, fontWeight: 700, color: actor.teamColor ?? PALETTE.sage }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: safeTeamTextColor(actor.teamId, actor.teamColor) }}>
                   {actor.teamName}
                 </div>
               ) : null}

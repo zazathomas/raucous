@@ -1940,6 +1940,45 @@ describe("Leaderboard & podium", () => {
     expect(c3Row?.delta).toBe(1);
   });
 
+  it("refreshes stored podium fields when champions leave on podium (R6-11)", () => {
+    const players = [ADA, BEN, CY, DEE];
+    const { ctx, state } = start(
+      players,
+      { roundCount: 1, packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    const voting = enterVoting(ctx, state);
+    const imposter = voting.imposterIds[0] ?? "";
+    const crew = crewOf(voting);
+    const [c1, c2, c3] = crew;
+    if (!c1 || !c2 || !c3) throw new Error("expected 3 crewmates");
+    const { state: revealed } = castVotes(ctx, voting, {
+      [c1]: imposter,
+      [c2]: imposter,
+      [c3]: c1,
+      [imposter]: c2,
+    });
+    const podium = act(ctx, revealed, actorOf(MOD_GM), { type: "gm_next" });
+    expect(podium.state.phase).toBe("podium");
+    const c1p = players.find((p) => p.id === c1)!;
+    const c2p = players.find((p) => p.id === c2)!;
+    const c3p = players.find((p) => p.id === c3)!;
+    expect(viewOf(podium.state, STAGE_VIEWER).podium?.winnerLabel).toContain(c1p.nickname);
+
+    const leftOne = handleParticipantChange(podium.state, { type: "left", participantId: c1 });
+    expect((leftOne.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    const leftTwo = handleParticipantChange(leftOne.state, {
+      type: "left",
+      participantId: c2,
+    });
+    expect((leftTwo.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    const after = viewOf(leftTwo.state, STAGE_VIEWER).podium;
+    expect(after?.winnerLabel).toBe(c3p.nickname);
+    expect(after?.summary).toContain(c3p.nickname);
+    expect(after?.summary).not.toContain(c1p.nickname);
+    expect(after?.summary).not.toContain(c2p.nickname);
+  });
+
   it("finishes with podium highlights including Smoothest Bluffer and Top Detective", () => {
     const { ctx, state } = start(
       [ADA, BEN, CY, DEE],
@@ -2524,5 +2563,192 @@ describe("Regression: Round 2 fixes", () => {
     expect(source).toMatch(
       /setSecretsOpen\(false\);\s*\},\s*\[view\.roundNumber,\s*view\.dealVersion\]\);/,
     );
+  });
+});
+
+describe("Regression: R2-04 expectedSpeakerIndex double-tap guard", () => {
+  it("ignores a stale next_speaker frame and advances only for the current index", () => {
+    const { ctx, state } = start([ADA, BEN, CY, DEE], { packIds: ["test-pack"] }, { packs: [TEST_PACK] });
+    const clue = enterClueCircle(ctx, state);
+    expect(clue.currentSpeakerIndex).toBe(0);
+
+    const first = act({ ...ctx, now: ctx.now + 400 }, clue, actorOf(MOD_GM), {
+      type: "next_speaker",
+      expectedSpeakerIndex: 0,
+    });
+    expect(first.error).toBeUndefined();
+    expect(first.state.currentSpeakerIndex).toBe(1);
+
+    // A double-tap that still carried the old index is a silent no-op even
+    // after the 250ms debounce window has passed.
+    const stale = act({ ...ctx, now: ctx.now + 1_000 }, first.state, actorOf(MOD_GM), {
+      type: "next_speaker",
+      expectedSpeakerIndex: 0,
+    });
+    expect(stale.error).toBeUndefined();
+    expect(stale.state.currentSpeakerIndex).toBe(1);
+
+    // A fresh frame with the current index advances normally.
+    const next = act({ ...ctx, now: ctx.now + 1_500 }, first.state, actorOf(MOD_GM), {
+      type: "next_speaker",
+      expectedSpeakerIndex: 1,
+    });
+    expect(next.error).toBeUndefined();
+    expect(next.state.currentSpeakerIndex).toBe(2);
+  });
+
+  it("validates expectedSpeakerIndex in the action schema", () => {
+    expect(
+      ImposterActionSchema.safeParse({ type: "next_speaker", expectedSpeakerIndex: 0 }).success,
+    ).toBe(true);
+    expect(
+      ImposterActionSchema.safeParse({ type: "next_speaker", expectedSpeakerIndex: -1 }).success,
+    ).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 5 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 5 regressions", () => {
+  it("resolves the round on resume when the last outstanding voter dropped while paused (R5-03)", () => {
+    const { ctx, state } = start([ADA, BEN, CY, MOD_GM], {
+      autoRevealOnAllVoted: true,
+      packIds: ["test-pack"],
+    });
+    const voting = enterVoting(ctx, state);
+    const afterAda = noError(
+      act(ctx, voting, actorOf(ADA), { type: "submit_vote", targetParticipantId: "ben" }),
+    );
+    const afterBen = noError(
+      act(ctx, afterAda, actorOf(BEN), { type: "submit_vote", targetParticipantId: "ada" }),
+    );
+    expect(afterBen.phase).toBe("voting");
+
+    const paused = act(ctx, afterBen, actorOf(MOD_GM), { type: "gm_pause_toggle" });
+    expect(paused.error).toBeUndefined();
+    expect(paused.state.paused).toBe(true);
+    expect(
+      (paused.effects ?? []).some((effect) => effect.type === "pause_timer"),
+    ).toBe(true);
+
+    // CY is the final holdout; they disconnect while the vote clock is paused.
+    const withoutCy = handleParticipantChange(paused.state, {
+      type: "disconnected",
+      participantId: "cy",
+    }).state;
+    expect(withoutCy.phase).toBe("voting");
+    expect(withoutCy.paused).toBe(true);
+
+    // Resuming reveals immediately instead of restarting the vote timer.
+    const resumed = act(ctx, withoutCy, actorOf(MOD_GM), { type: "gm_pause_toggle" });
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.state.phase).toBe("reveal");
+    expect(resumed.state.paused).toBe(false);
+    expect((resumed.effects ?? []).some((effect) => effect.type === "resume_timer")).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & podium refresh (QA7-02, R7-02)                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Imposter post-podium roster guards", () => {
+  function playToPodium() {
+    const { ctx, state } = start(
+      [ADA, BEN, CY, DEE, MOD_GM],
+      { roundCount: 1, packIds: ["test-pack"] },
+      { packs: [TEST_PACK] },
+    );
+    let current = state;
+    for (const p of [ADA, BEN, CY, DEE]) {
+      current = noError(act(ctx, current, actorOf(p), { type: "ack_role" }));
+    }
+    expect(current.phase).toBe("clue_circle");
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("voting");
+    const imp = current.imposterIds[0] ?? "";
+    const crewTarget = current.speakerOrder.find((id) => id !== imp) ?? imp;
+    const votes: Record<string, string> = {};
+    for (const id of current.speakerOrder) votes[id] = id === imp ? crewTarget : imp;
+    const { state: revealed } = castVotes(ctx, current, votes);
+    expect(revealed.phase).toBe("reveal");
+    const podium = act(ctx, revealed, actorOf(MOD_GM), { type: "gm_next" });
+    expect(podium.state.phase).toBe("podium");
+    return { ctx, state: podium.state };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { state } = playToPodium();
+    const late = participant("late", { nickname: "Late", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(state, { type: "joined", participant: late }).state;
+    expect(joined.roster.some((p) => p.id === "late")).toBe(true);
+    expect(joined.roster.find((p) => p.id === "late")?.competing).toBe(false);
+    expect(getLeaderboard(joined).entries.map((e) => e.id)).not.toContain("late");
+
+    const updated = handleParticipantChange(joined, {
+      type: "profile_updated",
+      participant: participant("late2", { nickname: "Late Two" }),
+    }).state;
+    expect(getLeaderboard(updated).entries.map((e) => e.id)).not.toContain("late2");
+
+    const gmPlaying = handleParticipantChange(updated, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(getLeaderboard(gmPlaying).entries.map((e) => e.id)).not.toContain("gm-mod");
+  });
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { state } = playToPodium();
+    const maxVotes = Math.max(
+      0,
+      ...Object.values(state.crewCorrectVotes),
+    );
+    const detective =
+      state.roster.find(
+        (p) => p.competing && (state.crewCorrectVotes[p.id] ?? 0) === maxVotes && maxVotes > 0,
+      )?.id ?? "ben";
+    const detectiveEntry = state.roster.find((p) => p.id === detective);
+    const oldName = detectiveEntry?.nickname ?? "";
+    expect(state.podium?.highlights.some((h) => h.value.includes(oldName))).toBe(true);
+
+    const renamedParticipant: GameParticipant = {
+      id: detective,
+      nickname: "Renamed Detective",
+      avatarColor: detectiveEntry?.avatarColor ?? "sage",
+      avatarIcon: detectiveEntry?.avatarIcon ?? "op_spark",
+      isGm: detectiveEntry?.isGm ?? false,
+      gmMode: detectiveEntry?.gmMode ?? "playing",
+      connected: detectiveEntry?.connected ?? true,
+      clubProfileId: null,
+    };
+    const renamed = handleParticipantChange(state, {
+      type: "profile_updated",
+      participant: renamedParticipant,
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.podium?.highlights.some((h) => h.value.includes("Renamed Detective"))).toBe(true);
+
+    const renamedState = {
+      ...renamed.state,
+      roster: renamed.state.roster.map((p) =>
+        p.id === detective ? { ...p, nickname: "GM Refresh Name" } : p,
+      ),
+    };
+    const gmSwitched = handleParticipantChange(renamedState, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect((gmSwitched.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(
+      gmSwitched.state.podium?.highlights.some((h) => h.value.includes("GM Refresh Name")),
+    ).toBe(true);
   });
 });

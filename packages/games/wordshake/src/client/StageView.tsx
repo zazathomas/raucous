@@ -380,7 +380,8 @@ function sortByTotalPlayers(
 ): WordShakePlayerStanding[] {
   return [...players].sort((a, b) => {
     if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
-    if (b.roundWordCount !== a.roundWordCount) return b.roundWordCount - a.roundWordCount;
+    const uniqueDelta = (b.uniqueWordCount ?? 0) - (a.uniqueWordCount ?? 0);
+    if (uniqueDelta !== 0) return uniqueDelta;
     return a.nickname.localeCompare(b.nickname);
   });
 }
@@ -388,8 +389,42 @@ function sortByTotalPlayers(
 function sortByTotalTeams(teams: readonly WordShakeTeamStanding[]): WordShakeTeamStanding[] {
   return [...teams].sort((a, b) => {
     if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
-    if (b.roundWordCount !== a.roundWordCount) return b.roundWordCount - a.roundWordCount;
+    const uniqueDelta = (b.uniqueWordCount ?? 0) - (a.uniqueWordCount ?? 0);
+    if (uniqueDelta !== 0) return uniqueDelta;
     return a.teamName.localeCompare(b.teamName);
+  });
+}
+
+/** Shared tie ranks by score equality, matching engine ordering/scores. */
+function computeTieRanks(rows: readonly { totalScore: number }[]): number[] {
+  let previousScore: number | undefined;
+  let previousRank = 0;
+  return rows.map((row, index) => {
+    const rank =
+      previousScore !== undefined && row.totalScore === previousScore
+        ? previousRank
+        : index + 1;
+    previousScore = row.totalScore;
+    previousRank = rank;
+    return rank;
+  });
+}
+
+/**
+ * Live race tie ranks: ordering is round words first, then total score, so only
+ * rows equal on both keys share a rank (and keep the rank-1 highlight).
+ */
+function computeRaceTieRanks(
+  rows: readonly { roundWordCount: number; totalScore: number }[],
+): number[] {
+  let previousKey: string | undefined;
+  let previousRank = 0;
+  return rows.map((row, index) => {
+    const key = `${row.roundWordCount}:${row.totalScore}`;
+    const rank = previousKey !== undefined && key === previousKey ? previousRank : index + 1;
+    previousKey = key;
+    previousRank = rank;
+    return rank;
   });
 }
 
@@ -615,6 +650,9 @@ export function WordShakeStageView({
     /* ------------------------------- PLAYING ------------------------------- */
     const raceTeams = liveRaceTeams.slice(0, 8);
     const racePlayers = liveRacePlayers.slice(0, 8);
+    // Live race ordering is round words then total score — ties share a rank.
+    const raceTeamRanks = computeRaceTieRanks(raceTeams);
+    const racePlayerRanks = computeRaceTieRanks(racePlayers);
     const raceCount = isTeamsMode ? liveRaceTeams.length : liveRacePlayers.length;
     const extraCount = isTeamsMode
       ? Math.max(0, liveRaceTeams.length - 8)
@@ -914,7 +952,10 @@ export function WordShakeStageView({
               }}
             >
               {isTeamsMode
-                ? raceTeams.map((team, idx) => (
+                ? raceTeams.map((team, idx) => {
+                    const rank = raceTeamRanks[idx] ?? idx + 1;
+                    const isTop = rank === 1;
+                    return (
                     <div
                       key={team.teamId}
                       style={{
@@ -924,9 +965,9 @@ export function WordShakeStageView({
                         padding: "clamp(6px, 0.9vh, 12px) clamp(8px, 0.8vw, 14px)",
                         borderRadius: 16,
                         background:
-                          idx === 0 ? "rgba(87, 174, 142, 0.16)" : P.feltCardAlt,
+                          isTop ? "rgba(87, 174, 142, 0.16)" : P.feltCardAlt,
                         border: `1px solid ${
-                          idx === 0 ? "rgba(87, 174, 142, 0.45)" : P.feltBorder
+                          isTop ? "rgba(87, 174, 142, 0.45)" : P.feltBorder
                         }`,
                         minWidth: 0,
                       }}
@@ -936,14 +977,14 @@ export function WordShakeStageView({
                         style={{
                           fontSize: "clamp(13px, 1.7vh, 20px)",
                           fontWeight: 900,
-                          color: idx === 0 ? P.ochre : P.feltMuted,
+                          color: isTop ? P.ochre : P.feltMuted,
                           width: "1.4em",
                           textAlign: "center",
                           flexShrink: 0,
                           ...TABULAR,
                         }}
                       >
-                        {idx + 1}
+                        {rank}
                       </span>
                       <span
                         aria-hidden="true"
@@ -1016,8 +1057,12 @@ export function WordShakeStageView({
                         </div>
                       </div>
                     </div>
-                  ))
-                : racePlayers.map((player, idx) => (
+                    );
+                  })
+                : racePlayers.map((player, idx) => {
+                    const rank = racePlayerRanks[idx] ?? idx + 1;
+                    const isTop = rank === 1;
+                    return (
                     <div
                       key={player.participantId}
                       style={{
@@ -1027,9 +1072,9 @@ export function WordShakeStageView({
                         padding: "clamp(6px, 0.9vh, 12px) clamp(8px, 0.8vw, 14px)",
                         borderRadius: 16,
                         background:
-                          idx === 0 ? "rgba(87, 174, 142, 0.16)" : P.feltCardAlt,
+                          isTop ? "rgba(87, 174, 142, 0.16)" : P.feltCardAlt,
                         border: `1px solid ${
-                          idx === 0 ? "rgba(87, 174, 142, 0.45)" : P.feltBorder
+                          isTop ? "rgba(87, 174, 142, 0.45)" : P.feltBorder
                         }`,
                         minWidth: 0,
                       }}
@@ -1039,14 +1084,14 @@ export function WordShakeStageView({
                         style={{
                           fontSize: "clamp(13px, 1.7vh, 20px)",
                           fontWeight: 900,
-                          color: idx === 0 ? P.ochre : P.feltMuted,
+                          color: isTop ? P.ochre : P.feltMuted,
                           width: "1.4em",
                           textAlign: "center",
                           flexShrink: 0,
                           ...TABULAR,
                         }}
                       >
-                        {idx + 1}
+                        {rank}
                       </span>
                       <StageAvatar
                         color={player.avatarColor}
@@ -1114,7 +1159,8 @@ export function WordShakeStageView({
                         </div>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
 
               {raceCount === 0 ? (
                 <div
@@ -1157,6 +1203,9 @@ export function WordShakeStageView({
     const longest = reveal?.longestWordFound ?? null;
     const best = reveal?.highestScoringWord ?? null;
     const standingsForReveal = revealUsesTeams ? revealTeams.slice(0, 4) : revealPlayers.slice(0, 6);
+    const revealRanks = computeTieRanks(standingsForReveal);
+    const hiddenPlayersCount = revealPlayers.length - revealPlayers.slice(0, 6).length;
+    const hiddenTeamsCount = revealTeams.length - revealTeams.slice(0, 4).length;
     const cancelled = reveal?.cancelledDuplicates ?? [];
     const missed = reveal?.missedTopWords ?? [];
     const themeWords = reveal?.themeWordsOnBoard ?? [];
@@ -1389,6 +1438,8 @@ export function WordShakeStageView({
               ) : revealUsesTeams ? (
                 (standingsForReveal as WordShakeTeamStanding[]).map((team, idx) => {
                   const finds = topFindsForTeam(team);
+                  const rank = revealRanks[idx] ?? idx + 1;
+                  const isTop = rank === 1;
                   return (
                     <div
                       key={team.teamId}
@@ -1398,9 +1449,9 @@ export function WordShakeStageView({
                         gap: 8,
                         padding: "clamp(5px, 0.8vh, 10px) clamp(7px, 0.7vw, 12px)",
                         borderRadius: 14,
-                        background: idx === 0 ? "rgba(231, 180, 78, 0.14)" : P.feltCardAlt,
+                        background: isTop ? "rgba(231, 180, 78, 0.14)" : P.feltCardAlt,
                         border: `1px solid ${
-                          idx === 0 ? "rgba(231, 180, 78, 0.4)" : P.feltBorder
+                          isTop ? "rgba(231, 180, 78, 0.4)" : P.feltBorder
                         }`,
                         minWidth: 0,
                       }}
@@ -1411,13 +1462,13 @@ export function WordShakeStageView({
                           width: "1.5em",
                           fontSize: "clamp(12px, 1.6vh, 19px)",
                           fontWeight: 900,
-                          color: idx === 0 ? P.ochre : P.feltMuted,
+                          color: isTop ? P.ochre : P.feltMuted,
                           textAlign: "center",
                           flexShrink: 0,
                           ...TABULAR,
                         }}
                       >
-                        {idx + 1}
+                        {rank}
                       </span>
                       <span
                         aria-hidden="true"
@@ -1505,6 +1556,8 @@ export function WordShakeStageView({
               ) : (
                 (standingsForReveal as WordShakePlayerStanding[]).map((player, idx) => {
                   const finds = topFindsForPlayer(player);
+                  const rank = revealRanks[idx] ?? idx + 1;
+                  const isTop = rank === 1;
                   return (
                     <div
                       key={player.participantId}
@@ -1514,9 +1567,9 @@ export function WordShakeStageView({
                         gap: 8,
                         padding: "clamp(5px, 0.8vh, 10px) clamp(7px, 0.7vw, 12px)",
                         borderRadius: 14,
-                        background: idx === 0 ? "rgba(231, 180, 78, 0.14)" : P.feltCardAlt,
+                        background: isTop ? "rgba(231, 180, 78, 0.14)" : P.feltCardAlt,
                         border: `1px solid ${
-                          idx === 0 ? "rgba(231, 180, 78, 0.4)" : P.feltBorder
+                          isTop ? "rgba(231, 180, 78, 0.4)" : P.feltBorder
                         }`,
                         minWidth: 0,
                       }}
@@ -1527,13 +1580,13 @@ export function WordShakeStageView({
                           width: "1.5em",
                           fontSize: "clamp(12px, 1.6vh, 19px)",
                           fontWeight: 900,
-                          color: idx === 0 ? P.ochre : P.feltMuted,
+                          color: isTop ? P.ochre : P.feltMuted,
                           textAlign: "center",
                           flexShrink: 0,
                           ...TABULAR,
                         }}
                       >
-                        {idx + 1}
+                        {rank}
                       </span>
                       <StageAvatar color={player.avatarColor} icon={player.avatarIcon} size={28} />
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -1610,6 +1663,37 @@ export function WordShakeStageView({
                   );
                 })
               )}
+              {standingsForReveal.length > 0 ? (
+                revealUsesTeams ? (
+                  hiddenTeamsCount > 0 ? (
+                    <div
+                      style={{
+                        textAlign: "center",
+                        fontSize: "clamp(11px, 1.3vh, 16px)",
+                        fontWeight: 800,
+                        color: P.feltMuted,
+                        letterSpacing: "0.06em",
+                        flexShrink: 0,
+                      }}
+                    >
+                      +{hiddenTeamsCount} more teams
+                    </div>
+                  ) : null
+                ) : hiddenPlayersCount > 0 ? (
+                  <div
+                    style={{
+                      textAlign: "center",
+                      fontSize: "clamp(11px, 1.3vh, 16px)",
+                      fontWeight: 800,
+                      color: P.feltMuted,
+                      letterSpacing: "0.06em",
+                      flexShrink: 0,
+                    }}
+                  >
+                    +{hiddenPlayersCount} more players
+                  </div>
+                ) : null
+              ) : null}
             </div>
           </FeltCard>
 
@@ -1887,11 +1971,24 @@ export function WordShakeStageView({
   } else {
     /* ------------------------------ FINAL PODIUM ------------------------------ */
     const standings = isTeamsMode ? podiumTeams : podiumPlayers;
+    const tieRanks = computeTieRanks(standings);
+    const leaders = standings.filter((_, idx) => (tieRanks[idx] ?? idx + 1) === 1);
+    const scoreless = (leaders[0]?.totalScore ?? 0) <= 0;
+    // Scoreless matches fall back to positional places so nobody gets gold at 0 pts.
+    const ranks = scoreless ? standings.map((_, idx) => idx + 1) : tieRanks;
     const top3 = standings.slice(0, 3);
     const rest = standings.slice(3, 8);
+    const restRanks = ranks.slice(3, 8);
     const first = top3[0] ?? null;
     const second = top3[1] ?? null;
     const third = top3[2] ?? null;
+    const firstPlace = first ? (ranks[0] ?? 1) : 1;
+    const secondPlace = second ? (ranks[1] ?? 2) : 2;
+    const thirdPlace = third ? (ranks[2] ?? 3) : 3;
+    const toneFor = (place: number): string =>
+      scoreless ? "#C9C4BB" : place === 1 ? P.ochre : place === 2 ? "#C9C4BB" : "#D89A6A";
+    const medalFor = (place: number, size: number): ReactNode =>
+      !scoreless && place === 1 ? <Crown size={size} /> : <Medal size={size} />;
 
     const isTeamStanding = (
       entry: WordShakeTeamStanding | WordShakePlayerStanding,
@@ -2092,11 +2189,13 @@ export function WordShakeStageView({
                   whiteSpace: "nowrap",
                 }}
               >
-                {awards?.winnerLabel === "No winner"
-                  ? "No winner"
-                  : first
-                    ? `${labelFor(first)} Takes It!`
-                    : "Match Complete"}
+                {first
+                  ? scoreless
+                    ? "No winner"
+                    : leaders.length > 1
+                      ? `${leaders.map(labelFor).join(" & ")} Tie!`
+                      : `${labelFor(first)} Takes It!`
+                  : "Match Complete"}
               </div>
             </div>
           </div>
@@ -2129,24 +2228,24 @@ export function WordShakeStageView({
             >
               <PodiumBlock
                 entry={second}
-                place={2}
+                place={secondPlace}
                 height="clamp(58px, 13vh, 130px)"
-                tone="#C9C4BB"
-                medal={<Medal size={34} />}
+                tone={toneFor(secondPlace)}
+                medal={medalFor(secondPlace, 34)}
               />
               <PodiumBlock
                 entry={first}
-                place={1}
+                place={firstPlace}
                 height="clamp(82px, 20vh, 200px)"
-                tone={P.ochre}
-                medal={<Crown size={42} />}
+                tone={toneFor(firstPlace)}
+                medal={medalFor(firstPlace, 42)}
               />
               <PodiumBlock
                 entry={third}
-                place={3}
+                place={thirdPlace}
                 height="clamp(44px, 9vh, 96px)"
-                tone="#D89A6A"
-                medal={<Medal size={30} />}
+                tone={toneFor(thirdPlace)}
+                medal={medalFor(thirdPlace, 30)}
               />
             </div>
           </FeltCard>
@@ -2299,7 +2398,7 @@ export function WordShakeStageView({
                           ...TABULAR,
                         }}
                       >
-                        {idx + 4}
+                        {restRanks[idx] ?? idx + 4}
                       </span>
                       <span
                         aria-hidden="true"

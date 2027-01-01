@@ -42,7 +42,7 @@ import {
   StandingsBoard,
   useGameTimer,
 } from "./primitives.js";
-import { PALETTE } from "./theme.js";
+import { PALETTE, UNANIMOUS_INK } from "./theme.js";
 
 function ModeratorScope({ children }: { children: ReactNode }) {
   return (
@@ -149,7 +149,7 @@ function ModeratorResultRow({ result }: { result: DebateVerdictPublic }) {
               className="debate-chip"
               style={{
                 background: voter.vote === "valid" ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-                color: voter.vote === "valid" ? PALETTE.sage : PALETTE.terracotta,
+                color: voter.vote === "valid" ? PALETTE.sage : PALETTE.rust,
                 border: `1px solid ${
                   voter.vote === "valid" ? PALETTE.sageBorder : PALETTE.terracottaBorder
                 }`,
@@ -378,7 +378,7 @@ export function ModeratorView({
                       style={{
                         fontSize: 10,
                         fontWeight: 800,
-                        color: pick.stance === "agree" ? PALETTE.sage : PALETTE.terracotta,
+                        color: pick.stance === "agree" ? PALETTE.sage : PALETTE.rust,
                       }}
                     >
                       {pick.stance === "agree" ? "AGREE" : "DISAGREE"}
@@ -556,23 +556,43 @@ export function ModeratorView({
           )}
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {view.entities.map((entity) => (
-              <button
-                key={entity.entityId}
-                type="button"
-                className="debate-btn debate-btn-ghost"
-                onClick={() => dispatch({ type: "gm_flip_stance", targetId: entity.entityId })}
-                style={{
-                  padding: "6px 10px",
-                  fontSize: 11,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                }}
-              >
-                <ArrowLeftRight size={12} /> Flip {entity.label}
-              </button>
-            ))}
+            {(() => {
+              // Only offer sides that have not already spoken and been judged
+              // this round (R5-19, mirrors PlayerView's GmDrawer).
+              const spokenIds = new Set<string>([
+                ...view.roundResults.map((result) => result.entityId),
+                ...view.speakerQueue
+                  .filter((entry) => entry.status === "judged")
+                  .map((entry) => entry.entityId),
+              ]);
+              const available = view.entities.filter(
+                (entity) => !spokenIds.has(entity.entityId),
+              );
+              if (available.length === 0) {
+                return (
+                  <span style={{ fontSize: 11, fontWeight: 600, color: PALETTE.muted }}>
+                    Every side has already spoken this round.
+                  </span>
+                );
+              }
+              return available.map((entity) => (
+                <button
+                  key={entity.entityId}
+                  type="button"
+                  className="debate-btn debate-btn-ghost"
+                  onClick={() => dispatch({ type: "gm_flip_stance", targetId: entity.entityId })}
+                  style={{
+                    padding: "6px 10px",
+                    fontSize: 11,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  <ArrowLeftRight size={12} /> Flip {entity.label}
+                </button>
+              ));
+            })()}
           </div>
         </div>
 
@@ -769,7 +789,7 @@ export function ModeratorView({
             >
               <div
                 className="debate-tabular"
-                style={{ fontSize: 30, fontWeight: 900, color: PALETTE.terracotta, lineHeight: 1 }}
+                style={{ fontSize: 30, fontWeight: 900, color: PALETTE.rust, lineHeight: 1 }}
               >
                 {tally?.invalidCount ?? 0}
               </div>
@@ -777,7 +797,7 @@ export function ModeratorView({
                 style={{
                   fontSize: 11,
                   fontWeight: 800,
-                  color: PALETTE.terracotta,
+                  color: PALETTE.rust,
                   marginTop: 4,
                 }}
               >
@@ -794,7 +814,7 @@ export function ModeratorView({
                   className="debate-chip"
                   style={{
                     background: vote.vote === "valid" ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-                    color: vote.vote === "valid" ? PALETTE.sage : PALETTE.terracotta,
+                    color: vote.vote === "valid" ? PALETTE.sage : PALETTE.rust,
                     border: `1px solid ${
                       vote.vote === "valid" ? PALETTE.sageBorder : PALETTE.terracottaBorder
                     }`,
@@ -872,10 +892,10 @@ export function ModeratorView({
       const stampColor = noVotes
         ? PALETTE.muted
         : unanimousDrop
-          ? PALETTE.ochre
+          ? UNANIMOUS_INK
           : verdict.passed
             ? PALETTE.sage
-            : PALETTE.terracotta;
+            : PALETTE.rust;
       const stampLabel = noVotes
         ? "NO VOTES CAST"
         : partialVote
@@ -954,7 +974,7 @@ export function ModeratorView({
                 className="debate-chip"
                 style={{
                   background: voter.vote === "valid" ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-                  color: voter.vote === "valid" ? PALETTE.sage : PALETTE.terracotta,
+                  color: voter.vote === "valid" ? PALETTE.sage : PALETTE.rust,
                   border: `1px solid ${
                     voter.vote === "valid" ? PALETTE.sageBorder : PALETTE.terracottaBorder
                   }`,

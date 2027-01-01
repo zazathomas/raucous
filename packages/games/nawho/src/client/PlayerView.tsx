@@ -162,7 +162,7 @@ function TopBar({ view }: { view: NaWhoView }) {
           className="nawho-chip"
           style={{
             background: PALETTE.terracottaSoft,
-            color: PALETTE.terracotta,
+            color: PALETTE.rust,
             border: `1px solid ${PALETTE.terracottaBorder}`,
           }}
         >
@@ -381,7 +381,7 @@ function PlayerPickCard({
   const isMyPick = view.myVoteTargetId === player.id;
   const hasVoted = view.votedIds.includes(player.id);
   const selfBlocked = isViewer && !view.config.allowSelfVote;
-  const canPick = view.canVote && !selfBlocked;
+  const canPick = view.canVote && !selfBlocked && player.isCompeting;
 
   return (
     <button
@@ -410,7 +410,6 @@ function PlayerPickCard({
         boxShadow: isMyPick
           ? "0 4px 0 rgba(215, 154, 25, 0.42)"
           : "0 3px 0 rgba(30, 24, 20, 0.08)",
-        opacity: !player.connected ? 0.6 : 1,
         minHeight: 150,
       }}
     >
@@ -452,12 +451,14 @@ function PlayerPickCard({
         ) : null}
       </span>
 
-      <AvatarBadge
-        color={player.avatarColor}
-        icon={player.avatarIcon}
-        size={50}
-        ringColor={isMyPick ? PALETTE.ochre : undefined}
-      />
+      <span style={{ display: "inline-flex", opacity: player.connected ? 1 : 0.55 }}>
+        <AvatarBadge
+          color={player.avatarColor}
+          icon={player.avatarIcon}
+          size={50}
+          ringColor={isMyPick ? PALETTE.ochre : undefined}
+        />
+      </span>
 
       <div
         style={{
@@ -514,7 +515,7 @@ function PlayerPickCard({
           </span>
         ) : null}
         {!player.connected ? (
-          <span style={{ color: PALETTE.terracotta }}>Offline</span>
+          <span style={{ color: PALETTE.rust }}>Offline</span>
         ) : selfBlocked ? (
           <span style={{ color: PALETTE.muted }}>No self-votes</span>
         ) : null}
@@ -707,15 +708,17 @@ function VotingPhase({
           gap: 10,
         }}
       >
-        {view.players.map((player) => (
-          <PlayerPickCard
-            key={player.id}
-            player={player}
-            view={view}
-            selfId={selfId}
-            dispatch={dispatch}
-          />
-        ))}
+        {view.players
+          .filter((player) => player.isCompeting)
+          .map((player) => (
+            <PlayerPickCard
+              key={player.id}
+              player={player}
+              view={view}
+              selfId={selfId}
+              dispatch={dispatch}
+            />
+          ))}
       </div>
     </>
   );
@@ -1442,7 +1445,13 @@ function GmControls({
           <button
             type="button"
             className="nawho-btn nawho-btn-ghost"
-            onClick={() => dispatch({ type: "gm_skip_prompt" })}
+            onClick={() =>
+              dispatch({
+                type: "gm_skip_prompt",
+                expectedPhase: view.phase,
+                expectedPromptId: view.prompt?.id,
+              })
+            }
             style={{
               padding: "7px 12px",
               fontSize: 12,

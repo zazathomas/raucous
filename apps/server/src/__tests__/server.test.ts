@@ -9,17 +9,24 @@ import {
   type TransitionResult,
 } from "@raucous/game-sdk";
 import {
+  type ClubLeaderboardEntry,
   type ContentPackFull,
   type CreateRoomResponse,
   type JoinRoomResponse,
   TEAM_PRESETS,
 } from "@raucous/shared";
+import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { createApp } from "../app.js";
+import { createApp, MAX_RATE_LIMIT_KEYS, RateLimiter } from "../app.js";
+import { createDatabase } from "../db/client.js";
+import { clubProfiles, gameResults, rooms } from "../db/schema.js";
 import { createDefaultServerRegistry, DEFAULT_BUILTIN_PACKS } from "../registry.js";
+import { hashPin, verifyPin } from "../services/crypto.js";
+import { TvPairingHub } from "../tvPairing.js";
 
 /* -------------------------------------------------------------------------- */
 /* Mock game module with a secret field to verify per-viewer projection       */
@@ -271,6 +278,71 @@ const mockTeamsModule = defineServerGameModule<
 });
 
 /* -------------------------------------------------------------------------- */
+/* Mock team-mode game using the real "debate" id (Room Teams smart default)  */
+/* -------------------------------------------------------------------------- */
+
+interface MockDebateConfig {
+  mode: "solo" | "teams";
+  useRoomTeams: boolean;
+  teamCount: number;
+  teamNames?: string[];
+  teamAssignments?: Record<string, string>;
+}
+
+const mockDebateModule = defineServerGameModule<
+  MockDebateConfig,
+  { config: MockDebateConfig; finished: boolean },
+  { type: "finish" },
+  { config: MockDebateConfig }
+>({
+  manifest: {
+    id: "debate",
+    name: "Debate",
+    tagline: "Mock debate used to verify Room Teams smart defaults",
+    description: "A tiny debate stand-in used by server integration tests.",
+    icon: "scale",
+    accentColor: "#2F5DA8",
+    minPlayers: 2,
+    maxPlayers: 30,
+    supportsLeaderboard: true,
+    supportsTeams: true,
+    supportsBigScreen: true,
+    supportsPlayingGm: true,
+    rules: ["Speak", "Vote", "Win"],
+  },
+  configSchema: z.object({
+    mode: z.enum(["solo", "teams"]),
+    useRoomTeams: z.boolean(),
+    teamCount: z.number().int().min(2).max(4),
+    teamNames: z.array(z.string().min(1).max(28)).optional(),
+    teamAssignments: z.record(z.string(), z.string()).optional(),
+  }),
+  defaultConfig: { mode: "solo", useRoomTeams: true, teamCount: 2 },
+  actionSchema: z.discriminatedUnion("type", [z.object({ type: z.literal("finish") })]),
+  createInitialState(_ctx, config) {
+    return { state: { config, finished: false } };
+  },
+  handleAction(_ctx, state) {
+    return { state };
+  },
+  handleTimer(_ctx, state) {
+    return { state };
+  },
+  handleParticipantChange(_ctx, state) {
+    return { state };
+  },
+  projectState(state) {
+    return { config: state.config };
+  },
+  getLeaderboard() {
+    return { title: "Mock Debate", unit: "pts", mode: "individual", entries: [] };
+  },
+  isFinished(state) {
+    return state.finished;
+  },
+});
+
+/* -------------------------------------------------------------------------- */
 /* Builtin content pack fixture                                               */
 /* -------------------------------------------------------------------------- */
 
@@ -320,6 +392,7 @@ interface InjectOptions {
   url: string;
   payload?: object;
   headers?: Record<string, string>;
+  remoteAddress?: string;
 }
 
 async function injectJson<T = AnyMessage>(
@@ -331,6 +404,7 @@ async function injectJson<T = AnyMessage>(
     url: opts.url,
     payload: opts.payload,
     headers: opts.headers,
+    ...(opts.remoteAddress ? { remoteAddress: opts.remoteAddress } : {}),
   });
   return { statusCode: response.statusCode, body: response.json() as T };
 }
@@ -343,6 +417,7 @@ async function createTestApp(
     gmClaimGraceMs?: number;
     idleRoomEvictMs?: number;
     sweepIntervalMs?: number;
+    secret?: string;
   } = {},
 ) {
   const registry = new ServerGameRegistry();
@@ -350,7 +425,7 @@ async function createTestApp(
   registry.register(mockTeamsModule);
   return createApp({
     dbPath: overrides.dbPath ?? ":memory:",
-    secret: "test-secret",
+    secret: overrides.secret ?? "test-secret",
     registry,
     builtinPacks: overrides.builtinPacks,
     logger: false,
@@ -3967,6 +4042,1244 @@ describe("Mid-game room:end_game commitScores option", () => {
       for (const s of [gmSocket, p2Socket]) {
         if (s) closeSockets(s);
       }
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: room roster cap (64 participants)                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("room roster cap", () => {
+  it("rejects brand-new joins past 64 participants while letting existing seats return", async () => {
+    const { app } = await createTestApp({ disableRateLimit: true });
+    try {
+      const host = (
+        await injectJson<CreateRoomResponse>(app, {
+          method: "POST",
+          url: "/api/rooms",
+          payload: { nickname: "Host", roomName: "Packed House" },
+        })
+      ).body;
+
+      for (let i = 2; i <= 64; i += 1) {
+        const res = await injectJson(app, {
+          method: "POST",
+          url: `/api/rooms/${host.roomCode}/join`,
+          payload: { nickname: `Player ${i}` },
+        });
+        expect(res.statusCode).toBe(200);
+      }
+
+      const overflow = await injectJson(app, {
+        method: "POST",
+        url: `/api/rooms/${host.roomCode}/join`,
+        payload: { nickname: "Too Many" },
+      });
+      expect(overflow.statusCode).toBe(409);
+      expect(overflow.body.code).toBe("ROOM_FULL");
+
+      // An existing seat can still reconnect to a full room.
+      const reconnect = await injectJson<JoinRoomResponse>(app, {
+        method: "POST",
+        url: `/api/rooms/${host.roomCode}/join`,
+        payload: { nickname: "Host", deviceToken: host.deviceToken },
+      });
+      expect(reconnect.statusCode).toBe(200);
+      expect(reconnect.body.reconnected).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: club-create & room-join HTTP rate limits                            */
+/* -------------------------------------------------------------------------- */
+
+describe("club-create and room-join rate limits", () => {
+  it("caps club profile creation at 20 per 5 minutes per IP and joins at 60 per minute per IP", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (let i = 0; i < 20; i += 1) {
+        const res = await injectJson(app, {
+          method: "POST",
+          url: "/api/club/profiles",
+          payload: { handle: `club_${i}`, displayName: `Club ${i}`, pin: "1234" },
+        });
+        expect(res.statusCode).toBe(200);
+      }
+      const blockedProfile = await injectJson(app, {
+        method: "POST",
+        url: "/api/club/profiles",
+        payload: { handle: "club_over", displayName: "Over", pin: "1234" },
+      });
+      expect(blockedProfile.statusCode).toBe(429);
+      expect(blockedProfile.body.code).toBe("RATE_LIMITED");
+
+      for (let i = 0; i < 60; i += 1) {
+        const res = await injectJson(app, {
+          method: "POST",
+          url: "/api/rooms/ZZZZ/join",
+          payload: { nickname: `Guest ${i}` },
+        });
+        expect(res.statusCode).toBe(404);
+      }
+      const blockedJoin = await injectJson(app, {
+        method: "POST",
+        url: "/api/rooms/ZZZZ/join",
+        payload: { nickname: "Guest Over" },
+      });
+      expect(blockedJoin.statusCode).toBe(429);
+      expect(blockedJoin.body.code).toBe("RATE_LIMITED");
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: RateLimiter key-flood hardening                                     */
+/* -------------------------------------------------------------------------- */
+
+describe("RateLimiter key-flood hardening", () => {
+  const rule = { max: 2, windowMs: 60_000 };
+  const base = 10_000_000;
+
+  it("sweeps expired buckets to admit new keys without lifting an active block", () => {
+    const limiter = new RateLimiter(true);
+    // Pin one actively blocked bucket.
+    limiter.check("victim", rule, base);
+    limiter.check("victim", rule, base);
+    expect(limiter.check("victim", rule, base).allowed).toBe(false);
+
+    // Flood the table with thousands of stale buckets from 10 minutes ago.
+    for (let i = 0; i < MAX_RATE_LIMIT_KEYS; i += 1) {
+      limiter.check(`stale-${i}`, rule, base - 600_000);
+    }
+
+    // The active block survived the flood.
+    expect(limiter.check("victim", rule, base + 1_000).allowed).toBe(false);
+
+    // Expired buckets were swept, so a newcomer still gets in.
+    const newcomer = limiter.check("newcomer", rule, base + 1_000);
+    expect(newcomer.allowed).toBe(true);
+  });
+
+  it("fails closed when every slot is pinned by an active blocked bucket", () => {
+    const limiter = new RateLimiter(true);
+    for (let i = 0; i < MAX_RATE_LIMIT_KEYS; i += 1) {
+      limiter.check(`busy-${i}`, rule, base);
+      limiter.check(`busy-${i}`, rule, base);
+      expect(limiter.check(`busy-${i}`, rule, base).allowed).toBe(false);
+    }
+
+    const intruder = limiter.check("intruder", rule, base);
+    expect(intruder.allowed).toBe(false);
+    expect(intruder.retryAfterSeconds).toBeGreaterThan(0);
+
+    // Existing blocked buckets stay blocked instead of being evicted.
+    expect(limiter.check("busy-0", rule, base).allowed).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: GM rescue hands host rights to the rescued GM (AUD-06)              */
+/* -------------------------------------------------------------------------- */
+
+describe("GM rescue host handover", () => {
+  it("transfers host ownership to the rescued GM so the abandoned seat can be kicked", async () => {
+    const { app } = await createTestApp({ gmClaimGraceMs: 250 });
+    let hostSocket: TestSocket | undefined;
+    let bobSocket: TestSocket | undefined;
+    try {
+      const room = (
+        await injectJson<CreateRoomResponse>(app, {
+          method: "POST",
+          url: "/api/rooms",
+          payload: { nickname: "Ada", roomName: "Handover Room" },
+        })
+      ).body;
+      const bob = (
+        await injectJson<JoinRoomResponse>(app, {
+          method: "POST",
+          url: `/api/rooms/${room.roomCode}/join`,
+          payload: { nickname: "Bob" },
+        })
+      ).body;
+
+      const { wsUrl } = await listen(app);
+      hostSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(room.deviceToken)}`,
+      );
+      const initialSnap = await hostSocket.waitFor((m) => m.type === "room:snapshot");
+      // Server-driven rescue countdown metadata (AUD-13).
+      expect(initialSnap.room.gmClaimGraceMs).toBe(250);
+      expect(typeof initialSnap.room.serverNow).toBe("number");
+      expect(initialSnap.room.hostParticipantId).toBe(room.participantId);
+
+      bobSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(bob.deviceToken)}`,
+      );
+      await bobSocket.waitFor((m) => m.type === "room:snapshot");
+
+      let mark = bobSocket.mark();
+      hostSocket.close();
+      const rescueSnap = await bobSocket.waitFor(
+        (m) =>
+          m.type === "room:snapshot" && typeof m.room.allGmsDisconnectedSince === "number",
+        { fromIndex: mark },
+      );
+      const since = rescueSnap.room.allGmsDisconnectedSince as number;
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, since + 250 - Date.now()) + 60),
+      );
+
+      mark = bobSocket.mark();
+      bobSocket.send({ type: "room:claim_gm" });
+      const claimedSnap = await bobSocket.waitFor(
+        (m) =>
+          m.type === "room:snapshot" &&
+          participantOf(m, bob.participantId)?.isGm === true &&
+          m.room.hostParticipantId === bob.participantId,
+        { fromIndex: mark },
+      );
+      expect(participantOf(claimedSnap, bob.participantId)?.isHost).toBe(true);
+      expect(participantOf(claimedSnap, room.participantId)?.isHost).toBe(false);
+
+      // The abandoned offline seat is now kickable by the rescued GM.
+      mark = bobSocket.mark();
+      bobSocket.send({ type: "room:kick_participant", targetParticipantId: room.participantId });
+      const afterKick = await bobSocket.waitFor(
+        (m) =>
+          m.type === "room:snapshot" &&
+          !m.room.participants.some(
+            (p: { id: string }) => p.id === room.participantId,
+          ),
+        { fromIndex: mark },
+      );
+      expect(
+        afterKick.room.participants.some((p: { id: string }) => p.id === room.participantId),
+      ).toBe(false);
+    } finally {
+      for (const s of [hostSocket, bobSocket]) {
+        if (s) closeSockets(s);
+      }
+      await app.close();
+    }
+  }, 15_000);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: Room Teams smart defaults for debate (CG-4 / QZ-09)                 */
+/* -------------------------------------------------------------------------- */
+
+describe("Room Teams smart defaults for debate", () => {
+  it("defaults untouched debate configs to teams mode while preserving explicit solo intent", async () => {
+    const registry = new ServerGameRegistry();
+    registry.register(mockDebateModule);
+    const { app } = await createApp({
+      dbPath: ":memory:",
+      secret: "test-secret",
+      registry,
+      logger: false,
+    });
+    let hostSocket: TestSocket | undefined;
+    let bobSocket: TestSocket | undefined;
+    try {
+      const room = (
+        await injectJson<CreateRoomResponse>(app, {
+          method: "POST",
+          url: "/api/rooms",
+          payload: { nickname: "Ada", roomName: "Debate Room" },
+        })
+      ).body;
+      const bob = (
+        await injectJson<JoinRoomResponse>(app, {
+          method: "POST",
+          url: `/api/rooms/${room.roomCode}/join`,
+          payload: { nickname: "Bob" },
+        })
+      ).body;
+
+      const { wsUrl } = await listen(app);
+      hostSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(room.deviceToken)}`,
+      );
+      await hostSocket.waitFor((m) => m.type === "room:snapshot");
+      bobSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${room.roomCode}?token=${encodeURIComponent(bob.deviceToken)}`,
+      );
+      await bobSocket.waitFor((m) => m.type === "room:snapshot");
+
+      let mark = hostSocket.mark();
+      hostSocket.send({ type: "room:update_teams", enabled: true });
+      await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.roomTeams?.enabled === true,
+        { fromIndex: mark },
+      );
+
+      // No explicit config -> Debate follows Room Teams into "teams" mode.
+      mark = hostSocket.mark();
+      hostSocket.send({ type: "room:select_game", gameId: "debate" });
+      const debateSnap = await hostSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.selectedGameId === "debate",
+        { fromIndex: mark },
+      );
+      expect(debateSnap.room.selectedGameConfig.mode).toBe("teams");
+
+      // Explicit solo stays solo.
+      mark = hostSocket.mark();
+      hostSocket.send({
+        type: "room:update_game_config",
+        config: { mode: "solo", useRoomTeams: true, teamCount: 2 },
+      });
+      const soloSnap = await hostSocket.waitFor(
+        (m) =>
+          m.type === "room:snapshot" &&
+          m.room.selectedGameConfig?.mode === "solo" &&
+          m.room.selectedGameConfig?.useRoomTeams === true,
+        { fromIndex: mark },
+      );
+      expect(soloSnap.room.selectedGameConfig.mode).toBe("solo");
+
+      // Opting out of Room Teams is preserved too.
+      mark = hostSocket.mark();
+      hostSocket.send({
+        type: "room:update_game_config",
+        config: { mode: "solo", useRoomTeams: false, teamCount: 2 },
+      });
+      const optOutSnap = await hostSocket.waitFor(
+        (m) =>
+          m.type === "room:snapshot" && m.room.selectedGameConfig?.useRoomTeams === false,
+        { fromIndex: mark },
+      );
+      expect(optOutSnap.room.selectedGameConfig.useRoomTeams).toBe(false);
+    } finally {
+      for (const s of [hostSocket, bobSocket]) {
+        if (s) closeSockets(s);
+      }
+      await app.close();
+    }
+  }, 15_000);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: club all-time 0-point wins/podiums (AUD-03)                         */
+/* -------------------------------------------------------------------------- */
+
+describe("club all-time leaderboard 0-point standings", () => {
+  it("does not award wins or podiums for 0-score standings", async () => {
+    const { app, db, clubService } = await createTestApp();
+    try {
+      const { profile } = await clubService.createProfile({
+        handle: "zero_hero",
+        displayName: "Zero Hero",
+        pin: "1234",
+      });
+      const now = Date.now();
+      db.insert(rooms)
+        .values({
+          id: "room_zero",
+          code: "ZERO1",
+          name: "Zero Room",
+          status: "closed",
+          sessionScoringMode: "placement",
+          hostParticipantId: null,
+          roomTeamsJson: null,
+          reactionAudioMode: "tv_only",
+          createdAt: now,
+          closedAt: now,
+        })
+        .run();
+      db.insert(gameResults)
+        .values({
+          id: "res_zero",
+          roomId: "room_zero",
+          gameId: "trivia",
+          standingsJson: JSON.stringify([
+            {
+              participantId: "p1",
+              clubProfileId: profile.id,
+              nickname: "Zero Hero",
+              rawScore: 0,
+              rank: 1,
+              sessionPointsAwarded: 0,
+            },
+            {
+              participantId: "p2",
+              clubProfileId: null,
+              nickname: "Ghost",
+              rawScore: 0,
+              rank: 1,
+              sessionPointsAwarded: 0,
+            },
+          ]),
+          summary: "Scoreless game",
+          finishedAt: now,
+        })
+        .run();
+
+      const lb = await injectJson<{ leaderboard: ClubLeaderboardEntry[] }>(app, {
+        method: "GET",
+        url: "/api/club/leaderboard",
+      });
+      const entry = lb.body.leaderboard.find((e) => e.handle === "zero_hero");
+      expect(entry?.gamesPlayed).toBe(1);
+      expect(entry?.wins).toBe(0);
+      expect(entry?.podiums).toBe(0);
+      expect(entry?.gameBreakdown[0]?.wins).toBe(0);
+      expect(entry?.gameBreakdown[0]?.podiums).toBe(0);
+
+      const stats = await injectJson<{ stats: ClubLeaderboardEntry }>(app, {
+        method: "GET",
+        url: `/api/club/profiles/${profile.id}/stats`,
+      });
+      expect(stats.body.stats.wins).toBe(0);
+      expect(stats.body.stats.podiums).toBe(0);
+
+      // A positive score still earns the win and podium.
+      db.insert(gameResults)
+        .values({
+          id: "res_scored",
+          roomId: "room_zero",
+          gameId: "trivia",
+          standingsJson: JSON.stringify([
+            {
+              participantId: "p1",
+              clubProfileId: profile.id,
+              nickname: "Zero Hero",
+              rawScore: 7,
+              rank: 1,
+              sessionPointsAwarded: 10,
+            },
+          ]),
+          summary: "Scored game",
+          finishedAt: now + 1,
+        })
+        .run();
+
+      const lbAfter = await injectJson<{ leaderboard: ClubLeaderboardEntry[] }>(app, {
+        method: "GET",
+        url: "/api/club/leaderboard",
+      });
+      const scoredEntry = lbAfter.body.leaderboard.find((e) => e.handle === "zero_hero");
+      expect(scoredEntry?.gamesPlayed).toBe(2);
+      expect(scoredEntry?.wins).toBe(1);
+      expect(scoredEntry?.podiums).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: trustProxy resolution (AUD-08)                                      */
+/* -------------------------------------------------------------------------- */
+
+describe("trustProxy resolution", () => {
+  it("trusts loopback proxies by default, ignores LAN X-Forwarded-For spoofing, and honours TRUST_PROXY overrides", async () => {
+    const previous = process.env.TRUST_PROXY;
+    const create = (
+      app: FastifyInstance,
+      handle: string,
+      forwardedFor: string,
+      remoteAddress?: string,
+    ) =>
+      injectJson(app, {
+        method: "POST",
+        url: "/api/club/profiles",
+        payload: { handle, displayName: "Proxy Test", pin: "1234" },
+        headers: { "x-forwarded-for": forwardedFor },
+        ...(remoteAddress ? { remoteAddress } : {}),
+      });
+
+    try {
+      delete process.env.TRUST_PROXY;
+      const trusted = (await createTestApp()).app;
+      try {
+        // Loopback reverse proxy is trusted: each forwarded client gets its own bucket.
+        for (let i = 0; i < 20; i += 1) {
+          const res = await create(trusted, `fwd_a_${i}`, "203.0.113.10");
+          expect(res.statusCode).toBe(200);
+        }
+        const blocked = await create(trusted, "fwd_a_over", "203.0.113.10");
+        expect(blocked.statusCode).toBe(429);
+        expect(blocked.body.code).toBe("RATE_LIMITED");
+        const otherClient = await create(trusted, "fwd_b_1", "203.0.113.11");
+        expect(otherClient.statusCode).toBe(200);
+
+        // LAN phones on 192.168.x.x are NOT trusted proxies: spoofing XFF cannot mint buckets.
+        for (let i = 0; i < 20; i += 1) {
+          const res = await create(
+            trusted,
+            `lan_spoof_${i}`,
+            `198.51.100.${i + 1}`,
+            "192.168.1.50",
+          );
+          expect(res.statusCode).toBe(200);
+        }
+        const lanBlocked = await create(
+          trusted,
+          "lan_spoof_over",
+          "198.51.100.250",
+          "192.168.1.50",
+        );
+        expect(lanBlocked.statusCode).toBe(429);
+        expect(lanBlocked.body.code).toBe("RATE_LIMITED");
+      } finally {
+        await trusted.close();
+      }
+
+      process.env.TRUST_PROXY = "true";
+      const blanket = (await createTestApp()).app;
+      try {
+        for (let i = 0; i < 21; i += 1) {
+          const res = await create(
+            blanket,
+            `blanket_${i}`,
+            `203.0.113.${i + 1}`,
+            "192.168.1.50",
+          );
+          expect(res.statusCode).toBe(200);
+        }
+      } finally {
+        await blanket.close();
+      }
+
+      process.env.TRUST_PROXY = "false";
+      const untrusted = (await createTestApp()).app;
+      try {
+        for (let i = 0; i < 20; i += 1) {
+          await create(untrusted, `raw_${i}`, `198.51.100.${i + 1}`);
+        }
+        // With trustProxy off, spoofed forwarded headers cannot mint new buckets.
+        const blocked = await create(untrusted, "raw_over", "198.51.100.250");
+        expect(blocked.statusCode).toBe(429);
+        expect(blocked.body.code).toBe("RATE_LIMITED");
+      } finally {
+        await untrusted.close();
+      }
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TRUST_PROXY;
+      } else {
+        process.env.TRUST_PROXY = previous;
+      }
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: signing secret resolution (CORE-01)                                 */
+/* -------------------------------------------------------------------------- */
+
+describe("signing secret resolution", () => {
+  it("never falls back to a shared public secret when options/env are blank", async () => {
+    const prevRaucous = process.env.RAUCOUS_SECRET;
+    const prevGaggle = process.env.GAGGLE_SECRET;
+    delete process.env.RAUCOUS_SECRET;
+    delete process.env.GAGGLE_SECRET;
+    const first = await createTestApp({ secret: "" });
+    const second = await createTestApp({ secret: "   " });
+    try {
+      const registered = await injectJson(first.app, {
+        method: "POST",
+        url: "/api/club/profiles",
+        payload: { handle: "secret_user", displayName: "Secret User", pin: "2468" },
+      });
+      expect(registered.statusCode).toBe(200);
+      const token = registered.body.token as string;
+
+      const meFirst = await injectJson(first.app, {
+        method: "GET",
+        url: "/api/club/me",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(meFirst.statusCode).toBe(200);
+      expect((meFirst.body.profile as { id?: string } | null)?.id).toBe(
+        (registered.body.profile as { id?: string }).id,
+      );
+
+      // A different random per-process/per-instance secret rejects the token.
+      const meSecond = await injectJson(second.app, {
+        method: "GET",
+        url: "/api/club/me",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(meSecond.statusCode).toBe(200);
+      expect(meSecond.body.profile).toBeNull();
+    } finally {
+      await first.app.close();
+      await second.app.close();
+      if (prevRaucous === undefined) delete process.env.RAUCOUS_SECRET;
+      else process.env.RAUCOUS_SECRET = prevRaucous;
+      if (prevGaggle === undefined) delete process.env.GAGGLE_SECRET;
+      else process.env.GAGGLE_SECRET = prevGaggle;
+    }
+  });
+
+  it("whitespace env secrets are treated as unset", async () => {
+    const prevRaucous = process.env.RAUCOUS_SECRET;
+    const prevGaggle = process.env.GAGGLE_SECRET;
+    process.env.RAUCOUS_SECRET = "   ";
+    delete process.env.GAGGLE_SECRET;
+    const first = await createTestApp({ secret: "" });
+    const second = await createTestApp({ secret: "" });
+    try {
+      const registered = await injectJson(first.app, {
+        method: "POST",
+        url: "/api/club/profiles",
+        payload: { handle: "blank_env", displayName: "Blank Env", pin: "1234" },
+      });
+      expect(registered.statusCode).toBe(200);
+      const meSecond = await injectJson(second.app, {
+        method: "GET",
+        url: "/api/club/me",
+        headers: { Authorization: `Bearer ${registered.body.token as string}` },
+      });
+      expect((meSecond.body.profile as unknown) ?? null).toBeNull();
+    } finally {
+      await first.app.close();
+      await second.app.close();
+      if (prevRaucous === undefined) delete process.env.RAUCOUS_SECRET;
+      else process.env.RAUCOUS_SECRET = prevRaucous;
+      if (prevGaggle === undefined) delete process.env.GAGGLE_SECRET;
+      else process.env.GAGGLE_SECRET = prevGaggle;
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: club PIN brute-force lockout (CORE-04)                              */
+/* -------------------------------------------------------------------------- */
+
+describe("club PIN lockout", () => {
+  it("locks out after 10 failed attempts, returns 429 while locked, and resets on expiry/success", async () => {
+    const { app, db } = await createTestApp({ disableRateLimit: true });
+    try {
+      const created = await injectJson(app, {
+        method: "POST",
+        url: "/api/club/profiles",
+        payload: { handle: "pin_lock", displayName: "Lock Test", pin: "2468" },
+      });
+      expect(created.statusCode).toBe(200);
+
+      for (let i = 0; i < 10; i += 1) {
+        const res = await injectJson(app, {
+          method: "POST",
+          url: "/api/club/login",
+          payload: { handle: "pin_lock", pin: "0000" },
+        });
+        expect(res.statusCode).toBe(401);
+      }
+
+      const locked = await injectJson(app, {
+        method: "POST",
+        url: "/api/club/login",
+        payload: { handle: "pin_lock", pin: "2468" },
+      });
+      expect(locked.statusCode).toBe(429);
+      expect(locked.body.code).toBe("RATE_LIMITED");
+
+      const lockedRow = db
+        .select()
+        .from(clubProfiles)
+        .where(eq(clubProfiles.handle, "pin_lock"))
+        .get();
+      expect(lockedRow?.failedLoginAttempts).toBe(10);
+      expect(lockedRow?.lockedUntil).toBeGreaterThan(Date.now());
+
+      // Expire the lockout: a wrong attempt resets the counter to 1 and clears lockedUntil.
+      db.update(clubProfiles)
+        .set({ lockedUntil: Date.now() - 1_000 })
+        .where(eq(clubProfiles.handle, "pin_lock"))
+        .run();
+      const wrongAfterExpiry = await injectJson(app, {
+        method: "POST",
+        url: "/api/club/login",
+        payload: { handle: "pin_lock", pin: "0000" },
+      });
+      expect(wrongAfterExpiry.statusCode).toBe(401);
+      const afterExpiryRow = db
+        .select()
+        .from(clubProfiles)
+        .where(eq(clubProfiles.handle, "pin_lock"))
+        .get();
+      expect(afterExpiryRow?.failedLoginAttempts).toBe(1);
+      expect(afterExpiryRow?.lockedUntil).toBeNull();
+
+      const success = await injectJson(app, {
+        method: "POST",
+        url: "/api/club/login",
+        payload: { handle: "pin_lock", pin: "2468" },
+      });
+      expect(success.statusCode).toBe(200);
+      const resetRow = db
+        .select()
+        .from(clubProfiles)
+        .where(eq(clubProfiles.handle, "pin_lock"))
+        .get();
+      expect(resetRow?.failedLoginAttempts).toBe(0);
+      expect(resetRow?.lockedUntil).toBeNull();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects malformed stored PIN hashes without throwing", () => {
+    expect(verifyPin("1234", "salt:")).toBe(false);
+    expect(verifyPin("1234", "salt:zz")).toBe(false);
+    expect(verifyPin("1234", "salt:not-hex-at-all")).toBe(false);
+    expect(verifyPin("1234", ":abcd")).toBe(false);
+    expect(verifyPin("1234", hashPin("1234"))).toBe(true);
+    expect(verifyPin("0000", hashPin("1234"))).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: non-upgrade /ws/* returns 426 (CORE-17)                             */
+/* -------------------------------------------------------------------------- */
+
+describe("WebSocket upgrade requirement", () => {
+  it("returns 426 UPGRADE_REQUIRED for plain HTTP GET /ws/tv and /ws/rooms/:code", async () => {
+    const { app } = await createTestApp();
+    try {
+      const tv = await injectJson(app, { method: "GET", url: "/ws/tv" });
+      expect(tv.statusCode).toBe(426);
+      expect(tv.body).toEqual({ error: "Expected WebSocket upgrade", code: "UPGRADE_REQUIRED" });
+
+      const room = await injectJson(app, { method: "GET", url: "/ws/rooms/ABCD" });
+      expect(room.statusCode).toBe(426);
+      expect(room.body).toEqual({
+        error: "Expected WebSocket upgrade",
+        code: "UPGRADE_REQUIRED",
+      });
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: WS connection caps (CORE-03)                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("WebSocket connection caps", () => {
+  it("caps participant sockets at 6 and stage sockets at 8 with 4008 TOO_MANY_CONNECTIONS", async () => {
+    const { app } = await createTestApp();
+    const sockets: TestSocket[] = [];
+    const overflow: TestSocket[] = [];
+    try {
+      const created = await injectJson<CreateRoomResponse>(app, {
+        method: "POST",
+        url: "/api/rooms",
+        payload: { nickname: "Host" },
+      });
+      const roomCode = created.body.roomCode;
+      const token = created.body.deviceToken;
+      const { wsUrl } = await listen(app);
+
+      for (let i = 0; i < 6; i += 1) {
+        const socket = await connectSocket(
+          `${wsUrl}/ws/rooms/${roomCode}?token=${encodeURIComponent(token)}`,
+        );
+        await socket.waitFor((m) => m.type === "room:snapshot");
+        sockets.push(socket);
+      }
+      const extraParticipant = await connectSocket(
+        `${wsUrl}/ws/rooms/${roomCode}?token=${encodeURIComponent(token)}`,
+      );
+      overflow.push(extraParticipant);
+      expect(await extraParticipant.waitForClose()).toBe(4008);
+
+      for (let i = 0; i < 8; i += 1) {
+        const socket = await connectSocket(`${wsUrl}/ws/rooms/${roomCode}?mode=stage`);
+        await socket.waitFor((m) => m.type === "room:snapshot");
+        sockets.push(socket);
+      }
+      const extraStage = await connectSocket(`${wsUrl}/ws/rooms/${roomCode}?mode=stage`);
+      overflow.push(extraStage);
+      expect(await extraStage.waitForClose()).toBe(4008);
+    } finally {
+      closeSockets(...sockets, ...overflow);
+      await app.close();
+    }
+  });
+
+  it("caps waiting TV sockets at 256 in TvPairingHub with 4008 TOO_MANY_CONNECTIONS", () => {
+    const hub = new TvPairingHub();
+    try {
+      const makeSocket = () => {
+        const closed: { code?: number; reason?: string } = {};
+        return {
+          closed,
+          socket: {
+            readyState: 1,
+            send: () => {},
+            close: (code?: number, reason?: string) => {
+              closed.code = code;
+              closed.reason = reason;
+            },
+          },
+        };
+      };
+      for (let i = 0; i < 256; i += 1) {
+        const { socket } = makeSocket();
+        expect(hub.attachTvSocket(socket)).toBeTruthy();
+      }
+      const overflow = makeSocket();
+      expect(hub.attachTvSocket(overflow.socket)).toBeNull();
+      expect(overflow.closed).toEqual({ code: 4008, reason: "TOO_MANY_CONNECTIONS" });
+    } finally {
+      hub.shutdown();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: TV pairing rate limits (CORE-05)                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("TV pairing rate limits", () => {
+  it("limits status at 30/min, pair at 15/min, and /ws/tv upgrades at 20/min per IP", async () => {
+    const { app } = await createTestApp();
+    const tvSockets: TestSocket[] = [];
+    try {
+      for (let i = 0; i < 30; i += 1) {
+        const res = await injectJson(app, { method: "GET", url: "/api/tv/ZZZZ" });
+        expect(res.statusCode).toBe(404);
+      }
+      const statusBlocked = await injectJson(app, { method: "GET", url: "/api/tv/ZZZZ" });
+      expect(statusBlocked.statusCode).toBe(429);
+      expect(statusBlocked.body.code).toBe("RATE_LIMITED");
+
+      for (let i = 0; i < 15; i += 1) {
+        const res = await injectJson(app, {
+          method: "POST",
+          url: "/api/tv/ZZZZ/pair",
+          payload: { roomCode: "ABCD" },
+        });
+        expect(res.statusCode).toBe(404);
+      }
+      const pairBlocked = await injectJson(app, {
+        method: "POST",
+        url: "/api/tv/ZZZZ/pair",
+        payload: { roomCode: "ABCD" },
+      });
+      expect(pairBlocked.statusCode).toBe(429);
+      expect(pairBlocked.body.code).toBe("RATE_LIMITED");
+
+      const { wsUrl } = await listen(app);
+      for (let i = 0; i < 20; i += 1) {
+        const socket = await connectSocket(`${wsUrl}/ws/tv`);
+        await socket.waitFor((m) => m.type === "tv:ready");
+        tvSockets.push(socket);
+      }
+      await expect(connectSocket(`${wsUrl}/ws/tv`)).rejects.toThrow(/WebSocket connection failed/);
+    } finally {
+      closeSockets(...tvSockets);
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: room WebSocket rate limits (CF-WS-DO-01)                            */
+/* -------------------------------------------------------------------------- */
+
+describe("room WebSocket rate limits", () => {
+  it("caps /ws/rooms/:code at 40/min per IP per normalized room code", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (let i = 0; i < 40; i += 1) {
+        const code = i % 2 === 0 ? "ABCD" : "abcd";
+        const res = await injectJson(app, {
+          method: "GET",
+          url: `/ws/rooms/${code}?mode=stage`,
+          headers: { upgrade: "websocket" },
+        });
+        expect(res.statusCode).toBe(426);
+      }
+      const blocked = await injectJson(app, {
+        method: "GET",
+        url: "/ws/rooms/ABCD?mode=stage",
+        headers: { upgrade: "websocket" },
+      });
+      expect(blocked.statusCode).toBe(429);
+      expect(blocked.body.code).toBe("RATE_LIMITED");
+
+      // Another room code from the same IP keeps its own budget.
+      const otherRoom = await injectJson(app, {
+        method: "GET",
+        url: "/ws/rooms/WXYZ?mode=stage",
+        headers: { upgrade: "websocket" },
+      });
+      expect(otherRoom.statusCode).toBe(426);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("caps /ws/rooms/:code at 240/min per IP across all rooms", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (let i = 0; i < 240; i += 1) {
+        const code = `R${String(i).padStart(3, "0")}`;
+        const res = await injectJson(app, {
+          method: "GET",
+          url: `/ws/rooms/${code}?mode=stage`,
+          headers: { upgrade: "websocket" },
+        });
+        expect(res.statusCode).toBe(426);
+      }
+      const blocked = await injectJson(app, {
+        method: "GET",
+        url: "/ws/rooms/R999?mode=stage",
+        headers: { upgrade: "websocket" },
+      });
+      expect(blocked.statusCode).toBe(429);
+      expect(blocked.body.code).toBe("RATE_LIMITED");
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: tie-aware previousRank (CORE-16)                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("tie-aware previousRank", () => {
+  it("shares previousRank when sessionPoints were tied before the next game", async () => {
+    const { app } = await createTestApp();
+    let adaSocket: TestSocket | undefined;
+    let bobSocket: TestSocket | undefined;
+    try {
+      const created = await injectJson<CreateRoomResponse>(app, {
+        method: "POST",
+        url: "/api/rooms",
+        payload: { nickname: "Ada" },
+      });
+      const roomCode = created.body.roomCode;
+      const adaId = created.body.participantId;
+      const joined = await injectJson<JoinRoomResponse>(app, {
+        method: "POST",
+        url: `/api/rooms/${roomCode}/join`,
+        payload: { nickname: "Bob" },
+      });
+      const bobId = joined.body.participantId;
+      const { wsUrl } = await listen(app);
+      adaSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${roomCode}?token=${encodeURIComponent(created.body.deviceToken)}`,
+      );
+      bobSocket = await connectSocket(
+        `${wsUrl}/ws/rooms/${roomCode}?token=${encodeURIComponent(joined.body.deviceToken)}`,
+      );
+      await adaSocket.waitFor((m) => m.type === "room:snapshot");
+      await bobSocket.waitFor((m) => m.type === "room:snapshot");
+
+      let mark = adaSocket.mark();
+      adaSocket.send({ type: "room:update_settings", sessionScoringMode: "raw" });
+      await adaSocket.waitFor(
+        (m) => m.type === "room:snapshot" && m.room.sessionScoringMode === "raw",
+        { fromIndex: mark },
+      );
+
+      const playGame = async (adaGuesses: number, bobGuesses: number, history: number) => {
+        mark = bobSocket!.mark();
+        adaSocket!.send({ type: "room:start_game", gameId: "mock-secret" });
+        await bobSocket!.waitFor(
+          (m) => m.type === "room:snapshot" && m.activeGame !== null,
+          { fromIndex: mark },
+        );
+        let total = 0;
+        for (let i = 0; i < adaGuesses; i += 1) {
+          mark = bobSocket!.mark();
+          total += 1;
+          adaSocket!.send({ type: "game:action", action: { type: "guess", value: "x" } });
+          await bobSocket!.waitFor(
+            (m) => m.type === "game:update" && m.view?.guessesCount === total,
+            { fromIndex: mark },
+          );
+        }
+        for (let i = 0; i < bobGuesses; i += 1) {
+          mark = bobSocket!.mark();
+          total += 1;
+          bobSocket!.send({ type: "game:action", action: { type: "guess", value: "x" } });
+          await bobSocket!.waitFor(
+            (m) => m.type === "game:update" && m.view?.guessesCount === total,
+            { fromIndex: mark },
+          );
+        }
+        mark = bobSocket!.mark();
+        adaSocket!.send({ type: "game:action", action: { type: "finish" } });
+        const snap = await bobSocket!.waitFor(
+          (m) =>
+            m.type === "room:snapshot" &&
+            m.activeGame !== null &&
+            m.room.gameHistoryCount === history,
+          { fromIndex: mark },
+        );
+        const endMark = bobSocket!.mark();
+        adaSocket!.send({ type: "room:end_game" });
+        await bobSocket!.waitFor(
+          (m) => m.type === "room:snapshot" && m.room.status === "lobby" && !m.activeGame,
+          { fromIndex: endMark },
+        );
+        return snap;
+      };
+
+      // Game 1: 1 guess each -> raw mode awards 1 point to both (tied in session points).
+      const afterGame1 = await playGame(1, 1, 1);
+      const entries1 = afterGame1.sessionLeaderboard as AnyMessage[];
+      expect(entries1.find((e) => e.participantId === adaId)?.sessionPoints).toBe(1);
+      expect(entries1.find((e) => e.participantId === bobId)?.sessionPoints).toBe(1);
+      expect(entries1.find((e) => e.participantId === adaId)?.rank).toBe(1);
+      expect(entries1.find((e) => e.participantId === bobId)?.rank).toBe(1);
+
+      // Game 2: prior standings were tied at 1 point -> both must share previousRank 1.
+      const afterGame2 = await playGame(1, 0, 2);
+      const entries2 = afterGame2.sessionLeaderboard as AnyMessage[];
+      expect(entries2.find((e) => e.participantId === adaId)?.previousRank).toBe(1);
+      expect(entries2.find((e) => e.participantId === bobId)?.previousRank).toBe(1);
+    } finally {
+      if (adaSocket) closeSockets(adaSocket);
+      if (bobSocket) closeSockets(bobSocket);
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: SQLite additive migrations                                          */
+/* -------------------------------------------------------------------------- */
+
+describe("SQLite additive migrations", () => {
+  it("adds closed_at (plus the other late columns) to a pre-existing rooms table", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "raucous-migrate-"));
+    const dbPath = path.join(dir, "legacy.db");
+    try {
+      // Legacy rooms table that predates host_participant_id, room_teams_json,
+      // reaction_audio_mode and closed_at.
+      const legacy = new Database(dbPath);
+      legacy.exec(`
+        CREATE TABLE rooms (
+          id TEXT PRIMARY KEY NOT NULL,
+          code TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          session_scoring_mode TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+      `);
+      legacy.close();
+
+      const handle = createDatabase(dbPath);
+      const columns = (
+        handle.sqlite.prepare("PRAGMA table_info(rooms)").all() as Array<{ name: string }>
+      ).map((c) => c.name);
+      expect(columns).toContain("closed_at");
+      expect(columns).toContain("host_participant_id");
+      expect(columns).toContain("room_teams_json");
+      expect(columns).toContain("reaction_audio_mode");
+
+      // Writing a room with closed_at succeeds against the migrated table.
+      handle.sqlite
+        .prepare(
+          `INSERT INTO rooms (id, code, name, status, session_scoring_mode, created_at, closed_at)
+           VALUES ('r1', 'ABCD', 'Legacy Room', 'closed', 'placement', 1, 2)`,
+        )
+        .run();
+      handle.close();
+
+      // Re-opening is idempotent: closed_at is not duplicated.
+      const reopened = createDatabase(dbPath);
+      const reopenedCols = (
+        reopened.sqlite.prepare("PRAGMA table_info(rooms)").all() as Array<{ name: string }>
+      ).map((c) => c.name);
+      expect(reopenedCols.filter((name) => name === "closed_at")).toHaveLength(1);
+      reopened.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: pack-write & room-preview rate limits                               */
+/* -------------------------------------------------------------------------- */
+
+describe("pack-write and room-preview rate limits", () => {
+  it("caps pack mutations at 60 per minute per IP across create/update/delete/import", async () => {
+    const { app } = await createTestApp();
+    try {
+      const created = await injectJson<ContentPackFull>(app, {
+        method: "POST",
+        url: "/api/packs",
+        payload: {
+          gameId: "trivia",
+          title: "Rate Limit Deck",
+          description: "Pack-write rate limit fixture",
+          category: "Custom",
+          items: [{ type: "true_false", prompt: "Raucous is loud?", correctBool: true }],
+        },
+      });
+      expect(created.statusCode).toBe(200);
+
+      // Update and import share the same 60/min pack-write bucket.
+      for (let i = 0; i < 59; i += 1) {
+        const res = await injectJson(app, {
+          method: "PUT",
+          url: `/api/packs/${created.body.id}`,
+          payload: { title: `Rate Limit Deck ${i}` },
+        });
+        expect(res.statusCode).toBe(200);
+      }
+
+      const blockedImport = await injectJson(app, {
+        method: "POST",
+        url: "/api/packs/import",
+        payload: {
+          gameId: "trivia",
+          title: "Blocked Import",
+          items: [{ type: "true_false", prompt: "Blocked?", correctBool: true }],
+        },
+      });
+      expect(blockedImport.statusCode).toBe(429);
+      expect(blockedImport.body.code).toBe("RATE_LIMITED");
+
+      const blockedDelete = await injectJson(app, {
+        method: "DELETE",
+        url: `/api/packs/${created.body.id}`,
+      });
+      expect(blockedDelete.statusCode).toBe(429);
+      expect(blockedDelete.body.code).toBe("RATE_LIMITED");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("caps room previews at 120 per minute per IP", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (let i = 0; i < 120; i += 1) {
+        const res = await injectJson(app, { method: "GET", url: "/api/rooms/ZZZZ" });
+        expect(res.statusCode).toBe(404);
+      }
+      const blocked = await injectJson(app, { method: "GET", url: "/api/rooms/ZZZZ" });
+      expect(blocked.statusCode).toBe(429);
+      expect(blocked.body.code).toBe("RATE_LIMITED");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keys the join rate-limit bucket on the normalized room code", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (let i = 0; i < 60; i += 1) {
+        const res = await injectJson(app, {
+          method: "POST",
+          url: "/api/rooms/ZZZZ/join",
+          payload: { nickname: `Guest ${i}` },
+        });
+        expect(res.statusCode).toBe(404);
+      }
+      // A differently punctuated/cased spelling of the same code shares the bucket.
+      const blocked = await injectJson(app, {
+        method: "POST",
+        url: "/api/rooms/zz-zz/join",
+        payload: { nickname: "Guest Over" },
+      });
+      expect(blocked.statusCode).toBe(429);
+      expect(blocked.body.code).toBe("RATE_LIMITED");
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: club-read & pack-read rate limits (RATE-LB-02)                      */
+/* -------------------------------------------------------------------------- */
+
+describe("club-read and pack-read rate limits", () => {
+  it("caps leaderboard + profile stats reads at 60 per minute per IP", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (let i = 0; i < 59; i += 1) {
+        const res = await injectJson(app, { method: "GET", url: "/api/club/leaderboard" });
+        expect(res.statusCode).toBe(200);
+      }
+      const stats = await injectJson(app, {
+        method: "GET",
+        url: "/api/club/profiles/missing-profile/stats",
+      });
+      expect(stats.statusCode).toBe(404);
+
+      const blockedLeaderboard = await injectJson(app, {
+        method: "GET",
+        url: "/api/club/leaderboard",
+      });
+      expect(blockedLeaderboard.statusCode).toBe(429);
+      expect(blockedLeaderboard.body.code).toBe("RATE_LIMITED");
+
+      const blockedStats = await injectJson(app, {
+        method: "GET",
+        url: "/api/club/profiles/missing-profile/stats",
+      });
+      expect(blockedStats.statusCode).toBe(429);
+      expect(blockedStats.body.code).toBe("RATE_LIMITED");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("caps pack list + pack detail reads at 120 per minute per IP", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (let i = 0; i < 119; i += 1) {
+        const res = await injectJson(app, { method: "GET", url: "/api/packs" });
+        expect(res.statusCode).toBe(200);
+      }
+      const detail = await injectJson(app, { method: "GET", url: "/api/packs/missing-pack" });
+      expect(detail.statusCode).toBe(404);
+
+      const blockedList = await injectJson(app, { method: "GET", url: "/api/packs" });
+      expect(blockedList.statusCode).toBe(429);
+      expect(blockedList.body.code).toBe("RATE_LIMITED");
+
+      const blockedDetail = await injectJson(app, {
+        method: "GET",
+        url: "/api/packs/missing-pack",
+      });
+      expect(blockedDetail.statusCode).toBe(429);
+      expect(blockedDetail.body.code).toBe("RATE_LIMITED");
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Tests: JSON 404 parity                                                     */
+/* -------------------------------------------------------------------------- */
+
+describe("JSON 404 parity", () => {
+  it("answers unmatched /api, /ws and client routes with JSON 404 when no static build is mounted", async () => {
+    const { app } = await createTestApp();
+    try {
+      for (const url of ["/api/does-not-exist", "/api", "/ws/unknown", "/ws", "/room/ABCD"]) {
+        const res = await injectJson(app, { method: "GET", url });
+        expect(res.statusCode).toBe(404);
+        expect(res.body).toEqual({ error: "Not found", code: "NOT_FOUND" });
+      }
+      const postRes = await injectJson(app, { method: "POST", url: "/api/nope" });
+      expect(postRes.statusCode).toBe(404);
+      expect(postRes.body).toEqual({ error: "Not found", code: "NOT_FOUND" });
+    } finally {
       await app.close();
     }
   });

@@ -16,6 +16,7 @@ export const PALETTE = {
   sageSoft: "var(--g-sage-soft, #E2F2EC)",
   terracotta: "var(--g-terracotta, #E05A3A)",
   terracottaSoft: "var(--g-terracotta-soft, #FBE8E2)",
+  rust: "var(--g-rust, #B5442A)",
   ochre: "var(--g-ochre, #D99B26)",
   ochreSoft: "var(--g-ochre-soft, #FBF2DD)",
   cobalt: "var(--g-cobalt, #2F5DA8)",
@@ -76,7 +77,7 @@ export const CHARADES_CSS = `
 }
 .charades-btn-ochre {
   background: ${PALETTE.ochre};
-  color: ${PALETTE.espresso};
+  color: var(--g-on-ochre, #ffffff);
   box-shadow: 0 4px 0 #A87518;
 }
 .charades-btn-ghost {
@@ -151,7 +152,7 @@ export const CHARADES_CSS = `
 
 .charades-input {
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: inherit;
   background: ${PALETTE.card};

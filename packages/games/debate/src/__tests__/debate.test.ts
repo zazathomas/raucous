@@ -1281,6 +1281,54 @@ describe("judging & verdict scoring", () => {
       { type: "resume_timer", timerId: DEBATE_JUDGING_TIMER_ID },
     ]);
   });
+
+  it("does not auto-close judging while paused and closes on resume once every connected voter voted (R4-01)", () => {
+    const players = [ADA, BEN, CY];
+    const base = startSpeakingWithStances(
+      players,
+      [
+        [ADA, "agree"],
+        [BEN, "disagree"],
+        [CY, "agree"],
+      ],
+      { packIds: [SINGLE_PACK] },
+    );
+    const speakerId = base.state.currentSpeakerEntityId;
+    if (!speakerId) throw new Error("missing speaker");
+    const speaker = players.find((p) => p.id === speakerId)!;
+    const voters = players.filter((p) => p.id !== speakerId);
+    let current = noError(
+      act(base.ctx, base.state, actorOf(speaker), { type: "finish_speaking" }),
+    );
+    expect(current.phase).toBe("judging");
+
+    current = noError(
+      act(base.ctx, current, actorOf(voters[0]!), { type: "submit_verdict", vote: "valid" }),
+    );
+    expect(current.phase).toBe("judging");
+
+    const paused = noError(act(base.ctx, current, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(paused.paused).toBe(true);
+
+    // The remaining voter drops while paused — every connected voter has voted,
+    // but judging must stay open while paused.
+    const afterDisconnect = handleParticipantChange(base.ctx, paused, {
+      type: "disconnected",
+      participantId: voters[1]!.id,
+    }).state;
+    expect(afterDisconnect.phase).toBe("judging");
+    expect(afterDisconnect.paused).toBe(true);
+
+    // Resuming honours autoAdvanceOnAllJudged right away.
+    const resumed = act(base.ctx, afterDisconnect, actorOf(MOD_GM), { type: "gm_pause_toggle" });
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.state.phase).toBe("verdict");
+    expect(resumed.state.roundResults[0]?.validCount).toBe(1);
+    expect(resumed.effects).toContainEqual({
+      type: "clear_timer",
+      timerId: DEBATE_JUDGING_TIMER_ID,
+    });
+  });
 });
 
 /* -------------------------------------------------------------------------- */
@@ -1595,6 +1643,28 @@ describe("GM controls", () => {
     expect(setDisagree.stances["ben"]).toBe("disagree");
   });
 
+  it("auto-advances from stance after a GM stance flip locks the last connected side (R4-05)", () => {
+    const { ctx, state } = start([ADA, BEN], {
+      autoAdvanceOnAllStances: true,
+      packIds: [SINGLE_PACK],
+    });
+    const current = noError(
+      act(ctx, state, actorOf(ADA), { type: "pick_stance", stance: "agree" }),
+    );
+    expect(current.phase).toBe("stance");
+
+    const flipped = act(ctx, current, actorOf(MOD_GM), {
+      type: "gm_flip_stance",
+      targetId: "ben",
+    });
+    expect(flipped.error).toBeUndefined();
+    expect(flipped.state.stances["ben"]).toBe("disagree");
+    expect(flipped.state.phase).toBe("speaking");
+    expect(flipped.state.currentSpeakerEntityId).toBeTruthy();
+    expect(flipped.effects).toContainEqual({ type: "cue_sound", cue: "buzz" });
+    expect(flipped.effects).toContainEqual({ type: "cue_sound", cue: "turn_start" });
+  });
+
   it("flips stances during speaking until a side has already been judged", () => {
     const { ctx, state } = startSpeakingWithStances(
       [ADA, BEN, CY],
@@ -1701,6 +1771,67 @@ describe("GM controls", () => {
 
     const stanceState = start([ADA, BEN], { packIds: [SINGLE_PACK] }).state;
     expect(act(ctx, stanceState, actorOf(MOD_GM), { type: "gm_pause_toggle" }).error).toBeTruthy();
+  });
+
+  it("blocks finish_speaking and canFinishSpeaking while speaking is paused (R6-01)", () => {
+    const { ctx, state } = startSpeakingWithStances(
+      [ADA, BEN, CY],
+      [
+        [ADA, "agree"],
+        [BEN, "disagree"],
+        [CY, "agree"],
+      ],
+      { packIds: [SINGLE_PACK] },
+    );
+    const speakerId = state.currentSpeakerEntityId;
+    if (!speakerId) throw new Error("missing speaker");
+    const speaker = [ADA, BEN, CY].find((p) => p.id === speakerId)!;
+    const paused = noError(act(ctx, state, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(paused.paused).toBe(true);
+
+    const bySpeaker = act(ctx, paused, actorOf(speaker), { type: "finish_speaking" });
+    expect(bySpeaker.error).toBe("The round is paused.");
+    expect(bySpeaker.state).toBe(paused);
+    const byGm = act(ctx, paused, actorOf(MOD_GM), { type: "finish_speaking" });
+    expect(byGm.error).toBe("The round is paused.");
+    expect(byGm.state).toBe(paused);
+
+    expect(viewOf(paused, viewerOf(speaker)).canFinishSpeaking).toBe(false);
+    expect(viewOf(paused, viewerOf(MOD_GM)).canFinishSpeaking).toBe(false);
+    expect(viewOf(state, viewerOf(speaker)).canFinishSpeaking).toBe(true);
+  });
+
+  it("keeps the next speaking timer paused when a paused speaker leaves (R6-02)", () => {
+    const { ctx, state } = startSpeakingWithStances(
+      [ADA, BEN, CY],
+      [
+        [ADA, "agree"],
+        [BEN, "disagree"],
+        [CY, "agree"],
+      ],
+      { packIds: [SINGLE_PACK] },
+    );
+    const speakerId = state.currentSpeakerEntityId;
+    if (!speakerId) throw new Error("missing speaker");
+    const paused = noError(act(ctx, state, actorOf(MOD_GM), { type: "gm_pause_toggle" }));
+    expect(paused.paused).toBe(true);
+
+    const left = handleParticipantChange(ctx, paused, {
+      type: "left",
+      participantId: speakerId,
+    });
+    expect(left.state.phase).toBe("speaking");
+    expect(left.state.currentSpeakerEntityId).not.toBe(speakerId);
+    expect(left.state.paused).toBe(true);
+    const effectTypes = (left.effects ?? []).map((effect) => effect.type);
+    const scheduleIdx = effectTypes.indexOf("schedule_timer");
+    const pauseIdx = effectTypes.indexOf("pause_timer");
+    expect(scheduleIdx).toBeGreaterThanOrEqual(0);
+    expect(pauseIdx).toBeGreaterThan(scheduleIdx);
+    expect(left.effects).toContainEqual({
+      type: "pause_timer",
+      timerId: DEBATE_SPEAKING_TIMER_ID,
+    });
   });
 
   it("ignores gm_next carrying a stale expectedPhase so double-taps never skip a phase", () => {
@@ -2097,6 +2228,43 @@ describe("participant changes", () => {
     expect(debateServerModule.isFinished(state)).toBe(false);
     expect(debateServerModule.getLeaderboard(state)?.unit).toBe("pts");
   });
+
+  it("refreshes stored podium fields when the champion leaves on podium (R6-11)", () => {
+    const { ctx, state } = startSpeakingWithStances(
+      [ADA, BEN],
+      [
+        [ADA, "agree"],
+        [BEN, "disagree"],
+      ],
+      { roundCount: 1, packIds: [SINGLE_PACK] },
+    );
+    let current = state;
+    for (let i = 0; i < 2; i += 1) {
+      const speakerId = current.currentSpeakerEntityId;
+      current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+      if (speakerId === "ada") {
+        current = noError(act(ctx, current, actorOf(BEN), { type: "submit_verdict", vote: "valid" }));
+      }
+      if (current.phase === "judging") {
+        current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+      }
+      expect(current.phase).toBe("verdict");
+      current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    }
+    expect(current.phase).toBe("round_summary");
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("podium");
+    expect(viewOf(current, STAGE_VIEWER).podium?.winnerLabel).toContain("Ada");
+
+    const left = handleParticipantChange(ctx, current, { type: "left", participantId: "ada" });
+    expect(left.effects ?? []).not.toContainEqual(
+      expect.objectContaining({ type: "commit_result" }),
+    );
+    const podium = viewOf(left.state, STAGE_VIEWER).podium;
+    expect(podium?.winnerLabel).not.toContain("Ada");
+    expect(podium?.summary).not.toContain("Ada");
+    expect(podium?.winnerLabel).toBe("No winner");
+  });
 });
 
 /* -------------------------------------------------------------------------- */
@@ -2377,5 +2545,784 @@ describe("Regression: Round 2 fixes", () => {
     );
     expect(moderatorNullBranch).not.toContain("content = null");
     expect(moderatorNullBranch).toContain('type: "gm_next"');
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 3 regressions                                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 3 regressions", () => {
+  it("preserves a 1-member scored squad after its member switches to moderating, but drops it on leave (R4)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, state } = start([PLAY_GM, ADA, BEN], {
+      mode: "teams",
+      teamCount: 2,
+      autoAdvanceOnAllStances: false,
+      autoAdvanceOnAllJudged: false,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { "gm-play": teamAId, ada: teamBId, ben: teamBId },
+    });
+    expect(state.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["gm-play"]);
+
+    let current = noError(
+      act(ctx, state, actorOf(PLAY_GM), { type: "pick_stance", stance: "agree" }),
+    );
+    current = noError(act(ctx, current, actorOf(ADA), { type: "pick_stance", stance: "disagree" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("speaking");
+
+    let guard = 0;
+    while (current.phase === "speaking" && guard < 5) {
+      guard += 1;
+      const speakerEntity = current.currentSpeakerEntityId;
+      if (speakerEntity === teamAId) {
+        current = finishSpeakerTurn(ctx, current, [
+          [ADA, "valid"],
+          [BEN, "valid"],
+        ]);
+      } else {
+        current = finishSpeakerTurn(ctx, current, [[PLAY_GM, "invalid"]]);
+      }
+    }
+    expect(current.phase).toBe("round_summary");
+    expect(current.entityScores[teamAId]).toBe(1200);
+    expect(current.participantScores["gm-play"]).toBe(1200);
+
+    const switched = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(switched.teams.some((t) => t.id === teamAId)).toBe(true);
+    expect(switched.teams.find((t) => t.id === teamAId)?.memberIds).toEqual([]);
+    const board = getLeaderboard(switched);
+    expect(board.entries.find((entry) => entry.id === teamAId)?.score).toBe(1200);
+
+    const podiumResult = act(ctx, switched, actorOf(MOD_GM), { type: "gm_next" });
+    expect(podiumResult.error).toBeUndefined();
+    expect(podiumResult.state.phase).toBe("podium");
+    const commit = podiumResult.effects?.find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.find((s) => s.participantId === "gm-play")).toMatchObject({
+      rawScore: 1200,
+      rank: 1,
+      teamId: teamAId,
+    });
+
+    // R4: once the former member leaves the room, the 0-roster squad must vanish.
+    const left = handleParticipantChange(ctx, switched, {
+      type: "left",
+      participantId: "gm-play",
+    }).state;
+    expect(left.teams.some((t) => t.id === teamAId)).toBe(false);
+    expect(getLeaderboard(left).entries.some((entry) => entry.id === teamAId)).toBe(false);
+    const leftPodiumResult = act(ctx, left, actorOf(MOD_GM), { type: "gm_next" });
+    expect(leftPodiumResult.state.phase).toBe("podium");
+    const leftCommit = leftPodiumResult.effects?.find((e) => e.type === "commit_result");
+    if (!leftCommit || leftCommit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(leftCommit.result.standings.some((s) => s.participantId === "gm-play")).toBe(false);
+    expect(leftCommit.result.summary).not.toContain(TEAM_PRESETS[0].name);
+  });
+
+  it("never keeps an empty squad alive for a 0-score GM switching to moderating", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, state } = start([PLAY_GM, ADA, BEN], {
+      mode: "teams",
+      teamCount: 2,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { "gm-play": teamAId, ada: teamBId, ben: teamBId },
+    });
+    const switched = handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(switched.teams.some((t) => t.id === teamAId)).toBe(false);
+    expect(getLeaderboard(switched).entries.map((entry) => entry.id)).toEqual([teamBId]);
+  });
+
+  it("restores a sole-member playing GM's squad when toggling back from moderating (R2-01)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, state } = start([PLAY_GM, ADA, BEN], {
+      mode: "teams",
+      teamCount: 2,
+      autoAdvanceOnAllStances: false,
+      autoAdvanceOnAllJudged: false,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { "gm-play": teamAId, ada: teamBId, ben: teamBId },
+    });
+    expect(state.teams.map((t) => t.id)).toEqual([teamAId, teamBId]);
+
+    const moderating = handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(moderating.teams.map((t) => t.id)).toEqual([teamBId]);
+
+    const restored = handleParticipantChange(ctx, moderating, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(restored.teams.map((t) => t.id)).toEqual([teamAId, teamBId]);
+    expect(restored.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["gm-play"]);
+    expect(restored.teams.find((t) => t.id === teamBId)?.memberIds).toEqual(["ada", "ben"]);
+    expect(restored.teams.find((t) => t.id === teamAId)).toMatchObject({
+      name: TEAM_PRESETS[0].name,
+      colorId: TEAM_PRESETS[0].colorId,
+      hex: TEAM_PRESETS[0].hex,
+      score: 0,
+    });
+    expect(restored.teamSpokespeople[teamAId]).toBe("gm-play");
+    expect(getLeaderboard(restored).entries.map((entry) => entry.id)).toEqual([
+      teamAId,
+      teamBId,
+    ]);
+  });
+
+  it("returns a playing GM to their scored squad instead of merging into a rival (R2-01)", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, state } = start([PLAY_GM, ADA, BEN], {
+      mode: "teams",
+      teamCount: 2,
+      autoAdvanceOnAllStances: false,
+      autoAdvanceOnAllJudged: false,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { "gm-play": teamAId, ada: teamBId, ben: teamBId },
+    });
+
+    let current = noError(
+      act(ctx, state, actorOf(PLAY_GM), { type: "pick_stance", stance: "agree" }),
+    );
+    current = noError(act(ctx, current, actorOf(ADA), { type: "pick_stance", stance: "disagree" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("speaking");
+
+    let guard = 0;
+    while (current.phase === "speaking" && guard < 5) {
+      guard += 1;
+      if (current.currentSpeakerEntityId === teamAId) {
+        current = finishSpeakerTurn(ctx, current, [
+          [ADA, "valid"],
+          [BEN, "valid"],
+        ]);
+      } else {
+        current = finishSpeakerTurn(ctx, current, [[PLAY_GM, "invalid"]]);
+      }
+    }
+    expect(current.phase).toBe("round_summary");
+    expect(current.entityScores[teamAId]).toBe(1200);
+    expect(current.participantScores["gm-play"]).toBe(1200);
+
+    const moderating = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    // Scored squad stays alive with an empty roster while the member moderates.
+    expect(moderating.teams.some((t) => t.id === teamAId)).toBe(true);
+    expect(moderating.teams.find((t) => t.id === teamAId)?.memberIds).toEqual([]);
+
+    const restored = handleParticipantChange(ctx, moderating, {
+      type: "gm_changed",
+      participantId: "gm-play",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(restored.teams.map((t) => t.id)).toEqual([teamAId, teamBId]);
+    expect(restored.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["gm-play"]);
+    expect(restored.teams.find((t) => t.id === teamAId)?.score).toBe(1200);
+    expect(restored.teams.find((t) => t.id === teamBId)?.memberIds).toEqual(["ada", "ben"]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 5 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 5 regressions", () => {
+  it("never auto-balances a late joiner onto a retained score-only squad (R5-05)", () => {
+    const foxes = TEAM_PRESETS[0]!.id;
+    const owls = TEAM_PRESETS[1]!.id;
+    const { ctx, state } = start([ADA, BEN, CY, DEE], {
+      mode: "teams",
+      autoAdvanceOnAllStances: true,
+      autoAdvanceOnAllJudged: true,
+      roundCount: 2,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { ada: foxes, ben: foxes, cy: owls, dee: owls },
+    });
+    let current = noError(act(ctx, state, actorOf(ADA), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(CY), { type: "pick_stance", stance: "disagree" }));
+    expect(current.phase).toBe("speaking");
+    const speakingTeamId = current.currentSpeakerEntityId!;
+    const opposingTeamId = speakingTeamId === foxes ? owls : foxes;
+    const opposingMembers = current.teams.find((t) => t.id === opposingTeamId)!.memberIds;
+    const opposing = opposingMembers.map((id) => [CY, DEE].find((p) => p.id === id)!);
+
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+    expect(current.phase).toBe("judging");
+    for (const voter of opposing) {
+      current = noError(
+        act(ctx, current, actorOf(voter), { type: "submit_verdict", vote: "valid" }),
+      );
+    }
+    expect(current.phase).toBe("verdict");
+    expect(current.entityScores[speakingTeamId]).toBeGreaterThan(0);
+
+    // Everyone on the scoring squad switches to moderating, leaving a retained
+    // score-only squad with zero competing members.
+    const scoringMembers = [...current.teams.find((t) => t.id === speakingTeamId)!.memberIds];
+    for (const id of scoringMembers) {
+      current = handleParticipantChange(ctx, current, {
+        type: "gm_changed",
+        participantId: id,
+        isGm: true,
+        gmMode: "moderating",
+      }).state;
+    }
+    const retained = current.teams.find((team) => team.id === speakingTeamId);
+    expect(retained).toBeDefined();
+    expect(retained?.memberIds).toEqual([]);
+
+    const eve = participant("eve", { nickname: "Eve", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(ctx, current, {
+      type: "joined",
+      participant: eve,
+    }).state;
+    expect(joined.teams.find((team) => team.id === speakingTeamId)?.memberIds).not.toContain("eve");
+    expect(joined.teams.find((team) => team.id === opposingTeamId)?.memberIds).toContain("eve");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins & podium refresh (QA7-02, R7-02)                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Debate post-podium roster guards", () => {
+  function playSoloToPodium() {
+    const { ctx, state } = start([ADA, BEN, MOD_GM], {
+      mode: "solo",
+      autoAdvanceOnAllStances: true,
+      autoAdvanceOnAllJudged: true,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+    });
+    let current = noError(act(ctx, state, actorOf(ADA), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(BEN), { type: "pick_stance", stance: "disagree" }));
+    expect(current.phase).toBe("speaking");
+
+    let guard = 0;
+    let adaSpoke = false;
+    let benSpoke = false;
+    while (current.phase === "speaking" && guard < 4) {
+      guard += 1;
+      if (current.currentSpeakerEntityId === ADA.id) {
+        current = finishSpeakerTurn(ctx, current, [[BEN, "valid"]]);
+        adaSpoke = true;
+      } else {
+        current = finishSpeakerTurn(ctx, current, [[ADA, "valid"]]);
+        benSpoke = true;
+      }
+    }
+    expect(adaSpoke).toBe(true);
+    expect(benSpoke).toBe(true);
+    while (current.phase !== "podium") {
+      current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    }
+    expect(current.phase).toBe("podium");
+    return { ctx, state: current };
+  }
+
+  function asParticipant(
+    entry: DebateState["roster"][number],
+    nickname: string,
+  ): GameParticipant {
+    return {
+      id: entry.id,
+      nickname,
+      avatarColor: entry.avatarColor,
+      avatarIcon: entry.avatarIcon,
+      isGm: entry.isGm,
+      gmMode: entry.gmMode,
+      connected: entry.connected,
+      clubProfileId: null,
+    };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { ctx, state } = playSoloToPodium();
+    const late = participant("late", { nickname: "Late", avatarColor: "rust", avatarIcon: "op_blitz" });
+    const joined = handleParticipantChange(ctx, state, { type: "joined", participant: late }).state;
+    expect(joined.roster.some((p) => p.id === "late")).toBe(true);
+    expect(joined.roster.find((p) => p.id === "late")?.competing).toBe(false);
+    expect(getLeaderboard(joined).entries.map((e) => e.id)).not.toContain("late");
+
+    const updated = handleParticipantChange(ctx, joined, {
+      type: "profile_updated",
+      participant: participant("late2", { nickname: "Late Two" }),
+    }).state;
+    expect(getLeaderboard(updated).entries.map((e) => e.id)).not.toContain("late2");
+
+    const gmPlaying = handleParticipantChange(ctx, updated, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(gmPlaying.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(getLeaderboard(gmPlaying).entries.map((e) => e.id)).not.toContain("gm-mod");
+  });
+
+  it("refreshes stored podium on profile_updated and gm_changed without re-committing (R7-02)", () => {
+    const { ctx, state } = playSoloToPodium();
+    const winnerId = getLeaderboard(state).entries[0]?.id;
+    if (!winnerId) throw new Error("missing winner");
+    const winnerEntry = state.roster.find((p) => p.id === winnerId);
+    if (!winnerEntry) throw new Error("missing winner entry");
+
+    const renamed = handleParticipantChange(ctx, state, {
+      type: "profile_updated",
+      participant: asParticipant(winnerEntry, "Fresh Winner"),
+    });
+    expect((renamed.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(renamed.state.podium?.summary).toContain("Fresh Winner");
+
+    const tampered: DebateState = {
+      ...renamed.state,
+      roster: renamed.state.roster.map((p) =>
+        p.id === winnerId ? { ...p, nickname: "GM Refresh Winner" } : p,
+      ),
+    };
+    const gmSwitched = handleParticipantChange(ctx, tampered, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect((gmSwitched.effects ?? []).some((e) => e.type === "commit_result")).toBe(false);
+    expect(gmSwitched.state.podium?.summary).toContain("GM Refresh Winner");
+  });
+
+  it("returns a played competitor to their scored squad through Playing -> Moderating -> Playing at the podium", () => {
+    const teamAId = TEAM_PRESETS[0].id;
+    const teamBId = TEAM_PRESETS[1].id;
+    const { ctx, state } = start([PLAY_GM, ADA, BEN], {
+      mode: "teams",
+      teamCount: 2,
+      autoAdvanceOnAllStances: false,
+      autoAdvanceOnAllJudged: false,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { "gm-play": teamAId, ada: teamBId, ben: teamBId },
+    });
+    let current = noError(
+      act(ctx, state, actorOf(PLAY_GM), { type: "pick_stance", stance: "agree" }),
+    );
+    current = noError(act(ctx, current, actorOf(ADA), { type: "pick_stance", stance: "disagree" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("speaking");
+
+    let guard = 0;
+    while (current.phase === "speaking" && guard < 5) {
+      guard += 1;
+      if (current.currentSpeakerEntityId === teamAId) {
+        current = finishSpeakerTurn(ctx, current, [
+          [ADA, "valid"],
+          [BEN, "valid"],
+        ]);
+      } else {
+        current = finishSpeakerTurn(ctx, current, [[PLAY_GM, "invalid"]]);
+      }
+    }
+    expect(current.phase).toBe("round_summary");
+    const podiumResult = act(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    expect(podiumResult.state.phase).toBe("podium");
+    expect(podiumResult.state.entityScores[teamAId]).toBe(1200);
+
+    const moderating = handleParticipantChange(ctx, podiumResult.state, {
+      type: "gm_changed",
+      participantId: PLAY_GM.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const restored = handleParticipantChange(ctx, moderating, {
+      type: "gm_changed",
+      participantId: PLAY_GM.id,
+      isGm: true,
+      gmMode: "playing",
+    }).state;
+    expect(restored.teams.find((t) => t.id === teamAId)?.memberIds).toEqual(["gm-play"]);
+    expect(getLeaderboard(restored).entries[0]).toMatchObject({ id: teamAId, score: 1200 });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 9 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 9 regressions", () => {
+  it("R9-01: returning competitor and late joiner never inherit a retained score-only squad", () => {
+    const foxes = TEAM_PRESETS[0]!.id;
+    const owls = TEAM_PRESETS[1]!.id;
+    const { ctx, state } = start([ADA, CY, MOD_GM], {
+      mode: "teams",
+      autoAdvanceOnAllStances: true,
+      autoAdvanceOnAllJudged: true,
+      roundCount: 2,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { ada: foxes, cy: owls },
+    });
+    // Team B (owls) picks agree first so they speak first and score.
+    let current = noError(act(ctx, state, actorOf(CY), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(ADA), { type: "pick_stance", stance: "disagree" }));
+    expect(current.phase).toBe("speaking");
+    expect(current.currentSpeakerEntityId).toBe(owls);
+
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+    expect(current.phase).toBe("judging");
+    current = noError(act(ctx, current, actorOf(ADA), { type: "submit_verdict", vote: "valid" }));
+    expect(current.phase).toBe("verdict");
+    expect(current.entityScores[owls]).toBeGreaterThan(0);
+
+    // Team B scores then switches to moderating -> retained score-only squad.
+    let next = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "cy",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.teams.find((team) => team.id === owls)).toMatchObject({
+      memberIds: [],
+    });
+    expect(next.entityScores[owls]).toBeGreaterThan(0);
+
+    // Team A (0 pts) switches to moderating -> its squad is pruned.
+    next = handleParticipantChange(ctx, next, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.teams.map((team) => team.id)).toEqual([owls]);
+
+    // Returning non-scoring competitor restores their own 0-score squad instead
+    // of inheriting Team B's points.
+    const returned = handleParticipantChange(ctx, next, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(returned.teams.find((team) => team.id === owls)?.memberIds).not.toContain("ada");
+    expect(returned.teams.find((team) => team.id === foxes)).toMatchObject({
+      score: 0,
+      memberIds: ["ada"],
+    });
+    expect(returned.entityScores[foxes]).toBeUndefined();
+
+    // After Team A leaves too, a late joiner must receive a fresh 0-score squad.
+    const afterLeave = handleParticipantChange(ctx, returned, {
+      type: "left",
+      participantId: "ada",
+    }).state;
+    expect(afterLeave.teams.map((team) => team.id)).toEqual([owls]);
+    const eve = participant("eve", {
+      nickname: "Eve",
+      avatarColor: "rust",
+      avatarIcon: "op_blitz",
+    });
+    const joined = handleParticipantChange(ctx, afterLeave, {
+      type: "joined",
+      participant: eve,
+    }).state;
+    const eveTeam = joined.teams.find((team) => team.memberIds.includes("eve"));
+    expect(eveTeam).toBeDefined();
+    expect(eveTeam?.id).not.toBe(owls);
+    expect(eveTeam?.score).toBe(0);
+    expect(joined.entityScores[eveTeam?.id ?? ""] ?? 0).toBe(0);
+    expect(joined.teams.find((team) => team.id === owls)?.memberIds).toEqual([]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 13 regression fixes                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 13 regressions", () => {
+  it("R13-A: recreated squad clears stale formerTeamId and never credits/merges an old ex-member", () => {
+    const foxes = TEAM_PRESETS[0]!.id;
+    const owls = TEAM_PRESETS[1]!.id;
+    const { ctx, state } = start([ADA, CY, MOD_GM], {
+      mode: "teams",
+      autoAdvanceOnAllStances: true,
+      autoAdvanceOnAllJudged: true,
+      roundCount: 2,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { ada: foxes, cy: owls },
+    });
+    // Round 1: Owls speak first and score; Foxes speak with an invalid verdict (0 pts).
+    let current = noError(act(ctx, state, actorOf(CY), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(ADA), { type: "pick_stance", stance: "disagree" }));
+    expect(current.phase).toBe("speaking");
+    expect(current.currentSpeakerEntityId).toBe(owls);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+    current = noError(act(ctx, current, actorOf(ADA), { type: "submit_verdict", vote: "valid" }));
+    expect(current.phase).toBe("verdict");
+    expect(current.entityScores[owls]).toBeGreaterThan(0);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("speaking");
+    expect(current.currentSpeakerEntityId).toBe(foxes);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "finish_speaking" }));
+    current = noError(act(ctx, current, actorOf(CY), { type: "submit_verdict", vote: "invalid" }));
+    expect(current.phase).toBe("verdict");
+    expect(current.entityScores[foxes] ?? 0).toBe(0);
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("round_summary");
+
+    // Cy moderates his scored squad -> retained score-only squad.
+    let next = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "cy",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.roster.find((p) => p.id === "cy")).toMatchObject({
+      formerTeamId: owls,
+      formerTeamScored: true,
+    });
+    expect(next.teams.some((t) => t.id === owls)).toBe(true);
+    // Ada moderates her 0-point squad -> pruned, former link unscored.
+    next = handleParticipantChange(ctx, next, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(next.roster.find((p) => p.id === "ada")).toMatchObject({
+      formerTeamId: foxes,
+      formerTeamScored: false,
+    });
+    expect(next.teams.some((t) => t.id === foxes)).toBe(false);
+
+    // Eve joins -> fresh Foxes reusing the retired preset id; stale link cleared.
+    const eve = participant("eve", {
+      nickname: "Eve",
+      avatarColor: "rust",
+      avatarIcon: "op_blitz",
+    });
+    next = handleParticipantChange(ctx, next, { type: "joined", participant: eve }).state;
+    const freshTeam = next.teams.find((t) => t.memberIds.includes("eve"));
+    expect(freshTeam?.id).toBe(foxes);
+    expect(freshTeam?.score).toBe(0);
+    expect(next.entityScores[foxes]).toBeUndefined();
+    expect(next.roster.find((p) => p.id === "ada")?.formerTeamId).toBeUndefined();
+    expect(next.roster.find((p) => p.id === "ada")?.formerTeamScored).toBe(false);
+
+    // Cy returns to his retained squad so round 2 has an opposing voter.
+    next = handleParticipantChange(ctx, next, {
+      type: "gm_changed",
+      participantId: "cy",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(next.teams.find((t) => t.id === owls)?.memberIds).toEqual(["cy"]);
+
+    // Round 2: fresh Foxes speak and score.
+    next = noError(act(ctx, next, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(next.phase).toBe("stance");
+    expect(next.roundIndex).toBe(1);
+    let round2 = noError(act(ctx, next, actorOf(eve), { type: "pick_stance", stance: "agree" }));
+    round2 = noError(act(ctx, round2, actorOf(CY), { type: "pick_stance", stance: "disagree" }));
+    expect(round2.phase).toBe("speaking");
+    expect(round2.currentSpeakerEntityId).toBe(foxes);
+    round2 = noError(act(ctx, round2, actorOf(MOD_GM), { type: "finish_speaking" }));
+    round2 = noError(act(ctx, round2, actorOf(CY), { type: "submit_verdict", vote: "valid" }));
+    expect(round2.phase).toBe("verdict");
+    expect(round2.entityScores[foxes]).toBeGreaterThan(0);
+
+    // Finish remaining speaker and reach the podium.
+    let after = noError(act(ctx, round2, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(after.phase).toBe("speaking");
+    expect(after.currentSpeakerEntityId).toBe(owls);
+    after = finishSpeakerTurn(ctx, after, [[eve, "invalid"]]);
+    const podiumResult = act(ctx, after, actorOf(MOD_GM), { type: "gm_next" });
+    expect(podiumResult.error).toBeUndefined();
+    expect(podiumResult.state.phase).toBe("podium");
+    const commit = (podiumResult.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    expect(commit.result.standings.some((s) => s.participantId === "ada")).toBe(false);
+    expect(commit.result.standings.some((s) => s.participantId === "eve")).toBe(true);
+
+    // Old ex-member podium toggle must not merge into the recreated squad.
+    const toggled = handleParticipantChange(ctx, podiumResult.state, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(toggled.roster.find((p) => p.id === "ada")?.competing).toBe(true);
+    expect(toggled.teams.find((t) => t.id === foxes)?.memberIds).toEqual(["eve"]);
+    const adaTeam = toggled.teams.find((t) => t.memberIds.includes("ada"));
+    expect(adaTeam?.id).not.toBe(foxes);
+    expect(toggled.entityScores[adaTeam?.id ?? ""] ?? adaTeam?.score ?? 0).toBe(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 14 regression fixes                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe("Round 14 regressions", () => {
+  it("R14-01: Team A {ada, cy} stays retained and wins after Ada scores, leaves, and Cy moderates", () => {
+    const foxes = TEAM_PRESETS[0]!.id;
+    const owls = TEAM_PRESETS[1]!.id;
+    const { ctx, state } = start([ADA, CY, BEN, MOD_GM], {
+      mode: "teams",
+      autoAdvanceOnAllStances: false,
+      autoAdvanceOnAllJudged: true,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { ada: foxes, cy: foxes, ben: owls },
+    });
+    let current = noError(act(ctx, state, actorOf(ADA), { type: "pick_stance", stance: "agree" }));
+    current = noError(act(ctx, current, actorOf(BEN), { type: "pick_stance", stance: "disagree" }));
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.currentSpeakerEntityId).toBe(foxes);
+    current = finishSpeakerTurn(ctx, current, [[BEN, "valid"]]);
+    expect(current.phase).toBe("speaking");
+    expect(current.entityScores[foxes]).toBeGreaterThan(0);
+
+    // Ada (the speaker) leaves; Cy has 0 personal points and switches to moderating.
+    current = handleParticipantChange(ctx, current, {
+      type: "left",
+      participantId: "ada",
+    }).state;
+    current = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "cy",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(current.roster.find((p) => p.id === "cy")).toMatchObject({
+      formerTeamId: foxes,
+      formerTeamScored: true,
+    });
+    expect(current.participantScores.cy ?? 0).toBe(0);
+    expect(current.teams.find((t) => t.id === foxes)?.memberIds).toEqual([]);
+
+    // Finish the second speaker's scoreless turn and reach the podium.
+    current = finishSpeakerTurn(ctx, current, []);
+    expect(current.phase).toBe("round_summary");
+    const podiumResult = act(ctx, current, actorOf(MOD_GM), { type: "gm_next" });
+    current = noError(podiumResult);
+    expect(current.phase).toBe("podium");
+    expect(current.podium?.winnerLabel).toBe(TEAM_PRESETS[0]!.name);
+    const commit = (podiumResult.effects ?? []).find((e) => e.type === "commit_result");
+    if (!commit || commit.type !== "commit_result") throw new Error("missing commit_result");
+    const cyRow = commit.result.standings.find((s) => s.participantId === "cy");
+    expect(cyRow).toMatchObject({ teamId: foxes, rank: 1 });
+    expect(cyRow?.rawScore).toBeGreaterThan(0);
+    expect(commit.result.standings.some((s) => s.participantId === "ada")).toBe(false);
+    expect(getLeaderboard(current).entries[0]).toMatchObject({
+      id: foxes,
+      score: cyRow?.rawScore,
+    });
+  });
+
+  it("R14-02: a real 0-point competitor survives Playing -> Moderating -> Playing at the podium", () => {
+    const foxes = TEAM_PRESETS[0]!.id;
+    const owls = TEAM_PRESETS[1]!.id;
+    const { ctx, state } = start([ADA, BEN, MOD_GM], {
+      mode: "teams",
+      autoAdvanceOnAllStances: false,
+      autoAdvanceOnAllJudged: true,
+      roundCount: 1,
+      packIds: [SINGLE_PACK],
+      teamAssignments: { ada: foxes, ben: owls },
+    });
+    // Ada moderates during stance (0 pts) -> 0-pt Foxes pruned.
+    let current = handleParticipantChange(ctx, state, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(current.teams.some((t) => t.id === foxes)).toBe(false);
+    expect(current.roster.find((p) => p.id === "ada")).toMatchObject({
+      formerTeamId: foxes,
+      formerTeamScored: false,
+    });
+
+    // Owls speak alone and the match finishes with 0 points.
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("speaking");
+    current = finishSpeakerTurn(ctx, current, []);
+    expect(current.phase).toBe("round_summary");
+    current = noError(act(ctx, current, actorOf(MOD_GM), { type: "gm_next" }));
+    expect(current.phase).toBe("podium");
+
+    // Real 0-pt competitor toggles back to Playing -> pruned Foxes restored at 0.
+    const toggled = handleParticipantChange(ctx, current, {
+      type: "gm_changed",
+      participantId: "ada",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(toggled.roster.find((p) => p.id === "ada")?.competing).toBe(true);
+    expect(toggled.teams.find((t) => t.id === foxes)).toMatchObject({
+      memberIds: ["ada"],
+      score: 0,
+    });
+    const board = getLeaderboard(toggled);
+    expect(board.entries.some((e) => e.id === foxes && e.score === 0)).toBe(true);
+    expect(board.secondaryEntries?.some((e) => e.id === "ada")).toBe(true);
+
+    // Initial-only moderator stays excluded.
+    const gmToggled = handleParticipantChange(ctx, toggled, {
+      type: "gm_changed",
+      participantId: "gm-mod",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(gmToggled.roster.find((p) => p.id === "gm-mod")?.competing).toBe(false);
+    expect(gmToggled.playedParticipantIds).not.toContain("gm-mod");
+
+    // Post-podium late joiner stays excluded even after flipping to Playing.
+    const eve = participant("eve", {
+      nickname: "Eve",
+      avatarColor: "rust",
+      avatarIcon: "op_blitz",
+    });
+    let late = handleParticipantChange(ctx, gmToggled, {
+      type: "joined",
+      participant: eve,
+    }).state;
+    expect(late.roster.find((p) => p.id === "eve")?.competing).toBe(false);
+    late = handleParticipantChange(ctx, late, {
+      type: "gm_changed",
+      participantId: "eve",
+      isGm: false,
+      gmMode: "playing",
+    }).state;
+    expect(late.roster.find((p) => p.id === "eve")?.competing).toBe(false);
+    expect(late.playedParticipantIds).not.toContain("eve");
+    expect(getLeaderboard(late).secondaryEntries?.some((e) => e.id === "eve")).toBe(false);
+    expect(getLeaderboard(late).secondaryEntries?.some((e) => e.id === "ada")).toBe(true);
   });
 });

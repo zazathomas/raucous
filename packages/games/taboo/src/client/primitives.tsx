@@ -356,11 +356,11 @@ export function CountdownDisplay({
 /* Leaderboard boards                                                         */
 /* -------------------------------------------------------------------------- */
 
-function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, dark: boolean, hasPositiveScore: boolean): CSSProperties {
+  if (rank === 1 && hasPositiveScore) {
     return {
       background: PALETTE.ochre,
-      color: PALETTE.espresso,
+      color: "var(--g-on-ochre, #FFFFFF)",
       border: "1px solid #B8841A",
     };
   }
@@ -389,6 +389,7 @@ function LeaderboardRow({
 }) {
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
+  const isLeader = entry.rank === 1 && entry.score > 0;
   const subtitleParts: string[] = [];
   if (entry.memberIds && entry.memberIds.length > 0) {
     subtitleParts.push(
@@ -408,18 +409,18 @@ function LeaderboardRow({
         padding: dark ? "12px 14px" : "10px 12px",
         borderRadius: 16,
         background: dark
-          ? entry.rank === 1
+          ? isLeader
             ? "rgba(217, 155, 38, 0.14)"
             : PALETTE.feltCardAlt
-          : entry.rank === 1
+          : isLeader
             ? PALETTE.ochreSoft
             : PALETTE.cardAlt,
         border: `1px solid ${
           dark
-            ? entry.rank === 1
+            ? isLeader
               ? "rgba(217, 155, 38, 0.4)"
               : PALETTE.feltBorder
-            : entry.rank === 1
+            : isLeader
               ? PALETTE.ochreBorder
               : PALETTE.border
         }`,
@@ -437,7 +438,7 @@ function LeaderboardRow({
           fontSize: 13,
           fontWeight: 800,
           flexShrink: 0,
-          ...rankBadgeStyle(entry.rank, dark),
+          ...rankBadgeStyle(entry.rank, dark, entry.score > 0),
         }}
       >
         {entry.rank}
@@ -488,15 +489,8 @@ function LeaderboardRow({
         <span
           className="taboo-chip taboo-tabular"
           style={{
-            background: entry.delta > 0 ? "rgba(45, 122, 94, 0.18)" : "rgba(224, 90, 58, 0.16)",
-            color:
-              entry.delta > 0
-                ? dark
-                  ? "#8FE0C0"
-                  : PALETTE.sage
-                : dark
-                  ? "#FFAD95"
-                  : PALETTE.terracotta,
+            background: entry.delta > 0 ? PALETTE.sageSoft : PALETTE.terracottaSoft,
+            color: entry.delta > 0 ? "#1B5E46" : PALETTE.rust,
             border: "none",
             padding: "3px 8px",
             fontSize: 11,

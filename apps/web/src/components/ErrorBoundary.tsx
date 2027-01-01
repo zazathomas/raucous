@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         className={
           dark
             ? "flex min-h-[280px] flex-col items-center justify-center rounded-3xl border border-felt-line bg-felt-card p-6 text-center text-[#FAF6EF]"
-            : "flex min-h-[280px] flex-col items-center justify-center rounded-3xl border border-line bg-card p-6 text-center text-ink shadow-card"
+            : "flex min-h-[280px] flex-col items-center justify-center rounded-3xl border border-line bg-card p-6 text-center text-ink shadow-lg"
         }
       >
         <div
@@ -94,7 +94,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             className={
               dark
                 ? "mt-2 max-w-md truncate rounded-xl bg-white/5 px-3 py-1 font-mono text-xs text-[#A39A8F]"
-                : "mt-2 max-w-md truncate rounded-xl bg-linen px-3 py-1 font-mono text-xs text-stone"
+                : "mt-2 max-w-md truncate rounded-xl bg-card-alt px-3 py-1 font-mono text-xs text-stone"
             }
           >
             {this.state.errorMessage}
@@ -114,7 +114,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             className={
               dark
                 ? "btn-tactile inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-felt-line bg-white/5 px-4 py-2.5 text-sm font-bold text-[#FAF6EF]"
-                : "btn-tactile inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-line-strong bg-linen px-4 py-2.5 text-sm font-bold text-ink"
+                : "btn-tactile inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-line-strong bg-card-alt px-4 py-2.5 text-sm font-bold text-ink"
             }
           >
             <Home size={16} />

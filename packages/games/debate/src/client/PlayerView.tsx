@@ -51,7 +51,7 @@ import {
   useWakeLock,
 } from "./primitives.js";
 import type { GameTimerState } from "./primitives.js";
-import { PALETTE } from "./theme.js";
+import { PALETTE, UNANIMOUS_INK } from "./theme.js";
 
 /* -------------------------------------------------------------------------- */
 /* Shared local pieces                                                        */
@@ -437,7 +437,7 @@ function EntityLockGrid({
                     fontSize: 10,
                     fontWeight: 800,
                     color:
-                      entity.stance === "agree" ? PALETTE.sage : PALETTE.terracotta,
+                      entity.stance === "agree" ? PALETTE.sage : PALETTE.rust,
                   }}
                 >
                   {entity.stance === "agree" ? "AGREE" : "DISAGREE"}
@@ -609,6 +609,7 @@ function StanceButton({
 }) {
   const agree = stance === "agree";
   const color = agree ? PALETTE.sage : PALETTE.terracotta;
+  const textColor = agree ? PALETTE.sage : PALETTE.rust;
   const deep = agree ? "#1F5B45" : "#B5442A";
   const Icon = agree ? ThumbsUp : ThumbsDown;
   return (
@@ -627,7 +628,7 @@ function StanceButton({
         justifyContent: "center",
         gap: 6,
         background: active ? color : agree ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-        color: active ? "#FFFFFF" : color,
+        color: active ? "#FFFFFF" : textColor,
         border: `2.5px solid ${color}`,
         boxShadow: active ? `0 5px 0 ${deep}` : "0 3px 0 rgba(31, 26, 23, 0.1)",
       }}
@@ -636,7 +637,7 @@ function StanceButton({
       <span style={{ fontSize: 20, fontWeight: 900, letterSpacing: "0.04em" }}>
         {agree ? "AGREE" : "DISAGREE"}
       </span>
-      <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.85 }}>
+      <span style={{ fontSize: 11, fontWeight: 700 }}>
         {agree ? "Defend the motion" : "Tear it down"}
       </span>
     </button>
@@ -1194,7 +1195,7 @@ function JudgingPhase({
             >
               <ThumbsUp size={32} strokeWidth={2.5} />
               <span style={{ fontSize: 18, fontWeight: 900 }}>Valid</span>
-              <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.9 }}>
+              <span style={{ fontSize: 11, fontWeight: 700 }}>
                 Fair point, I buy it!
               </span>
             </button>
@@ -1218,7 +1219,7 @@ function JudgingPhase({
             >
               <ThumbsDown size={32} strokeWidth={2.5} />
               <span style={{ fontSize: 17, fontWeight: 900 }}>Not Buying It</span>
-              <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.9 }}>
+              <span style={{ fontSize: 11, fontWeight: 700 }}>
                 Cap! Not convinced!
               </span>
             </button>
@@ -1247,7 +1248,7 @@ function JudgingPhase({
                 gap: 7,
                 fontSize: 16,
                 fontWeight: 900,
-                color: view.myVote === "valid" ? PALETTE.sage : PALETTE.terracotta,
+                color: view.myVote === "valid" ? PALETTE.sage : PALETTE.rust,
               }}
             >
               {view.myVote === "valid" ? <CheckCircle2 size={20} /> : <XCircle size={20} />}
@@ -1349,7 +1350,7 @@ function JudgingPhase({
                 className="debate-chip"
                 style={{
                   background: PALETTE.terracottaSoft,
-                  color: PALETTE.terracotta,
+                  color: PALETTE.rust,
                   border: `1px solid ${PALETTE.terracottaBorder}`,
                 }}
               >
@@ -1364,7 +1365,7 @@ function JudgingPhase({
                     className="debate-chip"
                     style={{
                       background: vote.vote === "valid" ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-                      color: vote.vote === "valid" ? PALETTE.sage : PALETTE.terracotta,
+                      color: vote.vote === "valid" ? PALETTE.sage : PALETTE.rust,
                       border: `1px solid ${
                         vote.vote === "valid" ? PALETTE.sageBorder : PALETTE.terracottaBorder
                       }`,
@@ -1452,10 +1453,10 @@ function VerdictPhase({
   const stampColor = noVotes
     ? PALETTE.muted
     : unanimousDrop
-      ? PALETTE.ochre
+      ? UNANIMOUS_INK
       : verdict.passed
         ? PALETTE.sage
-        : PALETTE.terracotta;
+        : PALETTE.rust;
   const stampBg = noVotes
     ? PALETTE.cardAlt
     : unanimousDrop
@@ -1625,7 +1626,7 @@ function VerdictPhase({
               </span>
               <span
                 style={{
-                  color: PALETTE.terracotta,
+                  color: PALETTE.rust,
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 4,
@@ -1701,7 +1702,7 @@ function VerdictPhase({
                     style={{
                       background: valid ? PALETTE.sageSoft : PALETTE.terracottaSoft,
                       border: `1.5px solid ${valid ? PALETTE.sageBorder : PALETTE.terracottaBorder}`,
-                      color: valid ? PALETTE.sage : PALETTE.terracotta,
+                      color: valid ? PALETTE.sage : PALETTE.rust,
                       padding: "4px 10px 4px 5px",
                       gap: 6,
                     }}
@@ -1885,10 +1886,10 @@ function RoundResultRow({ result }: { result: DebateVerdictPublic }) {
   const partialVote = result.totalVotes < result.eligibleVoterCount;
   const unanimousDrop = !partialVote && result.unanimous && result.passed;
   const stampColor = unanimousDrop
-    ? PALETTE.ochre
+    ? UNANIMOUS_INK
     : result.passed
       ? PALETTE.sage
-      : PALETTE.terracotta;
+      : PALETTE.rust;
   return (
     <div
       style={{
@@ -1970,7 +1971,7 @@ function RoundResultRow({ result }: { result: DebateVerdictPublic }) {
             className="debate-chip"
             style={{
               background: voter.vote === "valid" ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-              color: voter.vote === "valid" ? PALETTE.sage : PALETTE.terracotta,
+              color: voter.vote === "valid" ? PALETTE.sage : PALETTE.rust,
               border: `1px solid ${
                 voter.vote === "valid" ? PALETTE.sageBorder : PALETTE.terracottaBorder
               }`,
@@ -2191,23 +2192,41 @@ function GmDrawer({
           }}
         >
           <span style={{ fontSize: 11, fontWeight: 700, color: PALETTE.muted, width: "100%" }}>
-            Flip a side to Devil&apos;s Advocate:
+            Flip a side to Devil&apos; Advocate:
           </span>
-          {view.entities.map((entity) => (
-            <button
-              key={entity.entityId}
-              type="button"
-              className="debate-btn debate-btn-ghost"
-              onClick={() => {
-                dispatch({ type: "gm_flip_stance", targetId: entity.entityId });
-                setFlipOpen(false);
-              }}
-              style={{ padding: "6px 10px", fontSize: 11 }}
-            >
-              <ArrowLeftRight size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-              {entity.label}
-            </button>
-          ))}
+          {(() => {
+            const spokenIds = new Set<string>([
+              ...view.roundResults.map((result) => result.entityId),
+              ...view.speakerQueue
+                .filter((entry) => entry.status === "judged")
+                .map((entry) => entry.entityId),
+            ]);
+            const available = view.entities.filter(
+              (entity) => !spokenIds.has(entity.entityId),
+            );
+            if (available.length === 0) {
+              return (
+                <span style={{ fontSize: 11, fontWeight: 600, color: PALETTE.muted }}>
+                  Every side has already spoken this round.
+                </span>
+              );
+            }
+            return available.map((entity) => (
+              <button
+                key={entity.entityId}
+                type="button"
+                className="debate-btn debate-btn-ghost"
+                onClick={() => {
+                  dispatch({ type: "gm_flip_stance", targetId: entity.entityId });
+                  setFlipOpen(false);
+                }}
+                style={{ padding: "6px 10px", fontSize: 11 }}
+              >
+                <ArrowLeftRight size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+                {entity.label}
+              </button>
+            ));
+          })()}
         </div>
       ) : null}
     </div>

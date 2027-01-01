@@ -112,7 +112,7 @@ function ModeratorHeader({ view }: { view: DoOrDrinkView }) {
           className="doordrink-chip"
           style={{
             background: PALETTE.terracottaSoft,
-            color: PALETTE.terracotta,
+            color: PALETTE.rust,
             border: `1px solid ${PALETTE.terracottaBorder}`,
           }}
         >
@@ -210,6 +210,7 @@ function SoloControlPanel({
         <button
           type="button"
           className="doordrink-btn doordrink-btn-sage"
+          disabled={view.paused}
           onClick={() => dispatch({ type: "resolve_solo", choice: "did_it" })}
           style={{ padding: "10px 10px", fontSize: 13 }}
         >
@@ -219,6 +220,7 @@ function SoloControlPanel({
         <button
           type="button"
           className="doordrink-btn doordrink-btn-danger"
+          disabled={view.paused}
           onClick={() => dispatch({ type: "resolve_solo", choice: "shot" })}
           style={{ padding: "10px 10px", fontSize: 13 }}
         >
@@ -294,7 +296,9 @@ function LockInStatusPanel({ view }: { view: DoOrDrinkView }) {
           : `Waiting on ${waitingOn} ${waitingOn === 1 ? "player" : "players"}.`}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {view.players.map((player) => {
+        {view.players
+          .filter((player) => player.isCompeting)
+          .map((player) => {
           const responded = respondedSet.has(player.id);
           return (
             <span
@@ -490,7 +494,7 @@ function RosterPanel({ view }: { view: DoOrDrinkView }) {
                 >
                   {player.nickname}
                   {!player.connected ? (
-                    <span style={{ fontSize: 10, color: PALETTE.terracotta }}>offline</span>
+                    <span style={{ fontSize: 10, color: PALETTE.rust }}>offline</span>
                   ) : null}
                 </div>
                 <div

@@ -49,6 +49,19 @@ export const PALETTE = {
   stagePlum: "var(--g-stage-plum, #C27BA4)",
 } as const;
 
+/** Luminance-safe ink for team-colored chips (WCAG AA in both themes). */
+const TEAM_CHIP_INK: Record<string, string> = {
+  "#D99B26": "#111111",
+  "#E05A3A": "#111111",
+  "#2D7A5E": "#FFFFFF",
+  "#2F5DA8": "#FFFFFF",
+};
+
+export function teamChipInk(hex: string | null | undefined): string {
+  if (!hex) return "#FFFFFF";
+  return TEAM_CHIP_INK[hex.toUpperCase()] ?? "#FFFFFF";
+}
+
 /** Dial ring colors for scoring zones (phone + dark TV). */
 export const ZONE_COLORS = {
   near: "#D99B26",
@@ -184,7 +197,7 @@ export const WAVELENGTH_CSS = `
 
 .wl-input {
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: inherit;
   background: ${PALETTE.card};

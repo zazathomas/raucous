@@ -31,6 +31,7 @@ export const PALETTE = {
   rust: "var(--g-rust, #B5442A)",
   dangerSoft: "var(--g-danger-soft, #F8E5E0)",
   ochre: "var(--g-ochre, #D79A19)",
+  onOchre: "var(--g-on-ochre, #ffffff)",
   ochreSoft: "var(--g-ochre-soft, #FCF1D6)",
   ochreBorder: "var(--g-ochre-border, #EBD39A)",
   cobalt: "var(--g-cobalt, #2F5DA8)",
@@ -119,7 +120,7 @@ export const BANTER_CSS = `
 }
 .banter-btn-ochre {
   background: ${PALETTE.ochre};
-  color: ${PALETTE.ink};
+  color: ${PALETTE.onOchre};
   box-shadow: 0 4px 0 color-mix(in srgb, ${PALETTE.ochre} 68%, #000);
 }
 .banter-btn-ghost {
@@ -185,7 +186,7 @@ export const BANTER_CSS = `
 }
 .banter-input::placeholder {
   color: ${PALETTE.muted};
-  opacity: 0.72;
+  opacity: 1;
 }
 .banter-input:focus {
   border-color: ${PALETTE.plum};

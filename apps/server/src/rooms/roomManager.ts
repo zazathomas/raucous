@@ -194,6 +194,21 @@ interface RoomRuntime {
 
 const MIN_ROOM_TEAM_COUNT = 2;
 const MAX_ROOM_TEAM_COUNT = 4;
+/** Hard roster ceiling so a single room can never fan out unbounded sockets/snapshots. */
+const MAX_ROOM_PARTICIPANTS = 64;
+const MAX_SOCKETS_PER_PARTICIPANT = 6;
+const MAX_STAGE_SOCKETS_PER_ROOM = 8;
+
+export type AttachParticipantResult =
+  | { ok: true; participantId: string }
+  | {
+      ok: false;
+      reason: "ROOM_NOT_FOUND" | "ROOM_CLOSED" | "INVALID_TOKEN" | "TOO_MANY_CONNECTIONS";
+    };
+
+export type AttachStageResult =
+  | { ok: true }
+  | { ok: false; reason: "ROOM_NOT_FOUND" | "ROOM_CLOSED" | "TOO_MANY_CONNECTIONS" };
 
 function createDefaultRoomTeams(): RoomTeamsRuntime {
   return { enabled: false, teamCount: 2, teamNames: [], assignments: {} };
@@ -511,6 +526,13 @@ export class RoomManager {
     if (!rawNickname) {
       throw new HttpError(400, "A nickname is required to join.", "NICKNAME_REQUIRED");
     }
+    if (room.participants.size >= MAX_ROOM_PARTICIPANTS) {
+      throw new HttpError(
+        409,
+        `This room is full (${MAX_ROOM_PARTICIPANTS} players max).`,
+        "ROOM_FULL",
+      );
+    }
     const nickname = this.disambiguateNickname(room, rawNickname);
 
     const picked = pickRandomAvatar();
@@ -578,14 +600,28 @@ export class RoomManager {
     return room?.status === "closed";
   }
 
-  attachParticipantSocket(code: string, deviceToken: string, socket: SocketLike): string | null {
+  attachParticipantSocket(
+    code: string,
+    deviceToken: string,
+    socket: SocketLike,
+  ): AttachParticipantResult {
     const room = this.ensureRoom(code);
-    if (!room || room.status === "closed") return null;
+    if (!room) return { ok: false, reason: "ROOM_NOT_FOUND" };
+    if (room.status === "closed") return { ok: false, reason: "ROOM_CLOSED" };
     const participant = this.findParticipantByTokenHash(room, hashDeviceToken(deviceToken));
-    if (!participant) return null;
-    room.lastActivityAt = Date.now();
+    if (!participant) return { ok: false, reason: "INVALID_TOKEN" };
 
     let sockets = room.participantSockets.get(participant.id);
+    if (
+      sockets &&
+      !sockets.has(socket) &&
+      sockets.size >= MAX_SOCKETS_PER_PARTICIPANT
+    ) {
+      safeClose(socket, 4008, "TOO_MANY_CONNECTIONS");
+      return { ok: false, reason: "TOO_MANY_CONNECTIONS" };
+    }
+    room.lastActivityAt = Date.now();
+
     if (!sockets) {
       sockets = new Set<SocketLike>();
       room.participantSockets.set(participant.id, sockets);
@@ -615,12 +651,17 @@ export class RoomManager {
       this.broadcastSnapshots(room, socket);
     }
 
-    return participant.id;
+    return { ok: true, participantId: participant.id };
   }
 
-  attachStageSocket(code: string, socket: SocketLike): boolean {
+  attachStageSocket(code: string, socket: SocketLike): AttachStageResult {
     const room = this.ensureRoom(code);
-    if (!room || room.status === "closed") return false;
+    if (!room) return { ok: false, reason: "ROOM_NOT_FOUND" };
+    if (room.status === "closed") return { ok: false, reason: "ROOM_CLOSED" };
+    if (!room.stageSockets.has(socket) && room.stageSockets.size >= MAX_STAGE_SOCKETS_PER_ROOM) {
+      safeClose(socket, 4008, "TOO_MANY_CONNECTIONS");
+      return { ok: false, reason: "TOO_MANY_CONNECTIONS" };
+    }
     room.lastActivityAt = Date.now();
     const hadStage = room.stageSockets.size > 0;
     room.stageSockets.add(socket);
@@ -629,7 +670,7 @@ export class RoomManager {
     } else {
       safeSend(socket, this.buildSnapshotForViewer(room, { kind: "stage" }));
     }
-    return true;
+    return { ok: true };
   }
 
   detachSocket(code: string, socket: SocketLike): void {
@@ -684,6 +725,7 @@ export class RoomManager {
       }
       for (const participant of room.participants.values()) {
         this.participantMessageTimestamps.delete(participant.id);
+        this.reactionTimestamps.delete(participant.id);
       }
       this.roomsByCode.delete(code);
       removed += 1;
@@ -720,6 +762,15 @@ export class RoomManager {
   /* ------------------------------------------------------------------ */
 
   handleClientMessage(code: string, conn: ClientConnection, rawData: unknown): void {
+    try {
+      this.processClientMessage(code, conn, rawData);
+    } catch (err) {
+      console.error(`[roomManager] unexpected error handling message in room ${code}:`, err);
+      this.sendError(conn.socket, "INTERNAL_ERROR", "Something went wrong.");
+    }
+  }
+
+  private processClientMessage(code: string, conn: ClientConnection, rawData: unknown): void {
     if (!this.allowSocketMessage(conn)) {
       this.sendError(conn.socket, "RATE_LIMITED", "You are sending messages too quickly. Slow down.");
       return;
@@ -1043,6 +1094,10 @@ export class RoomManager {
 
     actor.isGm = true;
     this.persistParticipant(actor);
+    // The rescued GM inherits host rights so the abandoned offline seat can be
+    // kicked (the old host keeps CANNOT_KICK_HOST protection forever otherwise).
+    room.hostParticipantId = actor.id;
+    this.persistRoom(room);
     room.allGmsDisconnectedSince = null;
     this.dispatchParticipantEvent(room, {
       type: "gm_changed",
@@ -1101,6 +1156,7 @@ export class RoomManager {
 
     room.participants.delete(target.id);
     this.participantMessageTimestamps.delete(target.id);
+    this.reactionTimestamps.delete(target.id);
     this.db.delete(roomParticipants).where(eq(roomParticipants.id, target.id)).run();
     if (target.id in room.roomTeams.assignments) {
       delete room.roomTeams.assignments[target.id];
@@ -1440,14 +1496,24 @@ export class RoomManager {
   ): void {
     if (!this.requireGm(actor, socket)) return;
 
+    const now = Date.now();
     if (room.activeGame) {
       this.clearGameTimers(room.activeGame);
       room.activeGame = null;
     }
     room.allGmsDisconnectedSince = null;
     room.status = "closed";
-    room.lastActivityAt = Date.now();
-    this.db.update(rooms).set({ status: "closed" }).where(eq(rooms.id, room.id)).run();
+    room.closedAt = now;
+    room.lastActivityAt = now;
+    try {
+      this.db
+        .update(rooms)
+        .set({ status: "closed", closedAt: now })
+        .where(eq(rooms.id, room.id))
+        .run();
+    } catch (err) {
+      console.error(`[roomManager] failed to persist closed room ${room.code}:`, err);
+    }
 
     const message = `${actor.nickname} closed this room for everyone.`;
     const socketsToClose: SocketLike[] = [];
@@ -1465,6 +1531,7 @@ export class RoomManager {
     for (const participant of room.participants.values()) {
       participant.connected = false;
       this.participantMessageTimestamps.delete(participant.id);
+      this.reactionTimestamps.delete(participant.id);
     }
     this.roomsByCode.delete(room.code);
 
@@ -1973,8 +2040,14 @@ export class RoomManager {
           b.gamesPlayed - a.gamesPlayed ||
           a.joinedAt - b.joinedAt,
       );
+      let lastPoints: number | null = null;
+      let lastRank = 1;
       ranked.forEach((participant, index) => {
-        participant.previousRank = index + 1;
+        const rank =
+          lastPoints !== null && participant.sessionPoints === lastPoints ? lastRank : index + 1;
+        lastPoints = participant.sessionPoints;
+        lastRank = rank;
+        participant.previousRank = rank;
       });
     }
 
@@ -2079,7 +2152,7 @@ export class RoomManager {
     const sessionTeamLeaderboard = this.buildSessionTeamLeaderboard(room);
     return {
       type: "room:snapshot",
-      room: this.toRoomStatePublic(room),
+      room: this.toRoomStatePublic(room, now),
       self,
       availableGames: this.registry.listManifests(),
       sessionLeaderboard: this.buildSessionLeaderboard(room),
@@ -2091,7 +2164,7 @@ export class RoomManager {
 
   private broadcastSnapshots(room: RoomRuntime, excludeSocket?: SocketLike): void {
     const now = Date.now();
-    const roomPublic = this.toRoomStatePublic(room);
+    const roomPublic = this.toRoomStatePublic(room, now);
     const availableGames = this.registry.listManifests();
     const sessionLeaderboard = this.buildSessionLeaderboard(room);
     const sessionTeamLeaderboard = this.buildSessionTeamLeaderboard(room);
@@ -2272,7 +2345,7 @@ export class RoomManager {
   /* State helpers                                                      */
   /* ------------------------------------------------------------------ */
 
-  private toRoomStatePublic(room: RoomRuntime): RoomStatePublic {
+  private toRoomStatePublic(room: RoomRuntime, now: number = Date.now()): RoomStatePublic {
     return {
       id: room.id,
       code: room.code,
@@ -2292,6 +2365,8 @@ export class RoomManager {
       allGmsDisconnectedSince: room.allGmsDisconnectedSince,
       stageConnected: room.stageSockets.size > 0,
       reactionAudioMode: room.reactionAudioMode,
+      gmClaimGraceMs: this.gmClaimGraceMs,
+      serverNow: now,
     };
   }
 
@@ -2595,7 +2670,9 @@ export class RoomManager {
       mod.manifest.id === "wordshake" ||
       mod.manifest.id === "riddles" ||
       mod.manifest.id === "lastpeek" ||
-      mod.manifest.id === "doodledrift"
+      mod.manifest.id === "doodledrift" ||
+      mod.manifest.id === "debate" ||
+      mod.manifest.id === "wavelength"
     ) {
       // Smart default: trivial untouched/empty configs follow Room Teams into
       // Groups mode, while an explicit { mode: "solo" } (or useRoomTeams:false)
@@ -2943,6 +3020,7 @@ export class RoomManager {
         name: room.name,
         status: room.status,
         sessionScoringMode: room.sessionScoringMode,
+        hostParticipantId: room.hostParticipantId,
         roomTeamsJson: JSON.stringify(room.roomTeams),
         closedAt: room.closedAt,
       })

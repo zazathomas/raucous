@@ -199,6 +199,26 @@ function StageTeamStrip({ view }: { view: TabooView }) {
   );
 }
 
+/**
+ * Bright stage-safe team ink for dark felt (>= 6:1 on both Clubhouse and Riso
+ * felt surfaces), keyed by team preset id.
+ */
+const STAGE_TEAM_TEXT_HEX: Record<string, string> = {
+  "terracotta-foxes": "#F59B82",
+  "sage-owls": "#7AD4B4",
+  "cobalt-ravens": "#7B9FE0",
+  "ochre-lions": "#F3C45B",
+};
+
+function stageTeamTextColor(teamId: string | null | undefined): string {
+  if (teamId && teamId in STAGE_TEAM_TEXT_HEX) {
+    return STAGE_TEAM_TEXT_HEX[teamId] ?? "#F59B82";
+  }
+  return "#F59B82";
+}
+
+const MAX_STAGE_RECAP_CARDS = 9;
+
 const STAGE_OUTCOME_STYLE: Record<
   "got_it" | "taboo" | "passed",
   { bg: string; fg: string; border: string }
@@ -229,6 +249,9 @@ export function StageView({
   const timer = useTurnTimer(timers, serverNow, view.config.turnSeconds, view.paused);
   const clueGiver = view.activeClueGiver;
   const teamColor = view.currentTeamColor ?? clueGiver?.teamColor ?? PALETTE.stageTerracotta;
+  const teamTextColor = stageTeamTextColor(view.currentTeamId ?? clueGiver?.teamId);
+  const recapCards = view.turnHistory.slice(0, MAX_STAGE_RECAP_CARDS);
+  const hiddenRecapCount = Math.max(0, view.turnHistory.length - recapCards.length);
 
   let body: ReactNode;
 
@@ -439,7 +462,7 @@ export function StageView({
                     style={{
                       fontSize: "clamp(14px, 1.6vw, 24px)",
                       fontWeight: 800,
-                      color: teamColor,
+                      color: teamTextColor,
                     }}
                   >
                     {clueGiver.teamName}
@@ -574,7 +597,9 @@ export function StageView({
             >
               {clueGiver ? `${clueGiver.nickname}'s Turn` : "Turn Recap"}
               {view.currentTeamName ? (
-                <span style={{ color: teamColor, fontWeight: 800 }}> · {view.currentTeamName}</span>
+                <span style={{ color: teamTextColor, fontWeight: 800 }}>
+                  {` · ${view.currentTeamName}`}
+                </span>
               ) : null}
             </div>
           </div>
@@ -639,7 +664,7 @@ export function StageView({
               gap: "clamp(10px, 1.4vw, 18px)",
             }}
           >
-            {view.turnHistory.map((record, index) => {
+            {recapCards.map((record, index) => {
               const style = STAGE_OUTCOME_STYLE[record.outcome];
               const IconComp =
                 record.outcome === "got_it"
@@ -714,6 +739,23 @@ export function StageView({
             })}
           </div>
         )}
+
+        {hiddenRecapCount > 0 ? (
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <span
+              className="taboo-chip taboo-tabular"
+              style={{
+                background: "rgba(255,255,255,0.08)",
+                color: PALETTE.feltText,
+                border: `1px solid ${PALETTE.feltBorder}`,
+                fontSize: "clamp(13px, 1.4vw, 20px)",
+                padding: "6px 16px",
+              }}
+            >
+              +{hiddenRecapCount} more {hiddenRecapCount === 1 ? "card" : "cards"}
+            </span>
+          </div>
+        ) : null}
 
         <StageTeamStrip view={view} />
       </div>

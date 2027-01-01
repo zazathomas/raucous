@@ -103,7 +103,7 @@ export function ImportView({
           placeholder={
             '{\n  "title": "My Pack",\n  "category": "General",\n  "items": [ ... ]\n}'
           }
-          className={TEXTAREA_CLASS + " font-mono text-[13px]"}
+          className={TEXTAREA_CLASS + " font-mono text-base"}
         />
         <p className="mt-1 text-xs leading-snug text-stone">
           Accepts a pack object with a{" "}

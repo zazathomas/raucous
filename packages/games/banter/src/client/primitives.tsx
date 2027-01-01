@@ -391,11 +391,11 @@ export function PausedBanner({ dark = false }: { dark?: boolean }) {
 /* Leaderboard boards                                                         */
 /* -------------------------------------------------------------------------- */
 
-function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, dark: boolean, scoreless = false): CSSProperties {
+  if (!scoreless && rank === 1) {
     return {
       background: PALETTE.ochre,
-      color: PALETTE.espresso,
+      color: PALETTE.onOchre,
       border: "1px solid color-mix(in srgb, #B8841A 70%, #000)",
     };
   }
@@ -501,15 +501,8 @@ function LeaderboardRow({
         <span
           className="banter-chip banter-tabular"
           style={{
-            background: entry.delta > 0 ? "rgba(40, 116, 88, 0.18)" : "rgba(223, 84, 53, 0.16)",
-            color:
-              entry.delta > 0
-                ? dark
-                  ? "#8FE0C0"
-                  : PALETTE.sage
-                : dark
-                  ? "#FFAD95"
-                  : PALETTE.terracotta,
+            background: entry.delta > 0 ? PALETTE.sageSoft : PALETTE.terracottaSoft,
+            color: entry.delta > 0 ? "#1B5E46" : PALETTE.rust,
             border: "none",
             padding: "3px 8px",
             fontSize: 11,
@@ -904,7 +897,7 @@ export function RevealBoard({
                     className="banter-chip banter-stamp"
                     style={{
                       background: PALETTE.ochre,
-                      color: PALETTE.ink,
+                      color: PALETTE.onOchre,
                       border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
                       fontSize: denseGrid ? 12 : big ? 15 : 11,
                       letterSpacing: "0.05em",
@@ -984,13 +977,18 @@ export function ScoreTable({
   }
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
+  // All-zero standings have no rank-1 champion: use positional ranks and no gold.
+  const topScore = rows.reduce((max, row) => Math.max(max, row.score), 0);
+  const scoreless = topScore <= 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: big ? 10 : compact ? 6 : 8 }}>
-      {rows.map((row) => {
+      {rows.map((row, index) => {
+        const rank = scoreless ? index + 1 : row.rank;
+        const isGold = !scoreless && rank === 1;
         const movedUp =
-          row.previousRank !== undefined && row.previousRank > row.rank && row.previousRank > 1;
-        const movedDown = row.previousRank !== undefined && row.previousRank < row.rank;
+          row.previousRank !== undefined && row.previousRank > rank && row.previousRank > 1;
+        const movedDown = row.previousRank !== undefined && row.previousRank < rank;
         return (
           <div
             key={row.participantId}
@@ -1001,10 +999,10 @@ export function ScoreTable({
               padding: big ? "10px 14px" : compact ? "8px 10px" : "9px 12px",
               borderRadius: 14,
               background: dark
-                ? row.rank === 1
+                ? isGold
                   ? "rgba(231, 180, 78, 0.14)"
                   : PALETTE.feltCardAlt
-                : row.rank === 1
+                : isGold
                   ? PALETTE.ochreSoft
                   : row.isMe
                     ? PALETTE.plumSoft
@@ -1013,12 +1011,12 @@ export function ScoreTable({
                 dark
                   ? row.isMe
                     ? "rgba(194, 123, 164, 0.6)"
-                    : row.rank === 1
+                    : isGold
                       ? "rgba(231, 180, 78, 0.4)"
                       : PALETTE.feltBorder
                   : row.isMe
                     ? PALETTE.plum
-                    : row.rank === 1
+                    : isGold
                       ? PALETTE.ochreBorder
                       : PALETTE.border
               }`,
@@ -1036,10 +1034,10 @@ export function ScoreTable({
                 fontSize: big ? 16 : 12,
                 fontWeight: 800,
                 flexShrink: 0,
-                ...rankBadgeStyle(row.rank, dark),
+                ...rankBadgeStyle(rank, dark, scoreless),
               }}
             >
-              {row.rank}
+              {rank}
             </span>
             <AvatarBadge
               color={row.avatarColor}
@@ -1122,6 +1120,14 @@ export function PodiumBoard({
 }) {
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
+  // A zero-point podium has no champion to crown; ties get a joint chip label.
+  const topScore = podium.standings.reduce((max, row) => Math.max(max, row.score), 0);
+  const scoreless = podium.standings.length > 0 && topScore <= 0;
+  const championLabel = scoreless
+    ? "NO POINTS SCORED"
+    : podium.winnerNames.length > 1
+      ? "JOINT CHAMPIONS"
+      : "BANTER CHAMPION";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: big ? 22 : 16 }}>
       <div
@@ -1138,15 +1144,26 @@ export function PodiumBoard({
         <span
           className="banter-chip"
           style={{
-            background: PALETTE.ochre,
-            color: PALETTE.ink,
-            border: `1px solid color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`,
+            background: scoreless
+              ? dark
+                ? PALETTE.feltCardAlt
+                : PALETTE.cardAlt
+              : PALETTE.ochre,
+            color: scoreless ? mutedColor : PALETTE.onOchre,
+            border: `1px solid ${
+              scoreless
+                ? dark
+                  ? PALETTE.feltBorder
+                  : PALETTE.border
+                : `color-mix(in srgb, ${PALETTE.ochre} 65%, #000)`
+            }`,
             fontSize: big ? 16 : 12,
             letterSpacing: "0.08em",
             padding: big ? "8px 18px" : "6px 13px",
           }}
         >
-          <Trophy size={big ? 19 : 14} strokeWidth={2.5} /> BANTER CHAMPION
+          {scoreless ? null : <Trophy size={big ? 19 : 14} strokeWidth={2.5} />}{" "}
+          {championLabel}
         </span>
         <div
           className="banter-display"
@@ -1273,7 +1290,7 @@ export function RoundRecapList({
                   className="banter-chip"
                   style={{
                     background: PALETTE.ochre,
-                    color: PALETTE.ink,
+                    color: PALETTE.onOchre,
                     border: "none",
                     fontSize: dark ? 13 : 10,
                     padding: "2px 8px",

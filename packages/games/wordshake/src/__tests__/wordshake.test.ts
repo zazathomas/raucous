@@ -1445,7 +1445,7 @@ describe("Word Shake regression fixes", () => {
     );
     expect(h.state.players["gm"]?.totalScore).toBe(priorScore);
     expect(h.state.roundSubmissions["gm"]).toBeUndefined();
-    expect(h.viewAs("gm").players.some((p) => p.participantId === "gm")).toBe(false);
+    expect(h.viewAs("gm").players.some((p) => p.participantId === "gm")).toBe(true);
     const spoiler = h.viewAs("gm").moderatorSpoiler!;
     expect(spoiler.feed.some((entry) => entry.ownerId === "gm")).toBe(false);
     expect(spoiler.feed.some((entry) => entry.ownerId === "ada")).toBe(true);
@@ -1692,5 +1692,285 @@ describe("Word Shake regression fixes", () => {
         commit2.result.standings.find((row) => row.participantId === "ada")?.rawScore,
       ).toBe(0);
     }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Unified squad & moderator invariant regressions                            */
+/* -------------------------------------------------------------------------- */
+
+describe("Word Shake unified squad/moderator invariant", () => {
+  it("excludes a 0-score moderating GM's ghost squad from standings, leaderboard, awards and crown", () => {
+    const h = createHarness({
+      participants: [playingGm(), ada()],
+      config: {
+        mode: "teams",
+        roundCount: 1,
+        teamCount: 2,
+        teamAssignments: { gm: "team-1", ada: "team-2" },
+      },
+    });
+    const ghostTeamId = TEAM_PRESETS[0].id;
+    const liveTeamId = TEAM_PRESETS[1].id;
+    expect(h.state.teams.find((team) => team.id === ghostTeamId)?.memberIds).toEqual(["gm"]);
+
+    // Playing GM switches to Moderating without ever scoring a point.
+    h.event({
+      type: "gm_changed",
+      participantId: "gm",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(h.state.roster["gm"]).toBeDefined();
+    expect(h.state.players["gm"]?.totalScore ?? 0).toBe(0);
+
+    expect(h.viewAs("ada").teams.some((team) => team.teamId === ghostTeamId)).toBe(false);
+    expect(wordshakeServerModule.getLeaderboard(h.state)!.entries.some((e) => e.id === ghostTeamId)).toBe(
+      false,
+    );
+
+    startRound(h, "gm");
+    const word = h.boardWords()[0]!;
+    expect(h.submit("ada", word).error).toBeUndefined();
+    expect(h.act("gm", { type: "gm_end_round" }).error).toBeUndefined();
+    expect(
+      h.viewAs("ada").reveal?.teamStandings.some((team) => team.teamId === ghostTeamId),
+    ).toBe(false);
+
+    const finish = h.act("gm", { type: "gm_next", expectedPhase: "round_reveal" });
+    const commit = (finish.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      expect(
+        commit.result.standings.some(
+          (row) => row.teamId === ghostTeamId || row.participantId === "gm",
+        ),
+      ).toBe(false);
+      expect(commit.result.standings.every((row) => row.teamId === liveTeamId)).toBe(true);
+      expect(commit.result.summary).toContain(TEAM_PRESETS[1].name);
+      expect(commit.result.summary).not.toContain(TEAM_PRESETS[0].name);
+    }
+    const awards = h.viewAs("ada").awards!;
+    expect(awards.mostUniqueWords?.ownerName).toBe(TEAM_PRESETS[1].name);
+    expect(awards.winnerLabel).toBe(TEAM_PRESETS[1].name);
+  });
+
+  it("keeps a scored still-in-room contributor's squad alive and credited after switching to Moderating", () => {
+    const h = createHarness({
+      participants: [playingGm(), ada()],
+      config: {
+        mode: "teams",
+        roundCount: 1,
+        teamCount: 2,
+        teamAssignments: { gm: "team-1", ada: "team-2" },
+      },
+    });
+    startRound(h, "gm");
+    const word = h.boardWords()[0]!;
+    expect(h.submit("gm", word).error).toBeUndefined();
+    expect(h.act("gm", { type: "gm_end_round" }).error).toBeUndefined();
+    const earned = h.state.players["gm"]?.totalScore ?? 0;
+    expect(earned).toBeGreaterThan(0);
+
+    h.event({
+      type: "gm_changed",
+      participantId: "gm",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(h.state.roster["gm"]).toBeDefined();
+    expect(h.state.players["gm"]?.totalScore).toBe(earned);
+
+    const teamId = TEAM_PRESETS[0].id;
+    const board = wordshakeServerModule.getLeaderboard(h.state)!;
+    expect(board.entries.some((entry) => entry.id === teamId)).toBe(true);
+    const teamStanding = h.viewAs("ada").teams.find((team) => team.teamId === teamId)!;
+    expect(teamStanding.totalScore).toBe(earned);
+    expect(teamStanding.memberNames).toEqual(["Host"]);
+
+    const finish = h.act("gm", { type: "gm_next", expectedPhase: "round_reveal" });
+    const commit = (finish.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      const standing = commit.result.standings.find((row) => row.participantId === "gm");
+      expect(standing?.teamId).toBe(teamId);
+      expect(standing?.rawScore).toBe(earned);
+    }
+  });
+
+  it("keeps a scored solo player who switches to Moderating in standings, leaderboard, awards and summary", () => {
+    const h = createHarness({
+      participants: [moderatingGm(), playingGm(), ada()],
+      config: { roundCount: 1 },
+    });
+    startRound(h, "mod");
+    const word = h.boardWords()[0]!;
+    expect(h.submit("gm", word).error).toBeUndefined();
+    expect(h.act("mod", { type: "gm_end_round" }).error).toBeUndefined();
+    const earned = h.state.players["gm"]?.totalScore ?? 0;
+    expect(earned).toBeGreaterThan(0);
+
+    h.event({
+      type: "gm_changed",
+      participantId: "gm",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect(h.state.roster["gm"]).toBeDefined();
+    expect(h.state.players["gm"]?.totalScore).toBe(earned);
+
+    const view = h.viewAs("ada");
+    expect(view.players.find((p) => p.participantId === "gm")?.totalScore).toBe(earned);
+    const board = wordshakeServerModule.getLeaderboard(h.state)!;
+    expect(board.entries.find((entry) => entry.id === "gm")).toMatchObject({
+      score: earned,
+      rank: 1,
+    });
+
+    const finish = h.act("mod", { type: "gm_next", expectedPhase: "round_reveal" });
+    const commit = (finish.effects ?? []).find((effect) => effect.type === "commit_result");
+    expect(commit).toBeDefined();
+    if (commit && commit.type === "commit_result") {
+      const standing = commit.result.standings.find((row) => row.participantId === "gm");
+      expect(standing).toMatchObject({ rawScore: earned, rank: 1 });
+      expect(commit.result.summary).toContain("Host");
+    }
+    const awards = h.viewAs("ada").awards!;
+    expect(awards.winnerLabel).toBe("Host");
+    expect(awards.mostUniqueWords?.ownerName).toBe("Host");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 6 regressions                                                        */
+/* -------------------------------------------------------------------------- */
+
+describe("Word Shake Round 6 regressions", () => {
+  it("R6-06: refreshes stored podium awards when the winner is kicked or a player changes role", () => {
+    const h = createHarness({
+      participants: [moderatingGm(), ada(), ben()],
+      config: { roundCount: 1 },
+    });
+    startRound(h);
+    const word = h.boardWords()[0]!;
+    expect(h.submit("ada", word).error).toBeUndefined();
+    expect(h.act("mod", { type: "gm_end_round" }).error).toBeUndefined();
+    const finish = h.act("mod", { type: "gm_next", expectedPhase: "round_reveal" });
+    expect(h.state.phase).toBe("final_podium");
+    expect(h.viewAs("ben").awards?.winnerLabel).toBe("Ada");
+
+    // Kick the champion while the podium is showing.
+    const kicked = h.event({ type: "left", participantId: "ada" });
+    expect(kicked.error).toBeUndefined();
+    expect(h.state.phase).toBe("final_podium");
+    expect((kicked.effects ?? []).some((effect) => effect.type === "commit_result")).toBe(false);
+    const awards = h.viewAs("ben").awards!;
+    expect(awards.winnerLabel).toBe("No winner");
+    expect(awards.summary).toBe("No words were scored this game.");
+    expect(awards.longestWord).toBeNull();
+    expect(awards.bestWord).toBeNull();
+    expect(awards.mostUniqueWords).toBeNull();
+    expect(JSON.stringify(awards)).not.toContain("Ada");
+
+    // A 0-score player switching to moderating refreshes without re-committing.
+    const gmChange = h.event({
+      type: "gm_changed",
+      participantId: "ben",
+      isGm: true,
+      gmMode: "moderating",
+    });
+    expect((gmChange.effects ?? []).some((effect) => effect.type === "commit_result")).toBe(false);
+    expect(h.state.phase).toBe("final_podium");
+    expect(h.viewAs("mod").awards?.winnerLabel).toBe("No winner");
+    // Fresh game state still emits commit_result when finishing normally.
+    expect(finish.effects?.some((effect) => effect.type === "commit_result")).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Post-podium late joins, rematch & refresh (QA7-02, R7-02)                  */
+/* -------------------------------------------------------------------------- */
+
+describe("Word Shake post-podium roster guards", () => {
+  function playSoloToPodium() {
+    const h = createHarness({
+      participants: [moderatingGm(), ada(), ben()],
+      config: { roundCount: 1 },
+    });
+    startRound(h);
+    const word = h.boardWords()[0]!;
+    h.submit("ada", word);
+    h.act("mod", { type: "gm_end_round" });
+    h.act("mod", { type: "gm_next", expectedPhase: "round_reveal" });
+    expect(h.state.phase).toBe("final_podium");
+    return { h, word };
+  }
+
+  it("does not insert a post-podium late joiner or moderator into the leaderboard (QA7-02)", () => {
+    const { h } = playSoloToPodium();
+    const late = participant("late", { nickname: "Late" });
+    h.event({ type: "joined", participant: late });
+    expect(h.state.roster["late"]).toBeDefined();
+    expect(h.state.players["late"]).toBeUndefined();
+    expect(wordshakeServerModule.getLeaderboard(h.state)?.entries.map((e) => e.id)).not.toContain(
+      "late",
+    );
+
+    h.event({ type: "profile_updated", participant: participant("late2", { nickname: "Late Two" }) });
+    expect(h.state.players["late2"]).toBeUndefined();
+    expect(wordshakeServerModule.getLeaderboard(h.state)?.entries.map((e) => e.id)).not.toContain(
+      "late2",
+    );
+
+    h.event({
+      type: "gm_changed",
+      participantId: "mod",
+      isGm: true,
+      gmMode: "playing",
+    });
+    expect(h.state.players["mod"]).toBeUndefined();
+    expect(wordshakeServerModule.getLeaderboard(h.state)?.entries.map((e) => e.id)).not.toContain(
+      "mod",
+    );
+  });
+
+  it("seats podium late joiners into squads and the player pool on gm_rematch (QA7-02)", () => {
+    const h = createHarness({
+      participants: [moderatingGm(), ada(), ben(), cy()],
+      config: { mode: "teams", teamCount: 2, roundCount: 1 },
+    });
+    startRound(h);
+    const word = h.boardWords()[0]!;
+    h.submit("ada", word);
+    h.act("mod", { type: "gm_end_round" });
+    h.act("mod", { type: "gm_next", expectedPhase: "round_reveal" });
+    expect(h.state.phase).toBe("final_podium");
+
+    const late = participant("late", { nickname: "Late" });
+    h.event({ type: "joined", participant: late });
+    expect(h.state.teams.some((team) => team.memberIds.includes("late"))).toBe(false);
+
+    const rematch = h.act("mod", { type: "gm_rematch" });
+    expect(rematch.error).toBeUndefined();
+    expect(h.state.phase).toBe("ready");
+    expect(h.state.players["late"]).toBeDefined();
+    expect(h.state.teams.some((team) => team.memberIds.includes("late"))).toBe(true);
+
+    startRound(h);
+    const leaderboard = wordshakeServerModule.getLeaderboard(h.state);
+    expect(
+      leaderboard?.entries.some((entry) => entry.memberIds?.includes("late")),
+    ).toBe(true);
+  });
+
+  it("refreshes stored awards on profile_updated during final_podium without re-committing", () => {
+    const { h } = playSoloToPodium();
+    expect(h.state.awards?.winnerLabel).toBe("Ada");
+    const renamed = h.event({
+      type: "profile_updated",
+      participant: participant("ada", { nickname: "Ada Lovelace" }),
+    });
+    expect((renamed.effects ?? []).some((effect) => effect.type === "commit_result")).toBe(false);
+    expect(h.state.awards?.winnerLabel).toBe("Ada Lovelace");
   });
 });

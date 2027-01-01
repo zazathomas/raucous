@@ -4119,7 +4119,22 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
       (a, b) => a.rank - b.rank || b.score - a.score || a.nickname.localeCompare(b.nickname),
     );
   }, [view.players, view.standings]);
-  const winner = standings[0] ?? null;
+  const topScore = Math.max(
+    0,
+    ...standings.map((player) => player.score),
+    ...view.teamStandings.map((team) => team.score),
+  );
+  const scoreless = topScore <= 0;
+  const leaders = scoreless ? [] : standings.filter((player) => player.rank === 1);
+  const spotlightLeaders = !scoreless && leaders.length > 0 ? leaders : [];
+  const winner = spotlightLeaders[0] ?? null;
+  const sortedSides = sides ? [...sides].sort((a, b) => b.score - a.score) : null;
+  const topSideScore = sortedSides ? Math.max(...sortedSides.map((side) => side.score)) : 0;
+  const sideLeaders = new Set(
+    sortedSides && !scoreless && topSideScore > 0
+      ? sortedSides.filter((side) => side.score === topSideScore).map((side) => side.id)
+      : [],
+  );
   const playerCount = standings.length;
 
   return (
@@ -4171,11 +4186,15 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                 whiteSpace: "nowrap",
               }}
             >
-              {sides
-                ? `${sides[0].name} vs ${sides[1].name}`
-                : winner
-                  ? `${winner.nickname} Takes The Arena!`
-                  : "Match Complete"}
+              {scoreless
+                ? "No Points Scored"
+                : sides
+                  ? `${sides[0].name} vs ${sides[1].name}`
+                  : leaders.length > 1
+                    ? `${leaders.map((leader) => leader.nickname).join(" & ")} Share The Arena!`
+                    : winner
+                      ? `${winner.nickname} Takes The Arena!`
+                      : "Match Complete"}
             </div>
           </div>
         </div>
@@ -4206,9 +4225,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
               minHeight: 0,
             }}
           >
-            {[...sides]
-              .sort((a, b) => b.score - a.score)
-              .map((side, idx) => (
+            {sortedSides?.map((side) => (
                 <div
                   key={side.id}
                   style={{
@@ -4218,7 +4235,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                     padding: "clamp(10px, 1.4vh, 16px) clamp(12px, 1.3vw, 18px)",
                     borderRadius: 20,
                     background: STAGE.card,
-                    border: `${BORDER_W} solid ${idx === 0 ? STAGE.ochre : STAGE.border}`,
+                    border: `${BORDER_W} solid ${sideLeaders.has(side.id) ? STAGE.ochre : STAGE.border}`,
                     borderTop: `5px solid ${side.color.hex}`,
                     minWidth: 0,
                     minHeight: 0,
@@ -4250,7 +4267,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                     >
                       {side.name}
                     </span>
-                    {idx === 0 ? (
+                    {sideLeaders.has(side.id) ? (
                       <Crown size={26} color={STAGE.ochre} aria-hidden="true" style={{ flexShrink: 0 }} />
                     ) : null}
                     <span
@@ -4258,7 +4275,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                         fontSize: "clamp(26px, 4.4vh, 48px)",
                         fontWeight: 900,
                         lineHeight: 1,
-                        color: idx === 0 ? STAGE.ochre : STAGE.text,
+                        color: sideLeaders.has(side.id) ? STAGE.ochre : STAGE.text,
                         flexShrink: 0,
                         ...TABULAR,
                       }}
@@ -4343,7 +4360,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                             style={{
                               fontSize: "clamp(13px, 1.8vh, 20px)",
                               fontWeight: 900,
-                              color: STAGE.ochre,
+                              color: scoreless ? STAGE.muted : STAGE.ochre,
                               flexShrink: 0,
                               ...TABULAR,
                             }}
@@ -4383,10 +4400,16 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                 }}
               >
                 {standings.slice(0, 8).map((player, idx) => {
-                  const rank = player.rank || idx + 1;
-                  const isPodium = rank <= 3;
-                  const rankColor =
-                    rank === 1 ? STAGE.ochre : rank === 2 ? "#C9C4BB" : rank === 3 ? "#D89A6A" : STAGE.muted;
+                  const rank = scoreless ? idx + 1 : player.rank || idx + 1;
+                  const isGold = !scoreless && rank === 1;
+                  const isPodium = !scoreless && rank <= 3;
+                  const rankColor = isGold
+                    ? STAGE.ochre
+                    : !scoreless && rank === 2
+                      ? "#C9C4BB"
+                      : !scoreless && rank === 3
+                        ? "#D89A6A"
+                        : STAGE.muted;
                   return (
                     <div
                       key={player.id}
@@ -4396,8 +4419,8 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                         gap: "clamp(6px, 0.7vw, 11px)",
                         padding: "clamp(5px, 0.8vh, 10px) clamp(7px, 0.8vw, 12px)",
                         borderRadius: 14,
-                        background: rank === 1 ? TINT.ochreBg : STAGE.cardAlt,
-                        border: `1px solid ${rank === 1 ? TINT.ochreBorder : STAGE.border}`,
+                        background: isGold ? TINT.ochreBg : STAGE.cardAlt,
+                        border: `1px solid ${isGold ? TINT.ochreBorder : STAGE.border}`,
                         minWidth: 0,
                         flex: 1,
                         maxHeight: "clamp(54px, 10.5vh, 92px)",
@@ -4451,7 +4474,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                           saves · best streak {player.bestStreak}
                         </div>
                       </div>
-                      {rank === 1 ? (
+                      {isGold ? (
                         <Crown size={24} color={STAGE.ochre} aria-hidden="true" style={{ flexShrink: 0 }} />
                       ) : null}
                       <span
@@ -4459,7 +4482,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                           fontSize: "clamp(22px, 3.4vh, 38px)",
                           fontWeight: 900,
                           lineHeight: 1,
-                          color: rank === 1 ? STAGE.ochre : STAGE.text,
+                          color: isGold ? STAGE.ochre : STAGE.text,
                           flexShrink: 0,
                           ...TABULAR,
                         }}
@@ -4488,16 +4511,51 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
             {/* Winner spotlight */}
             <FeltCard
               style={{
-                background:
-                  "linear-gradient(150deg, rgba(231, 180, 78, 0.18), rgba(224, 90, 58, 0.1))",
-                border: `2px solid ${TINT.ochreBorder}`,
+                background: scoreless
+                  ? STAGE.cardAlt
+                  : "linear-gradient(150deg, rgba(231, 180, 78, 0.18), rgba(224, 90, 58, 0.1))",
+                border: `2px solid ${scoreless ? STAGE.border : TINT.ochreBorder}`,
                 alignItems: "center",
                 justifyContent: "center",
                 textAlign: "center",
                 gap: 8,
               }}
             >
-              {winner ? (
+              {scoreless ? (
+                <>
+                  <div
+                    style={{
+                      fontSize: "clamp(10px, 1.3vh, 15px)",
+                      fontWeight: 900,
+                      letterSpacing: "0.2em",
+                      textTransform: "uppercase",
+                      color: STAGE.muted,
+                    }}
+                  >
+                    No Points Scored
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: FONT_DISPLAY,
+                      fontSize: "clamp(20px, 3vh, 34px)",
+                      fontWeight: 900,
+                      lineHeight: 1.08,
+                      color: STAGE.text,
+                    }}
+                  >
+                    Nobody found the mark
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "clamp(11px, 1.4vh, 16px)",
+                      fontWeight: 800,
+                      color: STAGE.muted,
+                    }}
+                  >
+                    Run it back with a rematch.
+                  </div>
+                </>
+              ) : winner ? (
                 <>
                   <Crown size={44} color={STAGE.ochre} aria-hidden="true" />
                   <div
@@ -4509,14 +4567,28 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                       color: STAGE.ochre,
                     }}
                   >
-                    Arena Champion
+                    {leaders.length > 1 ? "Tied Champions" : "Arena Champion"}
                   </div>
-                  <StageAvatar
-                    color={winner.avatarColor}
-                    icon={winner.avatarIcon}
-                    size={84}
-                    ringColor={STAGE.ochre}
-                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 10,
+                      flexWrap: "wrap",
+                      maxWidth: "100%",
+                    }}
+                  >
+                    {spotlightLeaders.map((leader) => (
+                      <StageAvatar
+                        key={leader.id}
+                        color={leader.avatarColor}
+                        icon={leader.avatarIcon}
+                        size={spotlightLeaders.length > 1 ? 64 : 84}
+                        ringColor={STAGE.ochre}
+                      />
+                    ))}
+                  </div>
                   <div
                     style={{
                       fontFamily: FONT_DISPLAY,
@@ -4530,7 +4602,7 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                       maxWidth: "100%",
                     }}
                   >
-                    {winner.nickname}
+                    {spotlightLeaders.map((leader) => leader.nickname).join(" & ")}
                   </div>
                   <div
                     style={{
@@ -4556,19 +4628,21 @@ function PodiumPhase({ view }: { view: LastPeekView }) {
                       pts
                     </span>
                   </div>
-                  <div
-                    style={{
-                      fontSize: "clamp(11px, 1.4vh, 16px)",
-                      fontWeight: 800,
-                      color: STAGE.muted,
-                      ...TABULAR,
-                    }}
-                  >
-                    {winner.overchargeHits > 0
-                      ? `${winner.overchargeHits} overcharge hit${winner.overchargeHits === 1 ? "" : "s"} · `
-                      : ""}
-                    best streak {winner.bestStreak}
-                  </div>
+                  {spotlightLeaders.length === 1 ? (
+                    <div
+                      style={{
+                        fontSize: "clamp(11px, 1.4vh, 16px)",
+                        fontWeight: 800,
+                        color: STAGE.muted,
+                        ...TABULAR,
+                      }}
+                    >
+                      {winner.overchargeHits > 0
+                        ? `${winner.overchargeHits} overcharge hit${winner.overchargeHits === 1 ? "" : "s"} · `
+                        : ""}
+                      best streak {winner.bestStreak}
+                    </div>
+                  ) : null}
                 </>
               ) : (
                 <div

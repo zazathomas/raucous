@@ -108,7 +108,7 @@ export const NPAT_CSS = `
 }
 .npat-btn-ochre {
   background: ${PALETTE.ochre};
-  color: ${PALETTE.ink};
+  color: var(--g-on-ochre, #ffffff);
   box-shadow: 0 4px 0 #A87518;
 }
 .npat-btn-ghost {
@@ -161,7 +161,7 @@ export const NPAT_CSS = `
 
 .npat-input {
   font-family: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: ${PALETTE.ink};
   background: ${PALETTE.card};
@@ -173,7 +173,7 @@ export const NPAT_CSS = `
 }
 .npat-input::placeholder {
   color: ${PALETTE.muted};
-  opacity: 0.75;
+  opacity: 1;
   font-weight: 500;
 }
 .npat-input:focus {

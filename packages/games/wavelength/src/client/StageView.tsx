@@ -844,6 +844,9 @@ export function StageView({
     );
   } else {
     const highlights = view.podium?.highlights ?? [];
+    const scoreless =
+      (leaderboard?.entries ?? []).length > 0 &&
+      (leaderboard?.entries ?? []).every((entry) => entry.score <= 0);
     body = (
       <div style={{ display: "flex", flexDirection: "column", gap: "clamp(12px, 1.8vw, 24px)" }}>
         <div
@@ -855,13 +858,17 @@ export function StageView({
             gap: 10,
           }}
         >
-          <Trophy size={64} color={PALETTE.stageOchre} />
+          <Trophy size={64} color={scoreless ? PALETTE.feltMuted : PALETTE.stageOchre} />
           <span
             className="wl-chip"
             style={{
-              background: "rgba(217, 155, 38, 0.2)",
-              color: "#F4D696",
-              border: "1px solid rgba(217, 155, 38, 0.45)",
+              background: scoreless
+                ? "rgba(255,255,255,0.06)"
+                : "rgba(217, 155, 38, 0.2)",
+              color: scoreless ? PALETTE.feltMuted : "#F4D696",
+              border: `1px solid ${
+                scoreless ? PALETTE.feltBorder : "rgba(217, 155, 38, 0.45)"
+              }`,
               letterSpacing: "0.2em",
               fontSize: "clamp(12px, 1.4vw, 20px)",
               padding: "8px 18px",

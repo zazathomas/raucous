@@ -1281,7 +1281,7 @@ describe("Doodle Drift · full match flow & scoring", () => {
     expect(started.state.phase).toBe("draw");
     expect(started.state.currentStepIndex).toBe(0);
     expect(started.state.stepStartedAt).toBe(1_000);
-    expect(soundCues(started.effects)).toContain("round_start");
+    expect(soundCues(started.effects)).toContain("turn_start");
     const startTimer = scheduledTimer(started.effects);
     expect(startTimer).toBeDefined();
     expect(startTimer?.timerId).toBe(DOODLEDRIFT_STEP_TIMER_ID);
@@ -1358,7 +1358,7 @@ describe("Doodle Drift · full match flow & scoring", () => {
     expect(state.phase).toBe("podium");
     expect(doodleDriftServerModule.isFinished(state)).toBe(true);
     expect(commitResults(finished.effects)).toHaveLength(1);
-    expect(soundCues(finished.effects)).toContain("victory");
+    expect(soundCues(finished.effects)).toContain("fanfare");
     expect(effectsOfType(finished.effects, "clear_all_timers")).toHaveLength(1);
 
     view = pView(state, p1);
@@ -2540,7 +2540,7 @@ describe("Doodle Drift · secret-safe projections during relay steps", () => {
     const { ctx, state: started, effects } = startMatch({
       participants: [modGm, playingGm, p1, p2, p3],
     });
-    expect(soundCues(effects)).toContain("round_start");
+    expect(soundCues(effects)).toContain("turn_start");
     expect(started.playerOrder).toEqual(["pgm", "p1", "p2", "p3"]);
     expect(started.relaySteps).toEqual(["draw", "interpret", "redraw", "identify"]);
 
@@ -3624,6 +3624,13 @@ describe("Doodle Drift · timers, disconnects, pause, end match & rematch", () =
     expect(
       expectError(state, ctx, actorFor(p1), { type: "submit_caption", caption: "   " }),
     ).toBe("Caption must be between 1 and 100 characters.");
+    // Zero-width-only captions render blank, so they must be rejected too (P3-7).
+    expect(
+      expectError(state, ctx, actorFor(p1), {
+        type: "submit_caption",
+        caption: "\u200B\u200C\u200D\u2060\uFEFF",
+      }),
+    ).toBe("Caption must be between 1 and 100 characters.");
     expect(
       expectError(state, ctx, actorFor(p1), {
         type: "submit_caption",
@@ -3637,6 +3644,23 @@ describe("Doodle Drift · timers, disconnects, pause, end match & rematch", () =
     expect(
       expectError(state, ctx, actorFor(p1), { type: "submit_guess", choiceIndex: 5 }),
     ).toBe("Pick one of the three options.");
+  });
+
+  it("strips zero-width characters from captions before storing them (P3-7)", () => {
+    const { ctx, state: started } = startMatch({
+      participants: [modGm, p1, p2, p3],
+    });
+    let state = submitCurrentStep(started, ctx, [p1, p2, p3]).state;
+    expect(state.phase).toBe("interpret");
+
+    const res = apply(state, ctx, actorFor(p1), {
+      type: "submit_caption",
+      caption: "\u200B Bold\u200B take \u2060",
+    });
+    const entry = Object.values(res.state.stepSubmissions).find(
+      (item) => item.kind === "interpret" && item.authorId === "p1",
+    );
+    expect(entry?.caption).toBe("Bold take");
   });
 
   it("auto-advances when the last unsubmitted player disconnects mid-step", () => {
@@ -3895,7 +3919,7 @@ describe("Doodle Drift · timers, disconnects, pause, end match & rematch", () =
     expect(doodleDriftServerModule.isFinished(state)).toBe(true);
     expect(effectsOfType(ended.effects, "clear_all_timers")).toHaveLength(1);
     expect(commitResults(ended.effects)).toHaveLength(1);
-    expect(soundCues(ended.effects)).toContain("victory");
+    expect(soundCues(ended.effects)).toContain("fanfare");
 
     // Second attempts must error and never re-commit.
     expect(expectError(state, ctx, actorFor(modGm), { type: "gm_end_match" })).toBe(
@@ -4048,43 +4072,47 @@ describe("Doodle Drift · timers, disconnects, pause, end match & rematch", () =
     expect(third.promptCursor).toBe(9);
   });
 
-  it("requires at least 2 connected players for a rematch and drops departed players", () => {
-    const { ctx, state: briefing } = newGame({ participants: [modGm, p1, p2, p3] });
+  it("requires manifest minPlayers connected for a rematch and drops departed players", () => {
+    const players = playersDraft(4);
+    const { ctx, state: briefing } = newGame({ participants: [modGm, ...players] });
     let state = apply(briefing, ctx, actorFor(modGm), { type: "gm_start" }).state;
-    state = playRelay(state, ctx, [p1, p2, p3], { correct: true }).state;
+    state = playRelay(state, ctx, players, { correct: true }).state;
     state = skipToPodium(state, ctx).state;
     expect(state.phase).toBe("podium");
 
-    // Disconnect p2 and p3: only p1 remains connected → rematch rejected.
-    let disconnected = changeParticipant(state, ctx, {
-      type: "disconnected",
-      participantId: "p2",
-    }).state;
-    disconnected = changeParticipant(disconnected, ctx, {
-      type: "disconnected",
-      participantId: "p3",
-    }).state;
+    // Disconnect p2, p3 and p4: only p1 remains connected → rematch rejected.
+    let disconnected = state;
+    for (const id of ["p2", "p3", "p4"]) {
+      disconnected = changeParticipant(disconnected, ctx, {
+        type: "disconnected",
+        participantId: id,
+      }).state;
+    }
     expect(
       expectError(disconnected, ctx, actorFor(modGm), { type: "gm_rematch" }),
-    ).toBe("Need at least 2 connected players for a rematch.");
+    ).toBe("Need at least 3 connected players for a rematch.");
 
-    // Reconnect p2 and have p3 leave: rematch starts with p1 + p2 over 2 steps.
+    // Reconnect p2 + p3 and have p4 leave: 3 remain connected, p4 is dropped.
     let recovered = changeParticipant(disconnected, ctx, {
       type: "reconnected",
       participantId: "p2",
     }).state;
     recovered = changeParticipant(recovered, ctx, {
-      type: "left",
+      type: "reconnected",
       participantId: "p3",
     }).state;
-    expect(playerOf(recovered, "p3").departed).toBe(true);
+    recovered = changeParticipant(recovered, ctx, {
+      type: "left",
+      participantId: "p4",
+    }).state;
+    expect(playerOf(recovered, "p4").departed).toBe(true);
     const rematched = apply(recovered, ctx, actorFor(modGm), { type: "gm_rematch" });
     state = rematched.state;
     expect(state.phase).toBe("briefing");
-    expect(state.playerOrder).toEqual(["p1", "p2"]);
-    expect(state.chains).toHaveLength(2);
-    expect(state.relaySteps).toEqual(["draw", "identify"]);
-    expect(state.players["p3"]).toBeUndefined();
+    expect(state.playerOrder).toEqual(["p1", "p2", "p3"]);
+    expect(state.chains).toHaveLength(3);
+    expect(state.relaySteps).toEqual(["draw", "interpret", "identify"]);
+    expect(state.players["p4"]).toBeUndefined();
   });
 
   it("loads custom packs, caps the prompt pool at 60 and skips invalid pack items", () => {
@@ -4672,7 +4700,10 @@ describe("Doodle Drift · novel QA regression fixes", () => {
       p4: { ...playerOf(premiere, "p4"), score: 2 },
     };
     const tied = { ...premiere, players: tiedPlayers };
-    const board = doodleDriftServerModule.getLeaderboard(tied);
+    const board = doodleDriftServerModule.getLeaderboard({
+      ...tied,
+      phase: "podium" as const,
+    });
     expect(board?.mode).toBe("team");
     expect(board?.title).toBe("Squad Standings");
     expect(board?.unit).toBe("pts");
@@ -4711,7 +4742,10 @@ describe("Doodle Drift · novel QA regression fixes", () => {
       p4: { ...playerOf(premiere, "p4"), score: 1 },
     };
     const uneven = { ...premiere, players: unevenPlayers };
-    const unevenBoard = doodleDriftServerModule.getLeaderboard(uneven);
+    const unevenBoard = doodleDriftServerModule.getLeaderboard({
+      ...uneven,
+      phase: "podium" as const,
+    });
     expect(unevenBoard?.entries.map((entry) => [entry.teamName, entry.rank])).toEqual([
       ["Sharks", 1],
       ["Eagles", 2],
@@ -4756,6 +4790,9 @@ describe("Doodle Drift · novel QA regression fixes", () => {
     expect(pView(state, p1).premiere?.finalGuessText).toBeNull();
     expect(stageView(state).premiere?.finalGuessText).toBeNull();
     expect(viewFor(state, playingGmViewerFor(p1)).premiere?.finalGuessText).toBeNull();
+    expect(pView(state, p1).premiere?.identifyHidden).toBe(true);
+    expect(stageView(state).premiere?.identifyHidden).toBe(true);
+    expect(pView(state, modGm).premiere?.identifyHidden).toBe(true);
     expect(pView(state, modGm).premiere?.finalGuessText).toBe(guessText);
 
     const finished = skipToPodium(state, ctx);
@@ -4769,7 +4806,9 @@ describe("Doodle Drift · novel QA regression fixes", () => {
 
   it("excludes kicked players from getLeaderboard entries with an all-departed fallback", () => {
     const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: true });
-    let state = changeParticipant(premiere, ctx, {
+    let state = skipToPodium(premiere, ctx).state;
+    expect(state.phase).toBe("podium");
+    state = changeParticipant(state, ctx, {
       type: "left",
       participantId: "p1",
     }).state;
@@ -4784,6 +4823,176 @@ describe("Doodle Drift · novel QA regression fixes", () => {
     state = changeParticipant(state, ctx, { type: "left", participantId: "p3" }).state;
     const fallbackBoard = doodleDriftServerModule.getLeaderboard(state);
     expect(fallbackBoard?.entries).toHaveLength(3);
+  });
+
+  it("DD-1: leaks zero unrevealed points during the premiere and reveals verdicts progressively", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({
+      count: 4,
+      correct: true,
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Eagles"],
+        teamAssignments: { p1: "Sharks", p2: "Sharks", p3: "Eagles", p4: "Eagles" },
+      },
+    });
+    expect(premiere.phase).toBe("premiere");
+    expect(premiere.premiereRevealStep).toBe(0);
+
+    // Internal state contains finalized scores, but Beat 0 must not leak any of them.
+    for (const id of ["p1", "p2", "p3", "p4"]) {
+      expect(playerOf(premiere, id).score).toBeGreaterThan(0);
+    }
+
+    const beatZeroView = pView(premiere, p1);
+    expect(beatZeroView.players.every((player) => player.score === 0)).toBe(true);
+    expect(beatZeroView.players.every((player) => player.survivedCount === 0)).toBe(true);
+    expect(beatZeroView.players.every((player) => player.correctGuesses === 0)).toBe(true);
+    expect(
+      beatZeroView.players.every((player) => player.favoriteVotesReceived === 0),
+    ).toBe(true);
+    expect(
+      beatZeroView.teams.every(
+        (team) => team.score === 0 && team.rawPoints === 0 && team.chainsRecovered === 0,
+      ),
+    ).toBe(true);
+
+    const beatZeroBoard = doodleDriftServerModule.getLeaderboard(premiere);
+    expect(beatZeroBoard?.mode).toBe("team");
+    expect(beatZeroBoard?.entries.every((entry) => entry.score === 0)).toBe(true);
+    expect(
+      beatZeroBoard?.entries.every((entry) => entry.badge === "0/2 survived"),
+    ).toBe(true);
+
+    // Reveal chain 1 beat by beat; only its verdict counts once the final beat lands.
+    let state = premiere;
+    const chain1 = chainOf(premiere, "chain-1");
+    const totalBeats = chain1.entries.length;
+    for (let beat = 1; beat <= totalBeats; beat += 1) {
+      state = nextBeat(state, ctx).state;
+      const view = pView(state, p1);
+      const revealed = beat >= totalBeats;
+      for (const id of ["p1", "p2", "p3", "p4"]) {
+        const expected = revealed ? (chain1.pointsAwarded[id] ?? 0) : 0;
+        expect(
+          view.players.find((player) => player.id === id)?.score,
+          `${id} beat ${beat}`,
+        ).toBe(expected);
+      }
+      const board = doodleDriftServerModule.getLeaderboard(state);
+      const sharksBoard = board?.entries.find((entry) => entry.teamName === "Sharks");
+      const eaglesBoard = board?.entries.find((entry) => entry.teamName === "Eagles");
+      const ownerTeam = chain1.ownerId === "p1" || chain1.ownerId === "p2" ? "Sharks" : "Eagles";
+      const ownerEntry = ownerTeam === "Sharks" ? sharksBoard : eaglesBoard;
+      expect(ownerEntry?.score, `owner team beat ${beat}`).toBe(
+        revealed ? Object.values(chain1.pointsAwarded).reduce((a, b) => a + b, 0) : 0,
+      );
+    }
+
+    // Revealing chain 2 accumulates chain 1 + chain 2.
+    const chain2 = chainOf(premiere, "chain-2");
+    let revealGuard = 0;
+    while (
+      state.premiereChainIndex !== 1 ||
+      state.premiereRevealStep < chain2.entries.length
+    ) {
+      state = nextBeat(state, ctx).state;
+      revealGuard += 1;
+      if (revealGuard > 20) throw new Error("Premiere failed to reveal chain 2");
+    }
+    const afterTwo = pView(state, p1);
+    for (const id of ["p1", "p2", "p3", "p4"]) {
+      const expected =
+        (chain1.pointsAwarded[id] ?? 0) + (chain2.pointsAwarded[id] ?? 0);
+      expect(afterTwo.players.find((player) => player.id === id)?.score).toBe(expected);
+    }
+
+    // Full finalized scores appear on the podium.
+    const finished = runPremiereToPodium(premiere, ctx).state;
+    const podiumView = pView(finished, p1);
+    for (const id of ["p1", "p2", "p3", "p4"]) {
+      expect(podiumView.players.find((player) => player.id === id)?.score).toBe(
+        playerOf(finished, id).score,
+      );
+    }
+  });
+
+  it("DD-2: getLeaderboard only shares squad ranks when both score and rawPoints tie", () => {
+    const participants = playersDraft(7);
+    const { ctx, state: briefing } = newGame({
+      participants: [modGm, ...participants],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Eagles"],
+        teamAssignments: {
+          p1: "Sharks",
+          p2: "Sharks",
+          p3: "Sharks",
+          p4: "Eagles",
+          p5: "Eagles",
+          p6: "Eagles",
+          p7: "Eagles",
+        },
+      },
+    });
+    const started = apply(briefing, ctx, actorFor(modGm), { type: "gm_start" }).state;
+    const relayed = playRelay(started, ctx, participants, { correct: true });
+    const finished = runPremiereToPodium(relayed.state, ctx).state;
+    // 3v4 all-correct: Sharks 12 normalized / 12 raw, Eagles 12 normalized / 16 raw.
+    const board = doodleDriftServerModule.getLeaderboard(finished);
+    expect(board?.entries.map((entry) => [entry.teamName, entry.score, entry.rank])).toEqual(
+      [
+        ["Eagles", 12, 1],
+        ["Sharks", 12, 2],
+      ],
+    );
+    const result = required(
+      commitResults(runPremiereToPodium(relayed.state, ctx).effects)[0],
+      "missing result",
+    ).result;
+    const ranksById = Object.fromEntries(
+      (result.standings ?? []).map((row) => [row.participantId, row.rank]),
+    );
+    expect(ranksById).toEqual({ p1: 2, p2: 2, p3: 2, p4: 1, p5: 1, p6: 1, p7: 1 });
+  });
+
+  it("DD-3: excludes departed players from podium standings, leaderboard and awards", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 4, correct: true });
+    const departedPlayer = playerOf(premiere, "p1");
+    const p1Chain = chainOwnedBy(premiere, "p1");
+    const patched: DoodleDriftState = {
+      ...premiere,
+      players: {
+        ...premiere.players,
+        p1: {
+          ...departedPlayer,
+          score: 99,
+          correctGuesses: 5,
+          survivedCount: 9,
+          departed: true,
+        },
+      },
+      favoriteVotes: { p2: p1Chain.chainId },
+    };
+    const finished = skipToPodium(patched, ctx);
+    const state = finished.state;
+    expect(state.phase).toBe("podium");
+    expect(state.awards.every((award) => award.winnerId !== "p1")).toBe(true);
+    expect(awardByKey(state.awards, "crowd_favorite")).toBeUndefined();
+
+    const view = pView(state, p2);
+    // Departed players are filtered out of the projected roster, but chain
+    // attribution names below still resolve from state.players.
+    expect(view.players.find((player) => player.id === "p1")).toBeUndefined();
+    expect(view.winnerIds).not.toContain("p1");
+    const result = required(commitResults(finished.effects)[0], "missing result").result;
+    expect(result.standings?.some((row) => row.participantId === "p1")).toBe(false);
+    // Premiere chain attribution names still resolve departed players.
+    const recapWithP1 = view.podiumRecaps.find((recap) =>
+      recap.contributorNames.includes(departedPlayer.nickname),
+    );
+    expect(recapWithP1).toBeDefined();
   });
 
   it("dedupes prompts and decoys after NFC normalization", () => {
@@ -4807,5 +5016,228 @@ describe("Doodle Drift · novel QA regression fixes", () => {
     expect(normalizedKeys).toContain("caf\u00E9 rescue");
     expect(chain.options.some((option) => option.includes("\u0301"))).toBe(false);
     expect(chain.originalPrompt).toBe("Caf\u00E9 rescue");
+  });
+
+
+  it("DD-GHOST: omits a 0-score moderating GM from players on TV Relay and podium views", () => {
+    const { ctx, state: started } = startMatch({
+      participants: [modGm, playingGm, p1, p2],
+    });
+    expect(started.players[playingGm.id]).toBeDefined();
+    const moderated = changeParticipant(started, ctx, {
+      type: "gm_changed",
+      participantId: playingGm.id,
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    expect(moderated.players[playingGm.id]?.score).toBe(0);
+
+    const relayTv = stageView(moderated);
+    expect(relayTv.players.map((player) => player.id)).not.toContain(playingGm.id);
+    expect([...relayTv.players.map((player) => player.id)].sort()).toEqual(["p1", "p2"]);
+
+    const finished = skipToPodium(moderated, ctx).state;
+    expect(finished.phase).toBe("podium");
+    const podiumTv = stageView(finished);
+    expect(podiumTv.players.map((player) => player.id)).not.toContain(playingGm.id);
+    expect(pView(finished, p1).players.map((player) => player.id)).not.toContain(
+      playingGm.id,
+    );
+  });
+
+  it("DD-STALE-WINNERS: kicking a podium champion recomputes winnerIds and awards", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 4, correct: true });
+    const p1Chain = chainOwnedBy(premiere, "p1");
+    const patched: DoodleDriftState = {
+      ...premiere,
+      players: {
+        ...premiere.players,
+        p1: { ...playerOf(premiere, "p1"), score: 99, correctGuesses: 5, survivedCount: 9 },
+        p2: { ...playerOf(premiere, "p2"), score: 10, correctGuesses: 1, survivedCount: 1 },
+        p3: { ...playerOf(premiere, "p3"), score: 1, correctGuesses: 0, survivedCount: 0 },
+        p4: { ...playerOf(premiere, "p4"), score: 1, correctGuesses: 0, survivedCount: 0 },
+      },
+      favoriteVotes: { p2: p1Chain.chainId },
+    };
+    const finished = skipToPodium(patched, ctx).state;
+    expect(finished.phase).toBe("podium");
+    expect(finished.winnerIds).toEqual(["p1"]);
+    expect(awardByKey(finished.awards, "mind_reader")?.winnerId).toBe("p1");
+    expect(awardByKey(finished.awards, "crowd_favorite")?.winnerId).toBe("p1");
+
+    const kicked = changeParticipant(finished, ctx, {
+      type: "left",
+      participantId: "p1",
+    }).state;
+    expect(kicked.phase).toBe("podium");
+    expect(kicked.winnerIds).toEqual(["p2"]);
+    expect(kicked.winnerIds).not.toContain("p1");
+    for (const award of kicked.awards) {
+      expect(award.winnerId).not.toBe("p1");
+    }
+    expect(awardByKey(kicked.awards, "mind_reader")?.winnerId).toBe("p2");
+    expect(awardByKey(kicked.awards, "crowd_favorite")).toBeUndefined();
+
+    const view = pView(kicked, p2);
+    expect(view.winnerIds).toEqual(["p2"]);
+    expect(view.awards.every((award) => award.winnerId !== "p1")).toBe(true);
+  });
+
+  it("DD-MOD0: excludes a 0-score moderating GM from squad size normalization", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({
+      count: 4,
+      correct: false,
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Eagles"],
+        teamAssignments: { p1: "Sharks", p2: "Sharks", p3: "Eagles", p4: "Eagles" },
+      },
+    });
+    const patched: DoodleDriftState = {
+      ...premiere,
+      players: {
+        ...premiere.players,
+        p1: { ...playerOf(premiere, "p1"), score: 4 },
+        p2: { ...playerOf(premiere, "p2"), score: 0 },
+        p3: { ...playerOf(premiere, "p3"), score: 3 },
+        p4: { ...playerOf(premiere, "p4"), score: 3 },
+      },
+    };
+    const moderated = changeParticipant(patched, ctx, {
+      type: "gm_changed",
+      participantId: "p2",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const finished = skipToPodium(moderated, ctx);
+    const podium = finished.state;
+    expect(podium.phase).toBe("podium");
+
+    const board = doodleDriftServerModule.getLeaderboard(podium);
+    expect(board?.entries.map((entry) => [entry.teamName, entry.score, entry.rank])).toEqual(
+      [
+        ["Sharks", 4, 1],
+        ["Eagles", 3, 2],
+      ],
+    );
+    expect(board?.entries.find((entry) => entry.teamName === "Sharks")?.memberIds).toEqual([
+      "p1",
+    ]);
+    expect(podium.winnerIds).toEqual(["p1"]);
+    expect(podium.winningTeamIndex).toBe(0);
+
+    const result = required(commitResults(finished.effects)[0], "missing result").result;
+    const byId = Object.fromEntries(
+      (result.standings ?? []).map((row) => [row.participantId, row]),
+    );
+    expect(byId.p2).toBeUndefined();
+    expect(byId.p1).toMatchObject({ rank: 1, rawScore: 4 });
+    expect(byId.p3).toMatchObject({ rank: 2, rawScore: 3 });
+    expect(byId.p4).toMatchObject({ rank: 2, rawScore: 3 });
+  });
+
+  it("DD-MOD0: excludes a 0-score moderating GM from winnerIds, leaderboard and final standings", () => {
+    const { ctx, state: premiere } = fullMatchToPremiere({ count: 3, correct: false });
+    expect(playerOf(premiere, "p1").score).toBe(0);
+    const moderated = changeParticipant(premiere, ctx, {
+      type: "gm_changed",
+      participantId: "p1",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const finished = skipToPodium(moderated, ctx);
+    const podium = finished.state;
+    expect(podium.phase).toBe("podium");
+    expect([...podium.winnerIds].sort()).toEqual(["p2", "p3"]);
+    expect(podium.winnerIds).not.toContain("p1");
+
+    const view = pView(podium, p2);
+    expect([...view.winnerIds].sort()).toEqual(["p2", "p3"]);
+    const board = doodleDriftServerModule.getLeaderboard(podium);
+    expect(board?.entries.map((entry) => entry.id).sort()).toEqual(["p2", "p3"]);
+    expect(board?.entries.every((entry) => entry.rank === 1)).toBe(true);
+
+    const result = required(commitResults(finished.effects)[0], "missing result").result;
+    expect((result.standings ?? []).map((row) => row.participantId).sort()).toEqual([
+      "p2",
+      "p3",
+    ]);
+    expect(result.standings?.every((row) => row.rank === 1)).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Round 9 regression fixes                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe("Doodle Drift · Round 9 regressions", () => {
+  it("DD-ALLZERO-RESULT: omits champion highlights and reports nobody scored when all scores are zero", () => {
+    const { ctx, state: started } = startMatch({
+      participants: [modGm, p1, p2, p3],
+    });
+    const ended = apply(started, ctx, actorFor(modGm), { type: "gm_end_match" });
+    expect(ended.state.phase).toBe("podium");
+    const result = required(commitResults(ended.effects)[0], "missing result").result;
+    expect(result.summary).toBe("Doodle Drift complete — nobody scored!");
+    expect(
+      (result.highlights ?? []).some(
+        (highlight) => highlight.label === "Champion" || highlight.label === "Winning squad",
+      ),
+    ).toBe(false);
+    expect((result.highlights ?? []).some((h) => h.label === "Chains survived")).toBe(true);
+
+    const teams = startMatch({
+      participants: [modGm, p1, p2, p3],
+      config: {
+        mode: "teams",
+        teamCount: 2,
+        teamNames: ["Sharks", "Eagles"],
+        teamAssignments: { p1: "Sharks", p2: "Sharks", p3: "Eagles" },
+      },
+    });
+    const teamsEnded = apply(teams.state, teams.ctx, actorFor(modGm), {
+      type: "gm_end_match",
+    });
+    const teamsResult = required(
+      commitResults(teamsEnded.effects)[0],
+      "missing result",
+    ).result;
+    expect(teamsResult.summary).toBe("Doodle Drift complete — nobody scored!");
+    expect(
+      (teamsResult.highlights ?? []).some(
+        (highlight) => highlight.label === "Champion" || highlight.label === "Winning squad",
+      ),
+    ).toBe(false);
+    expect(
+      (teamsResult.highlights ?? []).some((h) => h.label === "Chains survived"),
+    ).toBe(true);
+  });
+
+  it("DD-REMATCH-GATE: exposes canRematch matching the engine gate when a scored GM moderates", () => {
+    const players = [playingGm, p1, p2];
+    const { ctx, state: started } = startMatch({
+      participants: [modGm, ...players],
+    });
+    const relayed = playRelay(started, ctx, players, { correct: true });
+    const podium = skipToPodium(relayed.state, ctx).state;
+    expect(podium.phase).toBe("podium");
+    expect(playerOf(podium, "pgm").score).toBeGreaterThan(0);
+    expect(pView(podium, p1).canRematch).toBe(true);
+
+    const moderated = changeParticipant(podium, ctx, {
+      type: "gm_changed",
+      participantId: "pgm",
+      isGm: true,
+      gmMode: "moderating",
+    }).state;
+    const view = pView(moderated, p1);
+    // The scored moderating GM still appears in players but cannot count toward
+    // the rematch gate.
+    expect(view.players.some((player) => player.id === "pgm")).toBe(true);
+    expect(view.canRematch).toBe(false);
+    expect(
+      expectError(moderated, ctx, actorFor(modGm), { type: "gm_rematch" }),
+    ).toBe("Need at least 3 connected players for a rematch.");
   });
 });

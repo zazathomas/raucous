@@ -241,7 +241,9 @@ export async function run() {
         // If commitScores=true popped the confirmation toast, verify it appeared and dismiss it
         // so it doesn't sit over the next game's top bar buttons during immediate automated clicks.
         if (shouldCommit) {
-          const toastBtn = hostPhone.page.locator('button[role="status"]').first();
+          const toastBtn = hostPhone.page
+            .locator('button[aria-label^="Dismiss notification:"], button[role="status"]')
+            .first();
           const toastVisible = await toastBtn.waitFor({ state: "visible", timeout: 2500 }).then(() => true).catch(() => false);
           report.check("P2", "D0", `Mid-game save on "${m.id}" shows confirmation toast`, toastVisible);
           if (toastVisible) {

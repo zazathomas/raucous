@@ -66,8 +66,15 @@ import {
 
 export const DOODLEDRIFT_MAX_PROMPT_POOL = 60;
 
-const CUE_ROUND_START = "round_start" as unknown as SoundCue;
-const CUE_VICTORY = "victory" as unknown as SoundCue;
+const CUE_ROUND_START: SoundCue = "turn_start";
+const CUE_VICTORY: SoundCue = "fanfare";
+
+/** Zero-width format characters render blank but slip past trim/length checks (P3-7). */
+const ZERO_WIDTH_CHARS = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+function stripZeroWidth(value: string): string {
+  return value.replace(ZERO_WIDTH_CHARS, "");
+}
 
 const EMERGENCY_PROMPT: DoodleDriftPromptItem = {
   id: "doodledrift-emergency-fallback",
@@ -282,6 +289,25 @@ function isActiveConnectedPlayer(state: DoodleDriftState, participantId: string)
   const participant = state.roster[participantId];
   if (!participant) return false;
   return isCompetingParticipant(participant) && participant.connected;
+}
+
+/**
+ * Canonical active-in-standings invariant: a player counts in squads, standings,
+ * awards and final results while still in the room (not departed) and either
+ * currently competing or having earned points before switching to moderating.
+ */
+function isActiveInStandings(
+  state: DoodleDriftState,
+  participantId: string,
+  players: Record<string, DoodleDriftPlayerRecord> = state.players,
+): boolean {
+  const participant = state.roster[participantId];
+  if (!participant) return false;
+  const authoritative = state.players[participantId] ?? players[participantId];
+  const record = players[participantId] ?? authoritative;
+  if (!authoritative || !record || authoritative.departed) return false;
+  if (isCompetingParticipant(participant)) return true;
+  return authoritative.score > 0;
 }
 
 function stepDurationMs(config: DoodleDriftConfig, kind: DoodleDriftStepKind): number {
@@ -882,6 +908,66 @@ function scoreChainsState(
   return { players: nextPlayers, chains: nextChains };
 }
 
+function isChainVerdictRevealed(state: DoodleDriftState, chainIndex: number): boolean {
+  if (state.phase !== "premiere") return true;
+  if (chainIndex < state.premiereChainIndex) return true;
+  if (chainIndex > state.premiereChainIndex) return false;
+  const chain = state.chains[chainIndex];
+  if (!chain) return false;
+  return state.premiereRevealStep >= chain.entries.length;
+}
+
+/**
+ * Project scores, verdicts and favorite-vote tallies that are safe to expose in
+ * the current phase. During the premiere, only chains whose verdict has already
+ * been revealed count toward player/team scores and the leaderboard.
+ */
+function projectVisibleScoring(state: DoodleDriftState): {
+  players: Record<string, DoodleDriftPlayerRecord>;
+  chains: DoodleDriftChainRecord[];
+  favoriteVotesReceived: Record<string, number>;
+} {
+  if (state.phase !== "premiere") {
+    const favoriteVotesReceived =
+      state.phase === "podium"
+        ? countVotesReceivedByOwner(state.chains, state.favoriteVotes)
+        : {};
+    return { players: state.players, chains: state.chains, favoriteVotesReceived };
+  }
+
+  const players: Record<string, DoodleDriftPlayerRecord> = {};
+  for (const [id, player] of Object.entries(state.players)) {
+    players[id] = {
+      ...player,
+      score: 0,
+      survivedCount: 0,
+      correctGuesses: 0,
+      favoriteVotesReceived: 0,
+    };
+  }
+
+  const chains = state.chains.map((chain, index) => {
+    if (!isChainVerdictRevealed(state, index)) {
+      return { ...chain, survived: false, pointsAwarded: {} };
+    }
+    if (chain.survived) {
+      for (const [participantId, points] of Object.entries(chain.pointsAwarded)) {
+        const player = players[participantId];
+        if (!player) continue;
+        player.score += points;
+        player.survivedCount += 1;
+      }
+      if (chain.identifierId) {
+        const identifier = players[chain.identifierId];
+        if (identifier) identifier.correctGuesses += 1;
+      }
+    }
+    return chain;
+  });
+
+  return { players, chains, favoriteVotesReceived: {} };
+}
+
 function startStep(
   ctx: GameContext,
   state: DoodleDriftState,
@@ -1273,12 +1359,7 @@ function enterPodium(
     favoriteBonusApplied = true;
   }
 
-  const teamStandings = buildTeamStandingsFrom(
-    state.config.mode,
-    state.teams,
-    players,
-    chains,
-  );
+  const teamStandings = buildTeamStandingsFrom(state, state.teams, players, chains);
   const ranked = rankedPlayersFrom(state, players);
   let winningTeamIndex: number | null = null;
   let winnerIds: string[] = [];
@@ -1294,21 +1375,21 @@ function enterPodium(
         const tiedMemberIds = new Set<string>();
         for (const team of tiedTeams) {
           for (const id of team.memberIds) {
-            const player = players[id];
-            if (player && !player.departed) tiedMemberIds.add(id);
+            if (isActiveInStandings(state, id, players)) tiedMemberIds.add(id);
           }
         }
         winnerIds = [...tiedMemberIds];
       } else {
         winningTeamIndex = topTeam.teamIndex;
-        winnerIds = topTeam.memberIds.filter((id) => {
-          const player = players[id];
-          return player !== undefined && !player.departed;
-        });
+        winnerIds = topTeam.memberIds.filter((id) =>
+          isActiveInStandings(state, id, players),
+        );
       }
     }
   } else {
-    const activeRanked = ranked.filter((row) => !row.player.departed);
+    const activeRanked = ranked.filter((row) =>
+      isActiveInStandings(state, row.player.id, players),
+    );
     const soloPool = activeRanked.length > 0 ? activeRanked : ranked;
     if (soloPool.length > 0) {
       const topScore = soloPool[0]?.player.score ?? 0;
@@ -1393,9 +1474,13 @@ function rankedPlayersFrom(
   players: Record<string, DoodleDriftPlayerRecord> = state.players,
 ): RankedPlayerRow[] {
   const ordered = orderedPlayerRecords(state, players);
+  const activeOrdered = ordered.filter((player) =>
+    isActiveInStandings(state, player.id, players),
+  );
+  const pool = activeOrdered.length > 0 ? activeOrdered : ordered;
   const orderIndex = new Map<string, number>();
   ordered.forEach((player, index) => orderIndex.set(player.id, index));
-  const sorted = [...ordered].sort((a, b) => {
+  const sorted = [...pool].sort((a, b) => {
     const scoreDiff = b.score - a.score;
     if (scoreDiff !== 0) return scoreDiff;
     const guessDiff = b.correctGuesses - a.correctGuesses;
@@ -1418,18 +1503,17 @@ function rankedPlayersFrom(
 }
 
 function buildTeamStandingsFrom(
-  mode: DoodleDriftConfig["mode"],
+  state: DoodleDriftState,
   teams: readonly DoodleDriftTeamRecord[],
   players: Record<string, DoodleDriftPlayerRecord>,
   chains: readonly DoodleDriftChainRecord[],
 ): DoodleDriftTeamStanding[] {
-  if (mode !== "teams" || teams.length === 0) return [];
+  if (state.config.mode !== "teams" || teams.length === 0) return [];
   const rows: DoodleDriftTeamStanding[] = [];
   for (const team of teams) {
-    const memberIds = team.memberIds.filter((id) => {
-      const player = players[id];
-      return player !== undefined && !player.departed;
-    });
+    const memberIds = team.memberIds.filter((id) =>
+      isActiveInStandings(state, id, players),
+    );
     if (memberIds.length === 0) continue;
     let rawPoints = 0;
     for (const id of memberIds) {
@@ -1473,10 +1557,17 @@ function computeAwards(
 ): DoodleDriftAward[] {
   const awards: DoodleDriftAward[] = [];
   const ordered = orderedPlayerRecords(state, players);
+  const activePlayers = ordered.filter((player) =>
+    isActiveInStandings(state, player.id, players),
+  );
   const orderIndex = new Map<string, number>();
   ordered.forEach((player, index) => orderIndex.set(player.id, index));
+  const isActiveWinner = (participantId: string): boolean => {
+    const record = players[participantId];
+    return record === undefined || isActiveInStandings(state, participantId, players);
+  };
 
-  const mindReader = [...ordered].sort(
+  const mindReader = [...activePlayers].sort(
     (a, b) =>
       b.correctGuesses - a.correctGuesses ||
       b.score - a.score ||
@@ -1499,6 +1590,7 @@ function computeAwards(
     const chain = chains[i];
     if (!chain) continue;
     if (!chainHasVisibleEntry(chain)) continue;
+    if (!isActiveWinner(chain.ownerId)) continue;
     const votes = voteCounts[chain.chainId] ?? 0;
     if (votes > topVotes) {
       topVotes = votes;
@@ -1520,35 +1612,50 @@ function computeAwards(
     }
   }
 
-  const chaosChain =
-    chains.find(
+  const chaosWinnerFor = (chain: DoodleDriftChainRecord): string | null => {
+    const interpretEntry = chain.entries.find(
+      (entry) => entry.kind === "interpret" && !entry.timedOut,
+    );
+    if (interpretEntry) {
+      return isActiveWinner(interpretEntry.authorId)
+        ? interpretEntry.authorId
+        : null;
+    }
+    if (!chain.entries.some((entry) => !entry.timedOut)) return null;
+    return isActiveWinner(chain.ownerId) ? chain.ownerId : null;
+  };
+  const chaosCandidates = [
+    ...chains.filter(
       (chain) =>
         !chain.survived &&
         chain.entries.some((entry) => entry.kind === "interpret" && !entry.timedOut),
-    ) ??
-    chains.find(
-      (chain) => !chain.survived && chain.entries.some((entry) => !entry.timedOut),
-    );
+    ),
+    ...chains.filter(
+      (chain) =>
+        !chain.survived &&
+        !chain.entries.some((entry) => entry.kind === "interpret" && !entry.timedOut) &&
+        chain.entries.some((entry) => !entry.timedOut),
+    ),
+  ];
+  const chaosChain = chaosCandidates.find((chain) => chaosWinnerFor(chain) !== null);
   if (chaosChain) {
-    const interpretEntry = chaosChain.entries.find((entry) => entry.kind === "interpret");
     const chaosIdentifyEntry = chaosChain.entries.find(
       (entry) => entry.kind === "identify",
     );
-    const winnerId =
-      interpretEntry && !interpretEntry.timedOut
-        ? interpretEntry.authorId
-        : chaosChain.ownerId;
-    const winner = resolveProfile(state, winnerId);
-    const chaosGuessText =
-      chaosIdentifyEntry?.hiddenByMod === true ? null : chaosChain.finalGuessText;
-    awards.push({
-      key: "chaos_agent",
-      title: "Chaos Agent",
-      subtitle: "Sent the sketch gloriously off course",
-      winnerId,
-      winnerName: winner.nickname,
-      stat: chaosGuessText ? `Guessed "${chaosGuessText}"` : "Totally derailed",
-    });
+    const winnerId = chaosWinnerFor(chaosChain);
+    if (winnerId) {
+      const winner = resolveProfile(state, winnerId);
+      const chaosGuessText =
+        chaosIdentifyEntry?.hiddenByMod === true ? null : chaosChain.finalGuessText;
+      awards.push({
+        key: "chaos_agent",
+        title: "Chaos Agent",
+        subtitle: "Sent the sketch gloriously off course",
+        winnerId,
+        winnerName: winner.nickname,
+        stat: chaosGuessText ? `Guessed "${chaosGuessText}"` : "Totally derailed",
+      });
+    }
   }
 
   const speedTotals: Record<string, { totalMs: number; count: number }> = {};
@@ -1556,6 +1663,7 @@ function computeAwards(
     for (const entry of chain.entries) {
       if (entry.kind !== "draw" && entry.kind !== "redraw") continue;
       if (entry.timedOut || entry.hiddenByMod) continue;
+      if (!isActiveWinner(entry.authorId)) continue;
       if (entry.durationMs === undefined || entry.durationMs === null) continue;
       const current = speedTotals[entry.authorId] ?? { totalMs: 0, count: 0 };
       current.totalMs += entry.durationMs;
@@ -1587,6 +1695,74 @@ function computeAwards(
   return awards.slice(0, 4);
 }
 
+interface DoodleDriftPodiumOutcome {
+  winnerIds: string[];
+  awards: DoodleDriftAward[];
+  winningTeamIndex: number | null;
+}
+
+/**
+ * Recomputes podium champion + award recipients from the current active-in-standings
+ * roster so a player kicked or demoted while the podium is showing is never left
+ * named as champion or award winner. Chain attribution names continue to resolve
+ * from state.players.
+ */
+function resolvePodiumOutcome(state: DoodleDriftState): DoodleDriftPodiumOutcome {
+  const players = state.players;
+  const voteCounts = countVotes(state.chains, state.favoriteVotes);
+  const awards = computeAwards(state, players, state.chains, voteCounts);
+  const teamStandings = buildTeamStandingsFrom(state, state.teams, players, state.chains);
+  const ranked = rankedPlayersFrom(state, players);
+  let winningTeamIndex: number | null = null;
+  let winnerIds: string[] = [];
+
+  if (state.config.mode === "teams" && teamStandings.length > 0) {
+    const topTeam = teamStandings[0];
+    if (topTeam) {
+      const tiedTeams = teamStandings.filter(
+        (team) => team.score === topTeam.score && team.rawPoints === topTeam.rawPoints,
+      );
+      if (tiedTeams.length > 1) {
+        const tiedMemberIds = new Set<string>();
+        for (const team of tiedTeams) {
+          for (const id of team.memberIds) {
+            if (isActiveInStandings(state, id, players)) tiedMemberIds.add(id);
+          }
+        }
+        winnerIds = [...tiedMemberIds];
+      } else {
+        winningTeamIndex = topTeam.teamIndex;
+        winnerIds = topTeam.memberIds.filter((id) =>
+          isActiveInStandings(state, id, players),
+        );
+      }
+    }
+  } else {
+    const activeRanked = ranked.filter((row) =>
+      isActiveInStandings(state, row.player.id, players),
+    );
+    if (activeRanked.length > 0) {
+      const topScore = activeRanked[0]?.player.score ?? 0;
+      winnerIds = activeRanked
+        .filter((row) => row.player.score === topScore)
+        .map((row) => row.player.id);
+    }
+  }
+
+  return { winnerIds, awards, winningTeamIndex };
+}
+
+function refreshPodiumOutcomes(state: DoodleDriftState): DoodleDriftState {
+  if (state.phase !== "podium") return state;
+  const outcome = resolvePodiumOutcome(state);
+  return {
+    ...state,
+    winnerIds: outcome.winnerIds,
+    awards: outcome.awards,
+    winningTeamIndex: outcome.winningTeamIndex,
+  };
+}
+
 function buildFinalResult(
   state: DoodleDriftState,
   players: Record<string, DoodleDriftPlayerRecord>,
@@ -1596,18 +1772,24 @@ function buildFinalResult(
   awards: readonly DoodleDriftAward[],
   winningTeamIndex: number | null,
 ): GameFinalResult {
-  const activeRanked = ranked.filter(({ player }) => !player.departed);
+  const activeRanked = ranked.filter(({ player }) =>
+    isActiveInStandings(state, player.id, players),
+  );
   const standingsRanked = activeRanked.length > 0 ? activeRanked : ranked;
   const teamRankByIndex = new Map<number, number>();
   if (state.config.mode === "teams" && teamStandings.length > 0) {
     let previousTeamScore: number | undefined;
+    let previousTeamRaw: number | undefined;
     let previousTeamRank = 1;
     teamStandings.forEach((team, index) => {
-      const rank =
-        previousTeamScore !== undefined && team.score === previousTeamScore
-          ? previousTeamRank
-          : index + 1;
+      const tiedWithPrevious =
+        previousTeamScore !== undefined &&
+        previousTeamRaw !== undefined &&
+        team.score === previousTeamScore &&
+        team.rawPoints === previousTeamRaw;
+      const rank = tiedWithPrevious ? previousTeamRank : index + 1;
       previousTeamScore = team.score;
+      previousTeamRaw = team.rawPoints;
       previousTeamRank = rank;
       teamRankByIndex.set(team.teamIndex, rank);
     });
@@ -1645,8 +1827,14 @@ function buildFinalResult(
 
   const highlights: Array<{ label: string; value: string }> = [];
   let summary = "Doodle Drift complete!";
+  const activeTopScore =
+    state.config.mode === "teams" && teamStandings.length > 0
+      ? Math.max(0, ...teamStandings.map((team) => team.score))
+      : Math.max(0, ...standingsRanked.map((row) => row.player.score));
 
-  if (state.config.mode === "teams" && teamStandings.length > 0) {
+  if (activeTopScore <= 0) {
+    summary = "Doodle Drift complete — nobody scored!";
+  } else if (state.config.mode === "teams" && teamStandings.length > 0) {
     const top = teamStandings[0];
     if (top) {
       const tied = teamStandings.filter(
@@ -1890,6 +2078,7 @@ function buildPremiereChain(
     revealedBeat: clampedReveal,
     totalBeats: totalEntries + 1,
     survived: finalBeat ? chain.survived : false,
+    identifyHidden,
     identifierId: finalBeat ? identifierId : null,
     identifierName: finalBeat && identifier ? identifier.nickname : null,
     finalGuessText:
@@ -2170,7 +2359,7 @@ export const doodleDriftServerModule = defineServerGameModule<
       case "submit_caption": {
         const validation = validateActiveSubmission(state, actor, ["interpret"]);
         if ("error" in validation) return { state, error: validation.error };
-        const caption = action.caption.trim();
+        const caption = stripZeroWidth(action.caption).trim();
         if (caption.length < 1 || caption.length > 100) {
           return { state, error: "Caption must be between 1 and 100 characters." };
         }
@@ -2453,8 +2642,12 @@ export const doodleDriftServerModule = defineServerGameModule<
         const connectedCompeting = Object.values(state.roster).filter(
           (participant) => isCompetingParticipant(participant) && participant.connected,
         );
-        if (connectedCompeting.length < 2) {
-          return { state, error: "Need at least 2 connected players for a rematch." };
+        const minRematchPlayers = DOODLEDRIFT_MANIFEST.minPlayers;
+        if (connectedCompeting.length < minRematchPlayers) {
+          return {
+            state,
+            error: `Need at least ${minRematchPlayers} connected players for a rematch.`,
+          };
         }
         const connectedIds = new Set(connectedCompeting.map((participant) => participant.id));
         const orderedIds: string[] = [];
@@ -2683,6 +2876,10 @@ export const doodleDriftServerModule = defineServerGameModule<
       return { state: nextState };
     }
 
+    if (nextState.phase === "podium") {
+      return { state: refreshPodiumOutcomes(nextState) };
+    }
+
     if (
       state.phase !== "briefing" &&
       (event.type === "disconnected" ||
@@ -2709,7 +2906,8 @@ export const doodleDriftServerModule = defineServerGameModule<
       myPlayer.departed;
 
     const voteCounts = countVotes(state.chains, state.favoriteVotes);
-    const votesReceived = countVotesReceivedByOwner(state.chains, state.favoriteVotes);
+    const scoring = projectVisibleScoring(state);
+    const votesReceived = scoring.favoriteVotesReceived;
     const activeStep =
       isActiveStepPhase(state.phase) &&
       state.currentStepIndex >= 0 &&
@@ -2734,27 +2932,31 @@ export const doodleDriftServerModule = defineServerGameModule<
       }
     }
 
-    const players: DoodleDriftPlayerSummary[] = orderedPlayerRecords(state).map(
-      (player) => ({
-        id: player.id,
-        nickname: player.nickname,
-        avatarColor: player.avatarColor,
-        avatarIcon: player.avatarIcon,
-        connected: player.connected,
-        teamIndex: state.config.mode === "teams" ? player.teamIndex : null,
-        score: player.score,
-        survivedCount: player.survivedCount,
-        correctGuesses: player.correctGuesses,
-        favoriteVotesReceived: votesReceived[player.id] ?? 0,
-        submittedCurrentStep: activeStep >= 0 && submittedAuthors.has(player.id),
-      }),
-    );
+    const players: DoodleDriftPlayerSummary[] = orderedPlayerRecords(
+      state,
+      scoring.players,
+    )
+      .filter((player) => isActiveInStandings(state, player.id, scoring.players))
+      .map((player) => ({
+      id: player.id,
+      nickname: player.nickname,
+      avatarColor: player.avatarColor,
+      avatarIcon: player.avatarIcon,
+      connected: player.connected,
+      departed: player.departed,
+      teamIndex: state.config.mode === "teams" ? player.teamIndex : null,
+      score: player.score,
+      survivedCount: player.survivedCount,
+      correctGuesses: player.correctGuesses,
+      favoriteVotesReceived: votesReceived[player.id] ?? 0,
+      submittedCurrentStep: activeStep >= 0 && submittedAuthors.has(player.id),
+    }));
 
     const teams = buildTeamStandingsFrom(
-      state.config.mode,
+      state,
       state.teams,
-      state.players,
-      state.chains,
+      scoring.players,
+      scoring.chains,
     );
 
     const myTask =
@@ -2779,6 +2981,12 @@ export const doodleDriftServerModule = defineServerGameModule<
       state.phase === "podium"
         ? buildPodiumRecaps(state, moderating, voteCounts)
         : [];
+    const podiumOutcome =
+      state.phase === "podium" ? resolvePodiumOutcome(state) : null;
+    const connectedCompetingCount = Object.values(state.roster).filter(
+      (participant) => isCompetingParticipant(participant) && participant.connected,
+    ).length;
+    const canRematch = connectedCompetingCount >= DOODLEDRIFT_MANIFEST.minPlayers;
 
     let featuredChain: DoodleDriftPremiereChain | null = null;
     if (state.phase === "podium") {
@@ -2829,15 +3037,19 @@ export const doodleDriftServerModule = defineServerGameModule<
       modPreviews,
       podiumRecaps,
       featuredChain,
-      awards: state.awards,
-      winnerIds: state.winnerIds,
-      winningTeamIndex: state.winningTeamIndex,
+      awards: podiumOutcome ? podiumOutcome.awards : state.awards,
+      winnerIds: podiumOutcome ? podiumOutcome.winnerIds : state.winnerIds,
+      winningTeamIndex: podiumOutcome
+        ? podiumOutcome.winningTeamIndex
+        : state.winningTeamIndex,
       rematchNumber: state.rematchNumber,
+      canRematch,
     };
   },
 
   getLeaderboard(state): LeaderboardSnapshot | null {
-    const votesReceived = countVotesReceivedByOwner(state.chains, state.favoriteVotes);
+    const scoring = projectVisibleScoring(state);
+    const votesReceived = scoring.favoriteVotesReceived;
     const subtitle =
       state.phase === "podium"
         ? "Final results"
@@ -2852,10 +3064,10 @@ export const doodleDriftServerModule = defineServerGameModule<
 
     if (state.config.mode === "teams" && state.teams.length > 0) {
       const standings = buildTeamStandingsFrom(
-        state.config.mode,
+        state,
         state.teams,
-        state.players,
-        state.chains,
+        scoring.players,
+        scoring.chains,
       );
       const standingByIndex = new Map(
         standings.map((row) => [row.teamIndex, row] as const),
@@ -2864,17 +3076,16 @@ export const doodleDriftServerModule = defineServerGameModule<
         .map((team) => {
           const standing = standingByIndex.get(team.teamIndex);
           if (standing) return standing;
-          const teamChains = state.chains.filter(
+          const teamChains = scoring.chains.filter(
             (chain) => chain.teamIndex === team.teamIndex,
           );
           return {
             teamIndex: team.teamIndex,
             name: team.name,
             colorHex: team.colorHex,
-            memberIds: team.memberIds.filter((id) => {
-              const player = state.players[id];
-              return player !== undefined && !player.departed;
-            }),
+            memberIds: team.memberIds.filter((id) =>
+              isActiveInStandings(state, id, scoring.players),
+            ),
             rawPoints: 0,
             score: 0,
             chainsRecovered: teamChains.filter((chain) => chain.survived).length,
@@ -2886,11 +3097,18 @@ export const doodleDriftServerModule = defineServerGameModule<
           (a, b) => b.score - a.score || b.rawPoints - a.rawPoints || a.teamIndex - b.teamIndex,
         );
       let lastScore: number | undefined;
+      let lastRawPoints: number | undefined;
       let lastRank = 1;
       const entries: LeaderboardEntry[] = squadRows.map((team, index) => {
         const rank =
-          lastScore !== undefined && team.score === lastScore ? lastRank : index + 1;
+          lastScore !== undefined &&
+          lastRawPoints !== undefined &&
+          team.score === lastScore &&
+          team.rawPoints === lastRawPoints
+            ? lastRank
+            : index + 1;
         lastScore = team.score;
+        lastRawPoints = team.rawPoints;
         lastRank = rank;
         const record = state.teams.find((entry) => entry.teamIndex === team.teamIndex);
         const preset = TEAM_PRESETS[team.teamIndex] ?? TEAM_PRESETS[0];
@@ -2925,8 +3143,10 @@ export const doodleDriftServerModule = defineServerGameModule<
       };
     }
 
-    const rankedAll = rankedPlayersFrom(state);
-    const activeRanked = rankedAll.filter(({ player }) => !player.departed);
+    const rankedAll = rankedPlayersFrom(state, scoring.players);
+    const activeRanked = rankedAll.filter(({ player }) =>
+      isActiveInStandings(state, player.id, scoring.players),
+    );
     const rankedPool = activeRanked.length > 0 ? activeRanked : rankedAll;
     let lastScore: number | undefined;
     let lastRank = 1;

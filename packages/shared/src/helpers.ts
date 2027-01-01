@@ -70,6 +70,12 @@ export function normalizeAnswer(input: string): string {
     .trim();
 }
 
+/**
+ * Upper bound on edit-distance comparison lengths. Keeps Wagner-Fischer
+ * O(n*m) work capped at 65k cells so hostile payloads cannot burn CPU.
+ */
+export const MAX_ANSWER_COMPARISON_LENGTH = 256;
+
 /** Classic Wagner-Fischer edit distance (insert, delete, substitute). */
 export function levenshteinDistance(a: string, b: string): number {
   if (a === b) {
@@ -80,6 +86,10 @@ export function levenshteinDistance(a: string, b: string): number {
   }
   if (b.length === 0) {
     return a.length;
+  }
+  if (a.length > MAX_ANSWER_COMPARISON_LENGTH || b.length > MAX_ANSWER_COMPARISON_LENGTH) {
+    // Too long to be a fuzzy typo of a supported answer; never report <= 1.
+    return MAX_ANSWER_COMPARISON_LENGTH + 1;
   }
 
   let previous: number[] = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -116,6 +126,8 @@ export function answersMatch(guess: string, acceptedAnswers: readonly string[]):
     return false;
   }
 
+  const guessWithinLimit = normalizedGuess.length <= MAX_ANSWER_COMPARISON_LENGTH;
+
   for (const accepted of acceptedAnswers) {
     const normalizedAccepted = normalizeAnswer(accepted);
     if (normalizedAccepted.length === 0) {
@@ -125,8 +137,10 @@ export function answersMatch(guess: string, acceptedAnswers: readonly string[]):
       return true;
     }
     if (
-      normalizedGuess.length >= FUZZY_MATCH_MIN_LENGTH &&
+      guessWithinLimit &&
       normalizedAccepted.length >= FUZZY_MATCH_MIN_LENGTH &&
+      normalizedAccepted.length <= MAX_ANSWER_COMPARISON_LENGTH &&
+      normalizedGuess.length >= FUZZY_MATCH_MIN_LENGTH &&
       levenshteinDistance(normalizedGuess, normalizedAccepted) <= 1
     ) {
       return true;

@@ -362,10 +362,13 @@ export function evaluateCategory(
     // who are connected OR already voted on this case, so a supporting voter's
     // momentary disconnect never shrinks the threshold or resurrects a struck
     // answer. Late joiners still count as soon as they connect and vote.
+    // Snapshot players demoted to moderating GM during review stay in the
+    // scoring rows but no longer inflate the threshold unless they already voted.
     const eligibleVoters = competitors.filter(
       (candidate) =>
         candidate.id !== entry.id &&
-        (candidate.connected || veto?.votes[candidate.id] !== undefined),
+        ((candidate.competing && candidate.connected) ||
+          veto?.votes[candidate.id] !== undefined),
     ).length;
     const flaggedBy = veto ? [...veto.flaggedBy] : [];
     const flaggedByNames = flaggedBy.map(
@@ -434,6 +437,7 @@ export function evaluateCategory(
       : 0;
     return {
       participantId: row.entry.id,
+      isCompeting: row.entry.competing,
       nickname: row.entry.nickname,
       avatarColor: row.entry.avatarColor,
       avatarIcon: row.entry.avatarIcon,
@@ -476,14 +480,15 @@ interface RoundEvaluation {
  */
 function activeRoundCompetitors(state: NpatState): NpatRosterEntry[] {
   const competing = state.roster.filter((p) => p.competing);
-  if (competing.length === 0) {
-    return competing;
-  }
   if (state.roundCompetitorIds.length === 0) {
     return competing;
   }
   const snapshot = new Set(state.roundCompetitorIds);
   return state.roster.filter((p) => p.competing || snapshot.has(p.id));
+}
+
+function isActiveRoundCompetitor(state: NpatState, participantId: string): boolean {
+  return activeRoundCompetitors(state).some((p) => p.id === participantId);
 }
 
 function evaluateRound(state: NpatState): RoundEvaluation {
@@ -570,12 +575,17 @@ function activeTimerIdForPhase(phase: NpatPhase): string | null {
 function sanitizeAnswers(
   categories: readonly NpatCategory[],
   incoming: Record<string, string>,
+  options: { trim?: boolean } = {},
 ): Record<string, string> {
   const allowed = new Set(categories.map((category) => category.id));
   const cleaned: Record<string, string> = {};
   for (const [categoryId, value] of Object.entries(incoming)) {
     if (!allowed.has(categoryId)) continue;
-    cleaned[categoryId] = value.trim().slice(0, NPAT_ANSWER_MAX_LENGTH);
+    // Drafts keep spaces while typing (auto-save would otherwise mangle
+    // multi-word answers); control chars are stripped and length clamped here.
+    // Trimming happens only at lock-in / scoring time.
+    const raw = value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, NPAT_ANSWER_MAX_LENGTH);
+    cleaned[categoryId] = options.trim ? raw.trim() : raw;
   }
   return cleaned;
 }
@@ -584,9 +594,10 @@ function applyAnswersToState(
   state: NpatState,
   participantId: string,
   incoming: Record<string, string>,
+  trim = false,
 ): void {
   const existing = state.answersByParticipant[participantId] ?? {};
-  const cleaned = sanitizeAnswers(state.categories, incoming);
+  const cleaned = sanitizeAnswers(state.categories, incoming, { trim });
   state.answersByParticipant[participantId] = { ...existing, ...cleaned };
 }
 
@@ -725,6 +736,18 @@ function formatTieNames(names: readonly string[], suffix = "tie"): string {
   const head = names.slice(0, -1).join(", ");
   const tail = names[names.length - 1] ?? "";
   return `${head} & ${tail} ${suffix}`;
+}
+
+/**
+ * True when a participant actually took part in the finished match, so a post-
+ * podium role switch never inserts a brand-new late joiner / never-competing
+ * moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedNpatMatch(state: NpatState, participantId: string): boolean {
+  if (state.participantScores[participantId] !== undefined) return true;
+  if (state.previousRanks[participantId] !== undefined) return true;
+  if (state.roundCompetitorIds.includes(participantId)) return true;
+  return state.lastRoundScores.some((row) => row.participantId === participantId);
 }
 
 function computePodiumOutcome(state: NpatState): {
@@ -966,8 +989,14 @@ function handleLockIn(
 
   const next = cloneState(state);
   if (answers) {
-    applyAnswersToState(next, actor.participantId, answers);
+    applyAnswersToState(next, actor.participantId, answers, true);
   }
+  // Lock-in is the canonical trim point for any drafts saved while typing.
+  next.answersByParticipant[actor.participantId] = sanitizeAnswers(
+    next.categories,
+    next.answersByParticipant[actor.participantId] ?? {},
+    { trim: true },
+  );
   next.submittedByParticipant[actor.participantId] = true;
   next.lockedInByParticipant[actor.participantId] = true;
 
@@ -1004,7 +1033,7 @@ function handleFlagAnswer(
     return { state, error: "You cannot challenge your own answer." };
   }
   const target = findRosterEntry(state, targetParticipantId);
-  if (!target || !target.competing) {
+  if (!target || !isActiveRoundCompetitor(state, targetParticipantId)) {
     return { state, error: "That player is not competing in this round." };
   }
   if (!state.categories.some((category) => category.id === categoryId)) {
@@ -1075,7 +1104,7 @@ function handleVoteVeto(
     return { state, error: "You cannot vote on your own answer." };
   }
   const target = findRosterEntry(state, targetParticipantId);
-  if (!target || !target.competing) {
+  if (!target || !isActiveRoundCompetitor(state, targetParticipantId)) {
     return { state, error: "That player is not competing in this round." };
   }
   if (!state.categories.some((category) => category.id === categoryId)) {
@@ -1123,7 +1152,7 @@ function handleGmToggleStrike(
     return { state, error: "Answers can only be struck or restored during the review phase." };
   }
   const target = findRosterEntry(state, targetParticipantId);
-  if (!target || !target.competing) {
+  if (!target || !isActiveRoundCompetitor(state, targetParticipantId)) {
     return { state, error: "That player is not competing in this round." };
   }
   if (!state.categories.some((category) => category.id === categoryId)) {
@@ -1257,6 +1286,15 @@ function handleResumeTimer(
   }
   const next = cloneState(state);
   next.paused = false;
+  if (next.phase === "writing") {
+    // Everyone may already be locked in while paused — jump straight into
+    // review instead of restarting the writing clock (R5-04).
+    const effects: GameEffect[] = [];
+    maybeAutoAdvanceWriting(next, effects);
+    if (next.phase !== "writing") {
+      return { state: next, effects };
+    }
+  }
   return { state: next, effects: [{ type: "resume_timer", timerId }] };
 }
 
@@ -1408,8 +1446,12 @@ export function handleParticipantChange(
       const existingIndex = next.roster.findIndex((p) => p.id === entry.id);
       const prev = existingIndex >= 0 ? next.roster[existingIndex] : undefined;
       if (existingIndex >= 0) {
+        if (next.phase === "final_podium" && prev) {
+          entry.competing = prev.competing;
+        }
         next.roster[existingIndex] = entry;
       } else {
+        if (next.phase === "final_podium") entry.competing = false;
         next.roster.push(entry);
         if (entry.competing) {
           next.participantScores[entry.id] = next.participantScores[entry.id] ?? 0;
@@ -1422,6 +1464,9 @@ export function handleParticipantChange(
         }
       }
       maybeAutoAdvanceWriting(next, effects);
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1445,7 +1490,17 @@ export function handleParticipantChange(
       const wasCompeting = entry.competing;
       entry.isGm = event.isGm;
       entry.gmMode = event.gmMode;
-      entry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
+      const desiredCompeting = isCompetingParticipant({
+        isGm: event.isGm,
+        gmMode: event.gmMode,
+      });
+      entry.competing =
+        next.phase === "final_podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedNpatMatch(state, entry.id)
+          ? false
+          : desiredCompeting;
       const effects: GameEffect[] = [];
 
       if (wasCompeting && !entry.competing) {
@@ -1456,8 +1511,13 @@ export function handleParticipantChange(
         }
         maybeAutoAdvanceWriting(next, effects);
       } else if (!wasCompeting && entry.competing) {
-        next.participantScores[entry.id] = next.participantScores[entry.id] ?? 0;
+        if (next.phase !== "final_podium") {
+          next.participantScores[entry.id] = next.participantScores[entry.id] ?? 0;
+        }
         maybeAutoAdvanceWriting(next, effects);
+      }
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
       }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
@@ -1467,12 +1527,19 @@ export function handleParticipantChange(
       const participantId = event.participantId;
       next.roster = next.roster.filter((p) => p.id !== participantId);
       cleanupParticipantFromRound(next, participantId);
+      next.lastRoundScores = next.lastRoundScores.filter(
+        (row) => row.participantId !== participantId,
+      );
       delete next.participantScores[participantId];
       delete next.previousRanks[participantId];
       delete next.participantLastDeltas[participantId];
       delete next.uniqueAnswersByParticipant[participantId];
       delete next.duplicateAnswersByParticipant[participantId];
       delete next.capCallsByParticipant[participantId];
+
+      if (next.phase === "final_podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
 
       const effects: GameEffect[] = [];
       maybeAutoAdvanceWriting(next, effects);

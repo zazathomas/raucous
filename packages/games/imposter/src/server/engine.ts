@@ -707,6 +707,22 @@ function resolveRound(state: ImposterState, effects: GameEffect[]): void {
   });
 }
 
+/**
+ * True when a participant actually took part in the match that just finished,
+ * so a post-podium role switch never inserts a brand-new late joiner / never-
+ * competing moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedImposterMatch(state: ImposterState, participantId: string): boolean {
+  if ((state.participantScores[participantId] ?? 0) > 0) return true;
+  if (state.previousRanks[participantId] !== undefined) return true;
+  if (state.speakerOrder.includes(participantId)) return true;
+  if (state.imposterIds.includes(participantId)) return true;
+  if (state.previousImposterIds.includes(participantId)) return true;
+  if (state.imposterWinCounts[participantId] !== undefined) return true;
+  if (state.imposterCaughtCount[participantId] !== undefined) return true;
+  return state.crewCorrectVotes[participantId] !== undefined;
+}
+
 function computePodiumOutcome(state: ImposterState): {
   podium: ImposterPodiumView;
   result: GameFinalResult;
@@ -738,6 +754,9 @@ function computePodiumOutcome(state: ImposterState): {
   if (winnerNames.length === 0) {
     winnerLabel = "No winner";
     summary = "No one competed in this game.";
+  } else if (topScore <= 0) {
+    winnerLabel = "No winner";
+    summary = "No points were scored this game.";
   } else if (winnerNames.length === 1) {
     winnerLabel = winnerNames[0] ?? "No winner";
     summary = `${winnerLabel} took the crown with ${topScore} ${
@@ -894,7 +913,7 @@ export function handleAction(
     case "ack_role":
       return handleAckRole(state, actor);
     case "next_speaker":
-      return handleNextSpeaker(ctx, state, actor);
+      return handleNextSpeaker(ctx, state, actor, action.expectedSpeakerIndex);
     case "submit_vote":
       return handleSubmitVote(state, actor, action.targetParticipantId);
     case "gm_next":
@@ -946,9 +965,18 @@ function handleNextSpeaker(
   ctx: GameContext,
   state: ImposterState,
   actor: GameActor,
+  expectedSpeakerIndex?: number,
 ): TransitionResult<ImposterState> {
   if (state.phase !== "clue_circle") {
     return { state, error: "Speaking order only advances during the clue circle." };
+  }
+  // Idempotent guard against a double-tap or duplicate frame: only advance when
+  // the sender's view of the speaker index is still current (R2-04).
+  if (
+    expectedSpeakerIndex !== undefined &&
+    expectedSpeakerIndex !== state.currentSpeakerIndex
+  ) {
+    return { state };
   }
   const currentId = state.speakerOrder[state.currentSpeakerIndex];
   const isCurrentSpeaker = currentId !== undefined && actor.participantId === currentId;
@@ -1051,14 +1079,22 @@ function handleGmPauseToggle(
   if (state.phase === "voting") {
     const next = cloneState(state);
     next.paused = !next.paused;
+    if (!next.paused) {
+      // The last outstanding vote may have landed while paused — auto-reveal
+      // immediately instead of restarting the vote clock (R5-03).
+      const effects: GameEffect[] = [];
+      maybeAutoResolveVoting(next, effects);
+      if (next.phase !== "voting") {
+        return { state: next, effects };
+      }
+      return {
+        state: next,
+        effects: [{ type: "resume_timer", timerId: IMPOSTER_VOTING_TIMER_ID }],
+      };
+    }
     return {
       state: next,
-      effects: [
-        {
-          type: next.paused ? "pause_timer" : "resume_timer",
-          timerId: IMPOSTER_VOTING_TIMER_ID,
-        },
-      ],
+      effects: [{ type: "pause_timer", timerId: IMPOSTER_VOTING_TIMER_ID }],
     };
   }
 
@@ -1386,6 +1422,12 @@ export function handleParticipantChange(
       const wasCompeting = existing?.competing ?? false;
       upsertRosterEntry(next, event.participant);
       const updated = findRosterEntry(next, event.participant.id);
+      if (updated && next.phase === "podium") {
+        // Post-podium joins/profile refreshes never add a new competitor to
+        // the finished match's standings or podium (QA7-02).
+        updated.competing = existing ? wasCompeting : false;
+        next.podium = computePodiumOutcome(next).podium;
+      }
       if (
         updated &&
         updated.isGm &&
@@ -1429,12 +1471,20 @@ export function handleParticipantChange(
       const next = cloneState(state);
       const entry = findRosterEntry(next, event.participantId);
       if (!entry) return { state };
+      const wasCompeting = entry.competing;
       entry.isGm = event.isGm;
       entry.gmMode = event.gmMode;
-      entry.competing = isCompetingParticipant({
+      const desiredCompeting = isCompetingParticipant({
         isGm: event.isGm,
         gmMode: event.gmMode,
       });
+      entry.competing =
+        next.phase === "podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedImposterMatch(state, entry.id)
+          ? false
+          : desiredCompeting;
       if (
         entry.isGm &&
         entry.gmMode === "moderating" &&
@@ -1451,6 +1501,9 @@ export function handleParticipantChange(
 
       maybeAutoAdvanceRoles(next, effects);
       maybeAutoResolveVoting(next, effects);
+      if (next.phase === "podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
       return { state: next, effects: effects.length > 0 ? effects : undefined };
     }
 
@@ -1464,6 +1517,10 @@ export function handleParticipantChange(
       // (nickname/avatar) survive a mid-vote imposter departure.
       removeParticipantFromRound(next, event.participantId, effects);
       next.roster = next.roster.filter((p) => p.id !== event.participantId);
+
+      if (next.phase === "podium") {
+        next.podium = computePodiumOutcome(next).podium;
+      }
 
       maybeAutoAdvanceRoles(next, effects);
       maybeAutoResolveVoting(next, effects);

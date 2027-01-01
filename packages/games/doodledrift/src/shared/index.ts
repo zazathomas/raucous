@@ -263,6 +263,7 @@ export interface DoodleDriftPlayerSummary {
   avatarIcon: AvatarIconId;
   connected: boolean;
   isEliminated?: false;
+  departed?: boolean;
   teamIndex: number | null;
   score: number;
   survivedCount: number;
@@ -369,6 +370,7 @@ export interface DoodleDriftPremiereChain {
   revealedBeat: number;
   totalBeats: number;
   survived: boolean;
+  identifyHidden?: boolean;
   identifierId: string | null;
   identifierName: string | null;
   finalGuessText: string | null;
@@ -437,4 +439,6 @@ export interface DoodleDriftView {
   winnerIds: string[];
   winningTeamIndex: number | null;
   rematchNumber: number;
+  /** True when enough connected competing players are present to start a rematch. */
+  canRematch: boolean;
 }

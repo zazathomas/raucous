@@ -610,10 +610,9 @@ function SpeakingOrderStrip({
               alignItems: "center",
               gap: 4,
               width: 88,
-              opacity: isDone ? 0.62 : 1,
             }}
           >
-            <div style={{ position: "relative" }}>
+            <div style={{ position: "relative", opacity: isDone ? 0.62 : 1 }}>
               <AvatarBadge
                 color={player.avatarColor}
                 icon={player.avatarIcon}
@@ -1046,7 +1045,12 @@ function ClueCirclePhase({
               <button
                 type="button"
                 className="imposter-btn imposter-btn-sage"
-                onClick={() => dispatch({ type: "next_speaker" })}
+                onClick={() =>
+                  dispatch({
+                    type: "next_speaker",
+                    expectedSpeakerIndex: view.currentSpeakerIndex,
+                  })
+                }
                 disabled={isLastSpeaker}
                 style={{
                   width: "100%",
@@ -1277,11 +1281,11 @@ function VotingPhase({
                 type="button"
                 className="imposter-btn imposter-btn-danger"
                 onClick={() => {
-                  if (selectedTargetId) {
-                    dispatch({ type: "submit_vote", targetParticipantId: selectedTargetId });
+                  if (selectedTarget) {
+                    dispatch({ type: "submit_vote", targetParticipantId: selectedTarget.id });
                   }
                 }}
-                disabled={!selectedTargetId || !canVote}
+                disabled={!selectedTarget || !canVote}
                 style={{
                   width: "100%",
                   padding: "15px 16px",
@@ -1372,7 +1376,10 @@ function VoterBreakdownRow({
   rosterById: Map<string, ImposterActorPublic>;
 }) {
   const voter = rosterById.get(row.voterId);
-  const target = row.targetId ? rosterById.get(row.targetId) : undefined;
+  const hasTarget = row.targetId !== null;
+  // A target who departed mid-round is no longer in speakerOrder, so the roster
+  // lookup misses — still show their recorded nickname instead of "Didn't vote" (R5-18).
+  const target = row.targetId !== null ? rosterById.get(row.targetId) : undefined;
   return (
     <div
       style={{
@@ -1396,9 +1403,11 @@ function VoterBreakdownRow({
         {row.voterNickname}
       </span>
       <ArrowRight size={14} color={PALETTE.muted} style={{ flexShrink: 0 }} />
-      {target ? (
+      {hasTarget ? (
         <>
-          <AvatarBadge color={target.avatarColor} icon={target.avatarIcon} size={26} />
+          {target ? (
+            <AvatarBadge color={target.avatarColor} icon={target.avatarIcon} size={26} />
+          ) : null}
           <span
             style={{
               minWidth: 0,
@@ -1446,7 +1455,7 @@ function RevealPhase({
 
   const crewWon = reveal.outcome === "crew_wins";
   const rosterById = new Map(view.speakerOrder.map((p) => [p.id, p] as const));
-  const myPoints = selfId ? (reveal.roundPoints[selfId] ?? 0) : null;
+  const myPoints = selfId ? (reveal.roundPoints[selfId] ?? null) : null;
   const isLastRound = view.roundNumber >= view.totalRounds;
   const maxVotes = Math.max(1, ...reveal.voteTallies.map((t) => t.votes));
 
@@ -1981,10 +1990,12 @@ export function PlayerView({
   const phaseEnteredAtRef = useRef(0);
   const pendingAdvanceRef = useRef<string | null>(null);
   const advanceUnlockRef = useRef<number | null>(null);
+  const speakerAdvanceAtRef = useRef(0);
   if (lastPhaseKeyRef.current !== phaseKey) {
     lastPhaseKeyRef.current = phaseKey;
     phaseEnteredAtRef.current = Date.now();
     pendingAdvanceRef.current = null;
+    speakerAdvanceAtRef.current = 0;
     if (advanceUnlockRef.current !== null) {
       window.clearTimeout(advanceUnlockRef.current);
       advanceUnlockRef.current = null;
@@ -1996,6 +2007,12 @@ export function PlayerView({
     };
   }, []);
   const dispatch = (action: ImposterAction) => {
+    if (action.type === "next_speaker") {
+      // Drop rapid duplicate Next Speaker taps; the server also ignores stale
+      // expectedSpeakerIndex frames (R2-04).
+      if (Date.now() - speakerAdvanceAtRef.current < 350) return;
+      speakerAdvanceAtRef.current = Date.now();
+    }
     if (
       action.type === "gm_next" ||
       action.type === "gm_skip_round" ||
@@ -2050,6 +2067,14 @@ export function PlayerView({
       setSelectedTargetId(null);
     }
   }, [view.phase]);
+
+  // Drop a stale vote selection if the chosen suspect leaves or is removed.
+  useEffect(() => {
+    setSelectedTargetId((current) => {
+      if (current === null) return null;
+      return view.speakerOrder.some((p) => p.id === current) ? current : null;
+    });
+  }, [view.speakerOrder, view.phase]);
 
   const activeTimer = view.phase === "voting" ? votingTimer : discussionTimer;
 

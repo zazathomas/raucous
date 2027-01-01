@@ -182,7 +182,8 @@ const SPICE_META: Record<
     bg: PALETTE.terracottaSoft,
     fg: "#A63A1F",
     border: PALETTE.terracottaBorder,
-    darkFg: PALETTE.stageTerracotta,
+    // Stage terracotta is too dark on the felt SpicePill surface (R5-14).
+    darkFg: "#FFAD95",
   },
 };
 
@@ -626,8 +627,8 @@ export function VoteTallyBars({
 /* Leaderboard boards                                                         */
 /* -------------------------------------------------------------------------- */
 
-function rankBadgeStyle(rank: number, dark: boolean): CSSProperties {
-  if (rank === 1) {
+function rankBadgeStyle(rank: number, dark: boolean, hasPositiveScore: boolean): CSSProperties {
+  if (rank === 1 && hasPositiveScore) {
     return {
       background: PALETTE.ochre,
       color: PALETTE.onOchre,
@@ -659,6 +660,7 @@ function LeaderboardRow({
 }) {
   const textColor = dark ? PALETTE.feltText : PALETTE.espresso;
   const mutedColor = dark ? PALETTE.feltMuted : PALETTE.muted;
+  const isLeader = entry.rank === 1 && entry.score > 0;
   const crownedRaw = entry.meta?.timesCrowned;
   const crowned = typeof crownedRaw === "number" ? crownedRaw : 0;
   const subtitleParts: string[] = [];
@@ -674,18 +676,18 @@ function LeaderboardRow({
         padding: dark ? "11px 14px" : "10px 12px",
         borderRadius: 16,
         background: dark
-          ? entry.rank === 1
+          ? isLeader
             ? "rgba(217, 155, 38, 0.14)"
             : PALETTE.feltCardAlt
-          : entry.rank === 1
+          : isLeader
             ? PALETTE.ochreSoft
             : PALETTE.cardAlt,
         border: `1px solid ${
           dark
-            ? entry.rank === 1
+            ? isLeader
               ? "rgba(217, 155, 38, 0.4)"
               : PALETTE.feltBorder
-            : entry.rank === 1
+            : isLeader
               ? PALETTE.ochreBorder
               : PALETTE.border
         }`,
@@ -703,7 +705,7 @@ function LeaderboardRow({
           fontSize: 13,
           fontWeight: 800,
           flexShrink: 0,
-          ...rankBadgeStyle(entry.rank, dark),
+          ...rankBadgeStyle(entry.rank, dark, entry.score > 0),
         }}
       >
         {entry.rank}
@@ -727,7 +729,7 @@ function LeaderboardRow({
             whiteSpace: "nowrap",
           }}
         >
-          {entry.rank === 1 && entry.score > 0 ? (
+          {isLeader && entry.score > 0 ? (
             <Crown size={14} color={PALETTE.ochre} strokeWidth={2.6} />
           ) : null}
           {entry.label}
@@ -750,15 +752,8 @@ function LeaderboardRow({
         <span
           className="nawho-chip nawho-tabular tabular-nums"
           style={{
-            background: entry.delta > 0 ? "rgba(45, 122, 94, 0.18)" : "rgba(224, 90, 58, 0.16)",
-            color:
-              entry.delta > 0
-                ? dark
-                  ? "#8FE0C0"
-                  : PALETTE.sage
-                : dark
-                  ? "#FFAD95"
-                  : PALETTE.terracotta,
+            background: entry.delta > 0 ? PALETTE.sageSoft : PALETTE.terracottaSoft,
+            color: entry.delta > 0 ? "#1B5E46" : PALETTE.rust,
             border: "none",
             padding: "3px 8px",
             fontSize: dark ? 13 : 11,

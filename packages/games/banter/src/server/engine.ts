@@ -226,6 +226,16 @@ function findRosterEntry(state: BanterState, id: string): BanterRosterEntry | un
   return state.roster.find((p) => p.id === id);
 }
 
+/**
+ * Players eligible for standings: active competitors plus still-in-room players
+ * who already scored before switching to moderating (R3-02).
+ */
+function getScoredRoster(state: BanterState): BanterRosterEntry[] {
+  return state.roster.filter(
+    (p) => p.competing || (state.participantScores[p.id] ?? 0) > 0,
+  );
+}
+
 function isNonBlankCaption(text: string | undefined): boolean {
   return (text ?? "").trim().length > 0;
 }
@@ -528,9 +538,10 @@ export function buildDuelGroups(
 /* -------------------------------------------------------------------------- */
 
 function computeRanks(state: BanterState): Record<string, number> {
-  const entries = state.roster
-    .filter((p) => p.competing)
-    .map((p) => ({ id: p.id, score: state.participantScores[p.id] ?? 0 }));
+  const entries = getScoredRoster(state).map((p) => ({
+    id: p.id,
+    score: state.participantScores[p.id] ?? 0,
+  }));
   const ranked = rankScoreEntries(entries);
   const ranks: Record<string, number> = {};
   for (const row of ranked) ranks[row.id] = row.rank;
@@ -539,7 +550,6 @@ function computeRanks(state: BanterState): Record<string, number> {
 
 function resetRoundBookkeeping(state: BanterState): void {
   state.roundStartScores = { ...state.participantScores };
-  state.previousRanks = computeRanks(state);
   state.participantLastDeltas = {};
 }
 
@@ -572,9 +582,9 @@ function getEligibleVoters(state: BanterState, matchup: BanterMatchupInternal): 
     matchup.kind === "all_in"
       ? connectedCompeting
       : connectedCompeting.filter((p) => !matchup.authorIds.includes(p.id));
-  // All-blank matchups keep the legacy all-blank voting screen (nobody can vote;
-  // the timer closes it), so leave the voter list intact there.
-  if (nonBlankCaptionSlots(matchup).length === 0) return base;
+  // All-blank matchups have zero legal captions, so nobody is eligible:
+  // enterVotingMatchup sees an empty eligible list and finalizes immediately
+  // instead of parking the room on a dead voting timer.
   return base.filter((p) => hasLegalCaptionToVote(matchup, p.id));
 }
 
@@ -620,6 +630,8 @@ function beginRound(
   state.matchups = [];
   state.currentMatchupIndex = -1;
   resetRoundBookkeeping(state);
+  // Round 1 starts with no prior ranks so nobody shows a phantom rank arrow.
+  state.previousRanks = roundIndex > 0 ? computeRanks(state) : {};
   setMatchupMode(state);
 }
 
@@ -923,11 +935,20 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
 
-function enterPodium(state: BanterState, ctx: GameContext, effects: GameEffect[]): void {
-  void ctx;
-  const competing = state.roster.filter((p) => p.competing);
+interface BanterPodiumOutcome {
+  podium: BanterPodiumInternal;
+  standings: GameStandingResult[];
+}
+
+/**
+ * Builds the podium view + final standings from the live roster so a player
+ * kicked or demoted after the podium appears is never left crowned or named
+ * as an award winner.
+ */
+function computePodiumOutcome(state: BanterState): BanterPodiumOutcome {
+  const scoredRoster = getScoredRoster(state);
   const ranked = rankScoreEntries(
-    competing.map((p) => ({
+    scoredRoster.map((p) => ({
       id: p.id,
       nickname: p.nickname,
       score: state.participantScores[p.id] ?? 0,
@@ -941,16 +962,21 @@ function enterPodium(state: BanterState, ctx: GameContext, effects: GameEffect[]
   }));
 
   const winners = ranked.filter((row) => row.rank === 1);
-  const winnerNames = winners.map((row) => row.nickname);
+  let winnerNames = winners.map((row) => row.nickname);
   const topScore = winners[0]?.score ?? 0;
+  const scoreless = winnerNames.length > 0 && topScore <= 0;
+  if (scoreless) winnerNames = [];
   const winnerLabel =
-    winnerNames.length === 0
-      ? "No winner"
-      : winnerNames.length === 1
-        ? (winnerNames[0] ?? "No winner")
-        : `${winnerNames.join(" & ")} tie`;
-  const summary =
-    winnerNames.length === 0
+    scoreless
+      ? "No points scored"
+      : winnerNames.length === 0
+        ? "No winner"
+        : winnerNames.length === 1
+          ? (winnerNames[0] ?? "No winner")
+          : `${winnerNames.join(" & ")} tie`;
+  const summary = scoreless
+    ? "Nobody landed a point this game!"
+    : winnerNames.length === 0
       ? "No one competed in this Banter Battle."
       : winnerNames.length === 1
         ? `${winnerNames[0]} takes the Banter crown with ${topScore} ${
@@ -959,14 +985,16 @@ function enterPodium(state: BanterState, ctx: GameContext, effects: GameEffect[]
         : `${joinNames(winnerNames)} tied for the Banter crown at ${topScore} points!`;
 
   const highlights: BanterPodiumHighlight[] = [];
-  highlights.push({
-    label: winnerNames.length > 1 ? "Joint Champions" : "Banter Champion",
-    value: winnerNames.length > 0 ? `${joinNames(winnerNames)} · ${topScore} pts` : "No winner",
-  });
+  if (!scoreless) {
+    highlights.push({
+      label: winnerNames.length > 1 ? "Joint Champions" : "Banter Champion",
+      value: winnerNames.length > 0 ? `${joinNames(winnerNames)} · ${topScore} pts` : "No winner",
+    });
+  }
 
   let topKnockoutId: string | null = null;
   let topKnockouts = 0;
-  for (const participant of competing) {
+  for (const participant of scoredRoster) {
     const count = state.knockoutsByParticipant[participant.id] ?? 0;
     if (count > topKnockouts) {
       topKnockouts = count;
@@ -1000,6 +1028,41 @@ function enterPodium(state: BanterState, ctx: GameContext, effects: GameEffect[]
   highlights.push({ label: "Clashes Played", value: String(state.matchupsPlayed) });
 
   const podium: BanterPodiumInternal = { winnerLabel, winnerNames, summary, highlights };
+  return { podium, standings };
+}
+
+/**
+ * Recomputes the stored podium and highlights from the current active roster
+ * when someone leaves or changes role while the podium is showing. Never
+ * re-emits commit_result.
+ */
+/**
+ * True when a participant actually took part in the finished match, so a post-
+ * podium role switch never inserts a brand-new late joiner / never-competing
+ * moderator into the podium or leaderboard (QA7-02).
+ */
+function hasPlayedBanterMatch(state: BanterState, participantId: string): boolean {
+  if (state.participantScores[participantId] !== undefined) return true;
+  if (state.previousRanks[participantId] !== undefined) return true;
+  if (state.knockoutsByParticipant[participantId] !== undefined) return true;
+  if (state.bestCaptionAuthorId === participantId) return true;
+  return state.matchups.some(
+    (matchup) =>
+      matchup.captionSlots.some((slot) => slot.authorId === participantId) ||
+      matchup.captions[participantId] !== undefined,
+  );
+}
+
+function refreshPodiumOutcomes(state: BanterState): BanterState {
+  if (state.phase !== "final_podium") return state;
+  const { podium } = computePodiumOutcome(state);
+  return { ...state, podium };
+}
+
+function enterPodium(state: BanterState, ctx: GameContext, effects: GameEffect[]): void {
+  void ctx;
+  const { podium, standings } = computePodiumOutcome(state);
+  const { summary, highlights } = podium;
   state.phase = "final_podium";
   state.podium = podium;
   state.currentMatchupIndex = -1;
@@ -1116,7 +1179,12 @@ function handleSubmitCaption(
     };
   }
 
-  const normalized = (typeof rawText === "string" ? rawText : "").replace(/\s+/g, " ").trim();
+  // Strip zero-width/format characters before validation so a caption made
+  // only of invisible characters is rejected and never stored (R2-6).
+  const normalized = (typeof rawText === "string" ? rawText : "")
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (normalized.length === 0) {
     return { state, error: "Write a punchline before submitting." };
   }
@@ -1358,11 +1426,19 @@ export function handleParticipantChange(
       const entry = rosterEntryFromParticipant(event.participant);
       const existingIndex = next.roster.findIndex((p) => p.id === entry.id);
       if (existingIndex >= 0) {
+        const previous = next.roster[existingIndex];
+        if (next.phase === "final_podium" && previous) {
+          entry.competing = previous.competing;
+        }
         next.roster[existingIndex] = entry;
       } else {
+        if (next.phase === "final_podium") entry.competing = false;
         next.roster.push(entry);
       }
       if (next.phase === "intro") setMatchupMode(next);
+      if (next.phase === "final_podium") {
+        return { state: refreshPodiumOutcomes(next) };
+      }
       return { state: next };
     }
 
@@ -1393,14 +1469,25 @@ export function handleParticipantChange(
       const wasCompeting = entry.competing;
       entry.isGm = event.isGm;
       entry.gmMode = event.gmMode;
-      entry.competing = isCompetingParticipant({ isGm: event.isGm, gmMode: event.gmMode });
+      const desiredCompeting = isCompetingParticipant({
+        isGm: event.isGm,
+        gmMode: event.gmMode,
+      });
+      entry.competing =
+        next.phase === "final_podium" &&
+        desiredCompeting &&
+        !wasCompeting &&
+        !hasPlayedBanterMatch(state, entry.id)
+          ? false
+          : desiredCompeting;
       if (wasCompeting && !entry.competing) {
         removeParticipantFromMatchups(next, entry.id);
       }
       if (next.phase === "intro") setMatchupMode(next);
       const effects: GameEffect[] = [];
       maybeAutoAdvanceForPhase(next, effects);
-      return { state: next, effects: effects.length > 0 ? effects : undefined };
+      const withPodium = refreshPodiumOutcomes(next);
+      return { state: withPodium, effects: effects.length > 0 ? effects : undefined };
     }
 
     case "left": {
@@ -1411,7 +1498,8 @@ export function handleParticipantChange(
       if (next.phase === "intro") setMatchupMode(next);
       const effects: GameEffect[] = [];
       maybeAutoAdvanceForPhase(next, effects);
-      return { state: next, effects: effects.length > 0 ? effects : undefined };
+      const withPodium = refreshPodiumOutcomes(next);
+      return { state: withPodium, effects: effects.length > 0 ? effects : undefined };
     }
 
     default:
@@ -1480,9 +1568,9 @@ function projectMatchupResult(
 }
 
 function projectScoreRows(state: BanterState, viewerId: string | null): BanterScoreRow[] {
-  const competing = state.roster.filter((p) => p.competing);
+  const scoredRoster = getScoredRoster(state);
   const ranked = rankScoreEntries(
-    competing.map((p) => ({
+    scoredRoster.map((p) => ({
       id: p.id,
       nickname: p.nickname,
       avatarColor: p.avatarColor,
@@ -1757,9 +1845,9 @@ export function projectState(state: BanterState, viewer: StateViewer): BanterVie
 /* -------------------------------------------------------------------------- */
 
 export function getLeaderboard(state: BanterState): LeaderboardSnapshot {
-  const competing = state.roster.filter((p) => p.competing);
+  const scoredRoster = getScoredRoster(state);
   const ranked = rankScoreEntries(
-    competing.map((p) => ({
+    scoredRoster.map((p) => ({
       id: p.id,
       label: p.nickname,
       avatarColor: p.avatarColor,

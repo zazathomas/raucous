@@ -194,6 +194,34 @@ function StageTeamStrip({ view }: { view: CharadesView }) {
   );
 }
 
+/**
+ * Bright stage-safe team ink for dark felt (>= 6:1 on both Clubhouse and Riso
+ * felt surfaces), keyed by team preset id and preset hex (mirrors Taboo).
+ */
+const STAGE_TEAM_TEXT_HEX: Record<string, string> = {
+  "terracotta-foxes": "#F59B82",
+  "sage-owls": "#7AD4B4",
+  "cobalt-ravens": "#7B9FE0",
+  "ochre-lions": "#F3C45B",
+};
+const STAGE_TEAM_TEXT_BY_HEX: Record<string, string> = {
+  "#e05a3a": "#F59B82",
+  "#2d7a5e": "#7AD4B4",
+  "#2f5da8": "#7B9FE0",
+  "#d99b26": "#F3C45B",
+};
+
+function stageTeamTextColor(
+  teamId: string | null | undefined,
+  teamHex: string | null | undefined,
+): string {
+  if (teamId && teamId in STAGE_TEAM_TEXT_HEX) {
+    return STAGE_TEAM_TEXT_HEX[teamId] ?? "#F3C45B";
+  }
+  const byHex = teamHex ? STAGE_TEAM_TEXT_BY_HEX[teamHex.toLowerCase()] : undefined;
+  return byHex ?? "#F3C45B";
+}
+
 export function StageView({
   view,
   timers,
@@ -334,7 +362,7 @@ export function StageView({
                     style={{
                       fontSize: "clamp(14px, 1.6vw, 24px)",
                       fontWeight: 800,
-                      color: teamColor,
+                      color: stageTeamTextColor(actor.teamId, actor.teamColor),
                     }}
                   >
                     {actor.teamName}

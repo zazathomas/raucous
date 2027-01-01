@@ -184,7 +184,7 @@ function TopBar({ view }: { view: DoOrDrinkView }) {
           className="doordrink-chip"
           style={{
             background: PALETTE.terracottaSoft,
-            color: PALETTE.terracotta,
+            color: PALETTE.rust,
             border: `1px solid ${PALETTE.terracottaBorder}`,
           }}
         >
@@ -503,6 +503,7 @@ function SoloActivePhase({
               type="button"
               className="doordrink-btn doordrink-btn-sage doordrink-pop"
               onClick={() => dispatch({ type: "resolve_solo", choice: "did_it" })}
+              disabled={view.paused}
               style={{
                 padding: "11px 10px",
                 fontSize: 14,
@@ -524,6 +525,7 @@ function SoloActivePhase({
               type="button"
               className="doordrink-btn doordrink-btn-danger doordrink-pop"
               onClick={() => dispatch({ type: "resolve_solo", choice: "shot" })}
+              disabled={view.paused}
               style={{
                 padding: "11px 10px",
                 fontSize: 14,
@@ -589,6 +591,7 @@ function SoloActivePhase({
                   type="button"
                   className="doordrink-btn doordrink-btn-sage"
                   onClick={() => dispatch({ type: "resolve_solo", choice: "did_it" })}
+                  disabled={view.paused}
                   style={{ padding: "10px 10px", fontSize: 13 }}
                 >
                   Mark Did It (+{darePoints})
@@ -597,6 +600,7 @@ function SoloActivePhase({
                   type="button"
                   className="doordrink-btn doordrink-btn-danger"
                   onClick={() => dispatch({ type: "resolve_solo", choice: "shot" })}
+                  disabled={view.paused}
                   style={{ padding: "10px 10px", fontSize: 13 }}
                 >
                   {doOrDrinkTakeLabel(card.shots, zero)}
@@ -690,6 +694,7 @@ function TableActivePhase({
                 myChoice === "safe" ? "doordrink-btn-sage" : "doordrink-btn-ghost"
               }`}
               onClick={() => choose("safe")}
+              disabled={view.paused}
               aria-pressed={myChoice === "safe"}
               style={{
                 padding: "14px 12px",
@@ -713,6 +718,7 @@ function TableActivePhase({
                 myChoice === "shot" ? "doordrink-btn-danger" : "doordrink-btn-ghost"
               }`}
               onClick={() => choose("shot")}
+              disabled={view.paused}
               aria-pressed={myChoice === "shot"}
               style={{
                 padding: "14px 12px",
@@ -842,7 +848,9 @@ function TableActivePhase({
             : `Waiting on ${waitingOn} ${waitingOn === 1 ? "player" : "players"} · choices stay secret`}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {view.players.map((player) => {
+          {view.players
+            .filter((player) => player.isCompeting)
+            .map((player) => {
             const responded = respondedSet.has(player.id);
             return (
               <span

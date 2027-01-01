@@ -79,7 +79,7 @@ export function StageView({
 
   return (
     <div
-      className="trivia-stage"
+      className="trivia-stage trivia-scope"
       style={{
         minHeight: "calc(100dvh - 68px)",
         boxSizing: "border-box",
@@ -354,7 +354,7 @@ export function StageView({
                     border: "1px solid rgba(194,123,164,0.4)",
                     fontSize: 14,
                     fontWeight: 800,
-                    color: STAGE.plum,
+                    color: "#E2B5CF",
                   }}
                 >
                   {question.pointsMultiplier}× points
@@ -688,7 +688,7 @@ export function StageView({
                 fontSize: 14,
                 textTransform: "uppercase",
                 letterSpacing: 1.4,
-                color: STAGE.terracotta,
+                color: "#FFAD95",
                 fontWeight: 800,
               }}
             >
@@ -1092,10 +1092,10 @@ export function StageView({
                   padding: "clamp(12px, 1.4vw, 20px) clamp(16px, 2vw, 28px)",
                   borderRadius: 22,
                   background:
-                    entry.rank === 1
+                    entry.rank === 1 && entry.score > 0
                       ? "rgba(231,180,78,0.14)"
                       : STAGE.card,
-                  border: `1px solid ${entry.rank === 1 ? "rgba(231,180,78,0.5)" : STAGE.border}`,
+                  border: `1px solid ${entry.rank === 1 && entry.score > 0 ? "rgba(231,180,78,0.5)" : STAGE.border}`,
                   animationDelay: `${index * 60}ms`,
                 }}
               >
@@ -1105,7 +1105,7 @@ export function StageView({
                     fontFamily: FONT_DISPLAY,
                     fontSize: "clamp(24px, 2.8vw, 42px)",
                     fontWeight: 700,
-                    color: entry.rank === 1 ? STAGE.ochre : STAGE.stone,
+                    color: entry.rank === 1 && entry.score > 0 ? STAGE.ochre : STAGE.stone,
                     fontVariantNumeric: "tabular-nums",
                   }}
                 >
@@ -1133,7 +1133,7 @@ export function StageView({
                     colorId={entry.avatarColor}
                     iconId={entry.avatarIcon}
                     size={52}
-                    ringColor={entry.rank === 1 ? STAGE.ochre : undefined}
+                    ringColor={entry.rank === 1 && entry.score > 0 ? STAGE.ochre : undefined}
                   />
                 ) : null}
                 <span style={{ flex: 1, fontWeight: 800, fontSize: "clamp(20px, 2.4vw, 34px)" }}>
@@ -1225,70 +1225,73 @@ export function StageView({
               {(isTeams
                 ? leaderboard?.entries ?? []
                 : (leaderboard?.entries ?? []).slice(0, 3)
-              ).map((entry, index) => (
-                <div
-                  key={entry.id}
-                  className="trivia-pop"
-                  style={{
-                    padding: "clamp(16px, 2vw, 28px)",
-                    borderRadius: 24,
-                    background: index === 0 ? "rgba(231,180,78,0.16)" : STAGE.card,
-                    border: `1.5px solid ${index === 0 ? "rgba(231,180,78,0.55)" : STAGE.border}`,
-                    display: "grid",
-                    gap: 10,
-                    justifyItems: "center",
-                    animationDelay: `${index * 110}ms`,
-                  }}
-                >
+              ).map((entry, index) => {
+                const isChampion = entry.rank === 1 && entry.score > 0;
+                return (
                   <div
+                    key={entry.id}
+                    className="trivia-pop"
                     style={{
-                      fontFamily: FONT_DISPLAY,
-                      fontSize: "clamp(28px, 3vw, 44px)",
-                      fontWeight: 700,
-                      color: index === 0 ? STAGE.ochre : STAGE.stone,
+                      padding: "clamp(16px, 2vw, 28px)",
+                      borderRadius: 24,
+                      background: isChampion ? "rgba(231,180,78,0.16)" : STAGE.card,
+                      border: `1.5px solid ${isChampion ? "rgba(231,180,78,0.55)" : STAGE.border}`,
+                      display: "grid",
+                      gap: 10,
+                      justifyItems: "center",
+                      animationDelay: `${index * 110}ms`,
                     }}
                   >
-                    #{entry.rank}
-                  </div>
-                  {isTeams ? (
-                    <span
-                      aria-hidden="true"
+                    <div
                       style={{
-                        width: index === 0 ? 68 : 54,
-                        height: index === 0 ? 68 : 54,
-                        borderRadius: 20,
-                        background: entry.teamColor ?? STAGE.terracotta,
-                        color: "#FFFFFF",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        boxShadow: index === 0 ? `0 0 0 3px ${STAGE.ochre}` : undefined,
+                        fontFamily: FONT_DISPLAY,
+                        fontSize: "clamp(28px, 3vw, 44px)",
+                        fontWeight: 700,
+                        color: isChampion ? STAGE.ochre : STAGE.stone,
                       }}
                     >
-                      <Users size={index === 0 ? 32 : 26} />
-                    </span>
-                  ) : entry.avatarColor && entry.avatarIcon ? (
-                    <AvatarBadge
-                      colorId={entry.avatarColor}
-                      iconId={entry.avatarIcon}
-                      size={index === 0 ? 68 : 54}
-                      ringColor={index === 0 ? STAGE.ochre : undefined}
-                    />
-                  ) : null}
-                  <div style={{ fontWeight: 800, fontSize: "clamp(18px, 2vw, 28px)" }}>{entry.label}</div>
-                  <div
-                    style={{
-                      fontFamily: FONT_DISPLAY,
-                      fontWeight: 700,
-                      fontSize: "clamp(24px, 2.6vw, 38px)",
-                      color: STAGE.ochre,
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    {entry.score} pts
+                      #{entry.rank}
+                    </div>
+                    {isTeams ? (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: isChampion ? 68 : 54,
+                          height: isChampion ? 68 : 54,
+                          borderRadius: 20,
+                          background: entry.teamColor ?? STAGE.terracotta,
+                          color: "#FFFFFF",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          boxShadow: isChampion ? `0 0 0 3px ${STAGE.ochre}` : undefined,
+                        }}
+                      >
+                        <Users size={isChampion ? 32 : 26} />
+                      </span>
+                    ) : entry.avatarColor && entry.avatarIcon ? (
+                      <AvatarBadge
+                        colorId={entry.avatarColor}
+                        iconId={entry.avatarIcon}
+                        size={isChampion ? 68 : 54}
+                        ringColor={isChampion ? STAGE.ochre : undefined}
+                      />
+                    ) : null}
+                    <div style={{ fontWeight: 800, fontSize: "clamp(18px, 2vw, 28px)" }}>{entry.label}</div>
+                    <div
+                      style={{
+                        fontFamily: FONT_DISPLAY,
+                        fontWeight: 700,
+                        fontSize: "clamp(24px, 2.6vw, 38px)",
+                        color: STAGE.ochre,
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {entry.score} pts
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : null}
 

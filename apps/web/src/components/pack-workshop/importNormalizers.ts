@@ -1,5 +1,6 @@
 import type {
   BanterPrompt,
+  CharadesPrompt,
   DebateTopic,
   DoodleDriftPromptItem,
   DoOrDrinkCard,
@@ -9,6 +10,8 @@ import type {
   NpatCategory,
   RiddleItem,
   TabooCard,
+  TriviaQuestion,
+  TriviaQuestionType,
   WavelengthSpectrum,
   WordShakeWord,
 } from "@raucous/shared";
@@ -16,6 +19,8 @@ import type {
 import {
   isRecord,
   makeId,
+  parseAcceptedLines,
+  parseCommaOrLineList,
   parseDifficulty,
   parseDoOrDrinkShots,
   parseDoOrDrinkType,
@@ -69,6 +74,175 @@ export function normalizeImposterImportItems(
   return out;
 }
 
+
+export function normalizeCharadesImportItems(
+  items: unknown[],
+  fallbackCategory: string,
+): CharadesPrompt[] {
+  const fallback = fallbackCategory.trim() || "General";
+  const out: CharadesPrompt[] = [];
+  for (const raw of items) {
+    if (typeof raw === "string") {
+      const text = raw.trim();
+      if (!text) continue;
+      out.push({
+        id: makeId("p"),
+        text,
+        category: fallback,
+        difficulty: "medium",
+      });
+      continue;
+    }
+    if (!isRecord(raw)) continue;
+    const text =
+      typeof raw.text === "string"
+        ? raw.text.trim()
+        : typeof raw.prompt === "string"
+          ? raw.prompt.trim()
+          : "";
+    if (!text) continue;
+    const category =
+      typeof raw.category === "string" && raw.category.trim().length > 0
+        ? raw.category.trim()
+        : fallback;
+    const difficulty = parseDifficulty(raw.difficulty);
+    const hint = typeof raw.hint === "string" ? raw.hint.trim() : "";
+    const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : makeId("p");
+    const entry: CharadesPrompt = { id, text, category, difficulty };
+    if (hint) entry.hint = hint;
+    out.push(entry);
+  }
+  return out;
+}
+
+export function normalizeTriviaImportItems(
+  items: unknown[],
+  fallbackCategory: string,
+): TriviaQuestion[] {
+  const fallback = fallbackCategory.trim() || "General";
+  const out: TriviaQuestion[] = [];
+  for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+    const raw = items[itemIndex];
+    if (!isRecord(raw)) continue;
+    const prompt =
+      typeof raw.prompt === "string"
+        ? raw.prompt.trim()
+        : typeof raw.text === "string"
+          ? raw.text.trim()
+          : "";
+    if (!prompt) continue;
+    const rawOptionEntries: string[] = [];
+    const originalOptionIndexes: number[] = [];
+    if (Array.isArray(raw.options)) {
+      raw.options.forEach((option, originalIndex) => {
+        if (typeof option !== "string") return;
+        const trimmed = option.trim();
+        if (trimmed.length === 0) return;
+        originalOptionIndexes.push(originalIndex);
+        rawOptionEntries.push(trimmed);
+      });
+    } else if (typeof raw.options === "string") {
+      raw.options.split(/\r?\n/).forEach((line, originalIndex) => {
+        const trimmed = line.trim();
+        if (trimmed.length === 0) return;
+        originalOptionIndexes.push(originalIndex);
+        rawOptionEntries.push(trimmed);
+      });
+    }
+    const rawOptions = rawOptionEntries;
+    const rawAccepted = Array.isArray(raw.acceptedAnswers)
+      ? raw.acceptedAnswers
+          .filter((answer): answer is string => typeof answer === "string")
+          .map((answer) => answer.trim())
+          .filter((answer) => answer.length > 0)
+      : typeof raw.acceptedAnswers === "string"
+        ? parseAcceptedLines(raw.acceptedAnswers)
+        : typeof raw.answer === "string" && raw.answer.trim().length > 0
+          ? [raw.answer.trim()]
+          : [];
+    const rawType = raw.type;
+    let type: TriviaQuestionType;
+    if (
+      rawType === "multiple_choice" ||
+      rawType === "true_false" ||
+      rawType === "open_text"
+    ) {
+      type = rawType;
+    } else if (rawOptions.length >= 2) {
+      type = "multiple_choice";
+    } else if (typeof raw.correctBool === "boolean") {
+      type = "true_false";
+    } else if (rawAccepted.length > 0) {
+      type = "open_text";
+    } else {
+      type = "multiple_choice";
+    }
+    if (type === "multiple_choice" && rawOptions.length < 2) continue;
+    if (type === "open_text" && rawAccepted.length === 0) continue;
+
+    const category =
+      typeof raw.category === "string" && raw.category.trim().length > 0
+        ? raw.category.trim()
+        : fallback;
+    const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : makeId("q");
+    const entry: TriviaQuestion = {
+      id,
+      type,
+      prompt,
+      difficulty: parseDifficulty(raw.difficulty),
+      category,
+    };
+    const explanation =
+      typeof raw.explanation === "string" ? raw.explanation.trim() : "";
+    if (explanation) entry.explanation = explanation;
+    if (
+      typeof raw.pointsMultiplier === "number" &&
+      Number.isFinite(raw.pointsMultiplier) &&
+      raw.pointsMultiplier > 0
+    ) {
+      entry.pointsMultiplier = raw.pointsMultiplier;
+    }
+    if (type === "multiple_choice") {
+      const options = rawOptionEntries.slice(0, 8);
+      if (options.length < 2) continue;
+      const originalToFinal = new Map<number, number>();
+      originalOptionIndexes.slice(0, 8).forEach((originalIndex, finalIndex) => {
+        originalToFinal.set(originalIndex, finalIndex);
+      });
+      const rawIndex = raw.correctIndex;
+      let correctIndex = 0;
+      if (typeof rawIndex === "number" && Number.isFinite(rawIndex)) {
+        const originalIndex = Math.floor(rawIndex);
+        const mappedIndex = originalToFinal.get(originalIndex);
+        if (mappedIndex === undefined) {
+          throw new Error(
+            "Trivia item " +
+              (itemIndex + 1) +
+              ' ("' +
+              prompt +
+              '") has correctIndex ' +
+              originalIndex +
+              " pointing to a missing, empty, or truncated option.",
+          );
+        }
+        correctIndex = mappedIndex;
+      }
+      entry.options = options;
+      entry.correctIndex = correctIndex;
+    } else if (type === "true_false") {
+      entry.correctBool =
+        typeof raw.correctBool === "boolean"
+          ? raw.correctBool
+          : typeof raw.answer === "string" && raw.answer.trim().toLowerCase() === "false"
+            ? false
+            : true;
+    } else {
+      entry.acceptedAnswers = rawAccepted;
+    }
+    out.push(entry);
+  }
+  return out;
+}
 
 export function normalizeDebateImportItems(items: unknown[], fallbackCategory: string): DebateTopic[] {
   const out: DebateTopic[] = [];
@@ -407,11 +581,13 @@ export function normalizeRiddlesImportItems(
       const riddle = parts[0] ?? "";
       const answer = parts[1] ?? "";
       if (riddle.length < 4 || !answer) continue;
-      const aliases = (parts[2] ?? "")
-        .split(",")
-        .map((alias) => alias.trim())
-        .filter((alias) => alias.length > 0)
-        .slice(0, 12);
+      const aliases = parseAcceptedLines(
+        (parts[2] ?? "")
+          .split(",")
+          .map((alias) => alias.trim())
+          .filter((alias) => alias.length > 0)
+          .join("\n"),
+      ).slice(0, 12);
       const category =
         parts[5] && parts[5].length > 0 ? parts[5] : fallbackCategory;
       const entry: RiddleItem = {
@@ -443,7 +619,7 @@ export function normalizeRiddlesImportItems(
     const rawAliases = Array.isArray(raw.aliases)
       ? raw.aliases.filter((alias): alias is string => typeof alias === "string")
       : typeof raw.aliases === "string"
-        ? raw.aliases.split(",")
+        ? parseCommaOrLineList(raw.aliases)
         : Array.isArray(raw.acceptedAnswers)
           ? raw.acceptedAnswers.filter((alias): alias is string => typeof alias === "string")
           : [];
@@ -473,11 +649,16 @@ export function normalizeRiddlesImportItems(
   return out;
 }
 
-function clampText(value: string, maxLength: number): string {
-  const chars = Array.from(value);
-  return chars.length > maxLength
-    ? chars.slice(0, maxLength).join("").trim()
-    : value;
+export function clampText(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  // Zod's .max() counts UTF-16 code units, so accumulate whole code points
+  // until adding the next would exceed the budget (never splitting surrogates).
+  let out = "";
+  for (const codePoint of value) {
+    if (out.length + codePoint.length > maxLength) break;
+    out += codePoint;
+  }
+  return out.trim();
 }
 
 const DEFAULT_WINDOW_LABELS = ["Left", "Center", "Right"] as const;

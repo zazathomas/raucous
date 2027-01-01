@@ -517,10 +517,9 @@ export function StageView({
                   flexDirection: "column",
                   alignItems: "center",
                   gap: 5,
-                  opacity: isDone ? 0.5 : 1,
                 }}
               >
-                <div style={{ position: "relative" }}>
+                <div style={{ position: "relative", opacity: isDone ? 0.55 : 1 }}>
                   <AvatarBadge
                     color={player.avatarColor}
                     icon={player.avatarIcon}

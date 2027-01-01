@@ -39,6 +39,40 @@ import { PALETTE } from "./theme.js";
 /* Local pieces                                                               */
 /* -------------------------------------------------------------------------- */
 
+const TEAM_TEXT_COLOR_BY_ID: Record<string, string> = {
+  "ochre-lions": "#7A5300",
+  "terracotta-foxes": PALETTE.rust,
+  "sage-owls": "#1F5E48",
+  "cobalt-ravens": "#244B8A",
+};
+
+const TEAM_TEXT_COLOR_BY_HEX: Record<string, string> = {
+  "#D99B26": "#7A5300",
+  "#E05A3A": PALETTE.rust,
+  "#2D7A5E": "#1F5E48",
+  "#2F5DA8": "#244B8A",
+};
+
+/**
+ * Team presets are picked for saturated badge fills, so their raw hexes fall
+ * below 4.5:1 when used as text on light cards/tints. Darken them for text
+ * use in both Clubhouse and Riso themes.
+ */
+export function safeTeamTextColor(
+  teamId?: string | null,
+  hex?: string | null,
+): string {
+  if (teamId && TEAM_TEXT_COLOR_BY_ID[teamId]) {
+    return TEAM_TEXT_COLOR_BY_ID[teamId] as string;
+  }
+  if (hex) {
+    const mapped = TEAM_TEXT_COLOR_BY_HEX[hex.toUpperCase()];
+    if (mapped) return mapped;
+    return hex;
+  }
+  return PALETTE.espresso;
+}
+
 function CountdownDisplay({
   remainingMs,
   totalMs,
@@ -269,7 +303,7 @@ function ReadyPhase({
           className="charades-chip"
           style={{
             background: actor?.teamColor ? `${actor.teamColor}1F` : PALETTE.sageSoft,
-            color: actor?.teamColor ?? PALETTE.sage,
+            color: safeTeamTextColor(actor?.teamId, actor?.teamColor ?? PALETTE.sage),
             border: `1px solid ${actor?.teamColor ?? PALETTE.sage}`,
           }}
         >
@@ -282,7 +316,7 @@ function ReadyPhase({
             <div style={{ minWidth: 0, maxWidth: "100%" }}>
               <div style={{ fontSize: 28, fontWeight: 900, lineHeight: 1.1, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>{actor.nickname}</div>
               {actor.teamName ? (
-                <div style={{ fontSize: 14, fontWeight: 700, color: teamColor, marginTop: 4, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: safeTeamTextColor(actor.teamId, actor.teamColor), marginTop: 4, maxWidth: "100%", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                   {actor.teamName}
                 </div>
               ) : null}
@@ -722,7 +756,7 @@ function GuesserActingView({
           className="charades-chip"
           style={{
             background: actor?.teamColor ? `${actor.teamColor}1F` : PALETTE.sageSoft,
-            color: teamColor,
+            color: safeTeamTextColor(actor?.teamId, actor?.teamColor),
             border: `1px solid ${teamColor}`,
             fontSize: 11,
             letterSpacing: "0.1em",
@@ -737,7 +771,7 @@ function GuesserActingView({
             <AvatarBadge color={actor.avatarColor} icon={actor.avatarIcon} size={68} ringColor={teamColor} />
             <div style={{ fontSize: 22, fontWeight: 900 }}>{actor.nickname}</div>
             {actor.teamName ? (
-              <div style={{ fontSize: 13, fontWeight: 700, color: teamColor }}>{actor.teamName}</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: safeTeamTextColor(actor.teamId, actor.teamColor) }}>{actor.teamName}</div>
             ) : null}
           </div>
         ) : null}
@@ -900,7 +934,7 @@ function SummaryRow({
           alignItems: "center",
           justifyContent: "center",
           background: guessed ? PALETTE.sageSoft : PALETTE.terracottaSoft,
-          color: guessed ? PALETTE.sage : PALETTE.terracotta,
+          color: guessed ? PALETTE.sage : PALETTE.rust,
           flexShrink: 0,
         }}
       >
@@ -1012,7 +1046,7 @@ function TurnSummaryPhase({
               className="charades-chip"
               style={{
                 background: PALETTE.terracottaSoft,
-                color: PALETTE.terracotta,
+                color: PALETTE.rust,
                 border: "1px solid #F0BFB1",
               }}
             >
@@ -1043,7 +1077,7 @@ function TurnSummaryPhase({
                   style={{
                     marginLeft: 8,
                     fontSize: 12,
-                    color: team.lastTurnDelta > 0 ? PALETTE.sage : PALETTE.terracotta,
+                    color: team.lastTurnDelta > 0 ? PALETTE.sage : PALETTE.rust,
                   }}
                 >
                   ({team.lastTurnDelta > 0 ? `+${team.lastTurnDelta}` : team.lastTurnDelta})
@@ -1440,7 +1474,11 @@ export function PlayerView({
         lastPromptActionKeyRef.current = null;
         promptActionUnlockTimerRef.current = null;
       }, 1200);
-      dispatch(action);
+      dispatch({
+        ...action,
+        expectedCardSequence: view.cardSequence,
+        ...(view.activePrompt?.id ? { expectedPromptId: view.activePrompt.id } : {}),
+      } as CharadesAction);
       return;
     }
     if (action.type === "gm_next" || action.type === "gm_show_leaderboard") {

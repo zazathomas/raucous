@@ -564,7 +564,7 @@ export function SetupPanel({
                           Custom
                         </span>
                       )}
-                      {!pack.isBuiltin ? (
+                      {!pack.isBuiltin && spice ? (
                         <span
                           className="nawho-chip"
                           style={{

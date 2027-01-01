@@ -19,6 +19,7 @@ import {
   type GameActor,
   type GameContext,
   type GameEffect,
+  type GameFinalResult,
   type GameParticipant,
   type GameStandingResult,
   type ParticipantEvent,
@@ -91,6 +92,7 @@ export interface TriviaInternalResult {
   streakBonus: number;
   pointsAwarded: number;
   streakBefore: number;
+  bestStreakBefore: number;
   streak: number;
   answerDisplay: string;
   overridden: boolean;
@@ -117,6 +119,7 @@ export interface TriviaTeamInternalResult {
   streakBonus: number;
   pointsAwarded: number;
   streakBefore: number;
+  bestStreakBefore: number;
   streak: number;
   answerDisplay: string;
   overridden: boolean;
@@ -142,10 +145,14 @@ export interface TriviaState {
   teamRoundResults: TriviaTeamInternalResult[] | null;
   /** Teams mode squads with persistent scores and streaks. */
   teams: TriviaTeamState[];
+  /** Teams mode: per-participant points earned for their squad (retained after moderating switch). */
+  teamMemberPoints: Record<string, number>;
   /** True when the last question was finalized by the timer expiring. */
   endedByTimeout: boolean;
   /** GMs who moderated the active question and must not answer it. */
   questionModeratedByIds: string[];
+  /** Participants who competed at some point before the podium (R8-03). */
+  playedParticipantIds: string[];
   players: Record<string, TriviaPlayerRecord>;
   previousRanks: Record<string, number>;
   lastRoundDeltas: Record<string, number>;
@@ -498,15 +505,127 @@ function buildTeams(config: TriviaConfig, competingIds: readonly string[]): Triv
   return teams;
 }
 
+function teamCompetingMemberCount(
+  team: TriviaTeamState,
+  roster: Record<string, GameParticipant>,
+): number {
+  let count = 0;
+  for (const id of team.memberIds) {
+    const participant = roster[id];
+    if (participant !== undefined && isCompetingParticipant(participant)) count += 1;
+  }
+  return count;
+}
+
+function teamPresetIndex(teamId: string): number {
+  return TEAM_PRESETS.findIndex((preset) => preset.id === teamId);
+}
+
+/** Drop stale rank/delta history for team ids that were just freshly created. */
+function withoutTeamHistory<T>(
+  map: Record<string, T>,
+  teamIds: readonly string[],
+): Record<string, T> {
+  if (teamIds.length === 0) return map;
+  let changed = false;
+  for (const id of teamIds) {
+    if (map[id] !== undefined) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return map;
+  const next = { ...map };
+  for (const id of teamIds) delete next[id];
+  return next;
+}
+
+/**
+ * Build a brand-new 0-score squad from an unused TEAM_PRESETS slot so a
+ * newcomer never inherits points from a retained score-only squad (R9-01).
+ * Falls back to a unique synthetic id if every preset is already in use.
+ */
+function createFreshTeam(
+  teams: readonly TriviaTeamState[],
+  config: TriviaConfig,
+): TriviaTeamState | null {
+  const usedIds = new Set(teams.map((team) => team.id));
+  const presetIndex = TEAM_PRESETS.findIndex((preset) => !usedIds.has(preset.id));
+  let id: string;
+  let preset: (typeof TEAM_PRESETS)[number];
+  let nameIndex: number;
+  if (presetIndex >= 0) {
+    const found = TEAM_PRESETS[presetIndex];
+    if (!found) return null;
+    preset = found;
+    id = found.id;
+    nameIndex = presetIndex;
+  } else {
+    const fallback = TEAM_PRESETS[0];
+    if (!fallback) return null;
+    let suffix = teams.length + 1;
+    id = `squad-${suffix}`;
+    while (usedIds.has(id)) {
+      suffix += 1;
+      id = `squad-${suffix}`;
+    }
+    preset = fallback;
+    nameIndex = 0;
+  }
+  const customName = config.teamNames?.[nameIndex]?.trim();
+  return {
+    id,
+    name:
+      presetIndex >= 0
+        ? customName && customName.length > 0
+          ? customName
+          : preset.name
+        : `${preset.name} ${id.replace(/^squad-/, "")}`,
+    colorId: preset.colorId,
+    hex: preset.hex,
+    memberIds: [],
+    score: 0,
+    streak: 0,
+    correctCount: 0,
+    bestStreak: 0,
+  };
+}
+
 function addParticipantToTeams(
   teams: TriviaTeamState[],
   participantId: string,
+  roster: Record<string, GameParticipant>,
+  config: TriviaConfig,
+  onFreshTeam?: (teamId: string) => void,
 ): TriviaTeamState[] {
   if (teams.length === 0) return teams;
   if (teams.some((team) => team.memberIds.includes(participantId))) return teams;
-  let smallest = teams[0];
-  for (const team of teams) {
-    if (team.memberIds.length < (smallest?.memberIds.length ?? 0)) {
+  // Never place a newcomer onto a retained score-only squad (no competing
+  // members but carried points) — they would inherit prior points (R5-05).
+  // Freshly created empty squads stay eligible for normal balancing.
+  const eligible = teams.filter(
+    (team) => !(teamCompetingMemberCount(team, roster) === 0 && team.score > 0),
+  );
+  let candidates = eligible;
+  if (candidates.length === 0) {
+    const fresh = createFreshTeam(teams, config);
+    if (fresh) {
+      onFreshTeam?.(fresh.id);
+      teams = [...teams, fresh];
+      if (teamPresetIndex(fresh.id) >= 0) {
+        teams = [...teams].sort((a, b) => teamPresetIndex(a.id) - teamPresetIndex(b.id));
+      }
+      candidates = [fresh];
+    }
+  }
+  let smallest = candidates[0];
+  for (const team of candidates) {
+    const count = teamCompetingMemberCount(team, roster);
+    const smallestCount = smallest ? teamCompetingMemberCount(smallest, roster) : 0;
+    if (
+      count < smallestCount ||
+      (count === smallestCount && team.memberIds.length < (smallest?.memberIds.length ?? 0))
+    ) {
       smallest = team;
     }
   }
@@ -516,6 +635,26 @@ function addParticipantToTeams(
       ? { ...team, memberIds: [...team.memberIds, participantId] }
       : team,
   );
+}
+
+function ensureTeamsForCompeting(
+  teams: TriviaTeamState[],
+  roster: Record<string, GameParticipant>,
+  config: TriviaConfig,
+  participantId: string,
+  onFreshTeam?: (teamId: string) => void,
+): TriviaTeamState[] {
+  if (teams.length === 0) {
+    // Every squad was retired (e.g. all members left) — rebuild squads for the
+    // current competing roster so a late joiner still gets a valid squad (R8-05).
+    const competingIds = Object.values(roster)
+      .filter(isCompetingParticipant)
+      .map((participant) => participant.id);
+    const rebuilt = buildTeams(config, competingIds);
+    for (const team of rebuilt) onFreshTeam?.(team.id);
+    return rebuilt;
+  }
+  return addParticipantToTeams(teams, participantId, roster, config, onFreshTeam);
 }
 
 function removeParticipantFromTeams(teams: TriviaTeamState[], participantId: string): TriviaTeamState[] {
@@ -551,6 +690,34 @@ function teamsWithCompetingMembers(state: TriviaState): TriviaTeamState[] {
       return participant !== undefined && isCompetingParticipant(participant);
     }),
   );
+}
+
+/**
+ * Squads still eligible for standings/reveals: competing squads, plus scored
+ * squads kept alive by a still-in-room member who earned points before
+ * switching to moderating. Kicked/left members are gone from the roster so
+ * 0-roster ghost squads and 0-score all-moderating squads stay excluded.
+ */
+function teamsWithActiveEntries(state: TriviaState): TriviaTeamState[] {
+  const memberPoints = state.teamMemberPoints ?? {};
+  return state.teams.filter((team) =>
+    team.memberIds.some((id) => {
+      const participant = state.roster[id];
+      if (participant === undefined) return false;
+      if (isCompetingParticipant(participant)) return true;
+      return team.score > 0 && (memberPoints[id] ?? 0) > 0;
+    }),
+  );
+}
+
+function eligibleTeamMemberIds(state: TriviaState, team: TriviaTeamState): string[] {
+  const memberPoints = state.teamMemberPoints ?? {};
+  return team.memberIds.filter((id) => {
+    const participant = state.roster[id];
+    if (participant === undefined) return false;
+    if (isCompetingParticipant(participant)) return true;
+    return team.score > 0 && (memberPoints[id] ?? 0) > 0;
+  });
 }
 
 function isModeratingParticipant(participant: GameParticipant): boolean {
@@ -658,6 +825,14 @@ function startQuestion(
 ): TransitionResult<TriviaState> {
   const durationMs = state.config.timePerQuestionSec * 1000;
   const players = syncPlayers(state.players, state.roster);
+  const playedParticipantIds = Array.from(
+    new Set([
+      ...(state.playedParticipantIds ?? []),
+      ...Object.values(state.roster)
+        .filter(isCompetingParticipant)
+        .map((participant) => participant.id),
+    ]),
+  );
   const next: TriviaState = {
     ...state,
     phase: "question",
@@ -674,6 +849,7 @@ function startQuestion(
       .filter(isModeratingParticipant)
       .map((participant) => participant.id),
     lastRoundDeltas: {},
+    playedParticipantIds,
     players,
     podium: null,
   };
@@ -712,6 +888,7 @@ function finalizeTeamQuestion(
 
   const results: TriviaTeamInternalResult[] = [];
   const lastRoundDeltas: Record<string, number> = {};
+  const nextMemberPoints: Record<string, number> = { ...(state.teamMemberPoints ?? {}) };
   const nextTeams: TriviaTeamState[] = state.teams.map((team) => {
     if (!competingTeamIds.has(team.id)) {
       return team;
@@ -737,6 +914,10 @@ function finalizeTeamQuestion(
         "Teammate"
       : null;
     lastRoundDeltas[team.id] = award.pointsAwarded;
+    if (submission && isCorrect && award.pointsAwarded > 0) {
+      nextMemberPoints[submission.participantId] =
+        (nextMemberPoints[submission.participantId] ?? 0) + award.pointsAwarded;
+    }
     results.push({
       teamId: team.id,
       answered,
@@ -746,6 +927,7 @@ function finalizeTeamQuestion(
       streakBonus: award.streakBonus,
       pointsAwarded: award.pointsAwarded,
       streakBefore,
+      bestStreakBefore: team.bestStreak,
       streak: award.streak,
       answerDisplay: formatAnswerDisplay(question, submission),
       overridden: false,
@@ -768,6 +950,7 @@ function finalizeTeamQuestion(
     paused: false,
     pausedAt: null,
     teams: nextTeams,
+    teamMemberPoints: nextMemberPoints,
     previousRanks,
     lastRoundDeltas,
     roundResults: null,
@@ -854,6 +1037,7 @@ function finalizeQuestion(
       streakBonus: award.streakBonus,
       pointsAwarded: award.pointsAwarded,
       streakBefore,
+      bestStreakBefore: player.bestStreak,
       streak: award.streak,
       answerDisplay: formatAnswerDisplay(question, submission),
       overridden: false,
@@ -889,28 +1073,26 @@ function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
 
-function enterTeamPodium(
-  ctx: GameContext,
-  state: TriviaState,
-  extraEffects: GameEffect[] = [],
-): TransitionResult<TriviaState> {
-  const teamRows = teamsWithCompetingMembers(state).map((team) => ({
+interface TriviaPodiumComputation {
+  podium: TriviaPodiumView;
+  result: GameFinalResult;
+}
+
+function computeTeamPodiumComputation(state: TriviaState): TriviaPodiumComputation {
+  const teamRows = teamsWithActiveEntries(state).map((team) => ({
     id: team.id,
     teamName: team.name,
     score: team.score,
     streak: team.streak,
     correctCount: team.correctCount,
     bestStreak: team.bestStreak,
-    memberIds: [...team.memberIds],
+    memberIds: eligibleTeamMemberIds(state, team),
   }));
   const ranked = rankScoreEntries(teamRows, state.previousRanks);
 
   const standings: GameStandingResult[] = [];
   for (const row of ranked) {
-    const memberIds = row.memberIds.filter((id) => {
-      const participant = state.roster[id];
-      return participant !== undefined && isCompetingParticipant(participant);
-    });
+    const memberIds = row.memberIds.filter((id) => state.roster[id] !== undefined);
     for (const participantId of memberIds) {
       standings.push({
         participantId,
@@ -929,13 +1111,17 @@ function enterTeamPodium(
   if (champions.length > 0) {
     const championNames = joinNames(champions.map((entry) => entry.teamName));
     const topScore = champions[0]?.score ?? 0;
-    highlights.push({
-      label: champions.length > 1 ? "Joint team champions" : "Winning team",
-      value: `${championNames} · ${topScore} pts`,
-    });
-    summary = `${championNames} ${
-      champions.length > 1 ? "share" : "takes"
-    } the squad crown with ${topScore} points!`;
+    if (topScore <= 0) {
+      summary = "No points were scored this trivia night.";
+    } else {
+      highlights.push({
+        label: champions.length > 1 ? "Joint team champions" : "Winning team",
+        value: `${championNames} · ${topScore} pts`,
+      });
+      summary = `${championNames} ${
+        champions.length > 1 ? "share" : "takes"
+      } the squad crown with ${topScore} points!`;
+    }
   } else {
     summary = `No winner — all squads emptied before the podium. ${state.questions.length} questions played.`;
   }
@@ -962,43 +1148,19 @@ function enterTeamPodium(
   });
 
   const podium: TriviaPodiumView = { highlights, summary };
-
-  const nextState: TriviaState = {
-    ...state,
-    phase: "podium",
-    paused: false,
-    pausedAt: null,
-    submissions: {},
-    podium,
+  const result: GameFinalResult = {
+    gameId: TRIVIA_GAME_ID,
+    standings,
+    summary,
+    highlights,
   };
-
-  const effects: GameEffect[] = [
-    ...extraEffects,
-    { type: "clear_all_timers" },
-    { type: "cue_sound", cue: "fanfare", audience: "all" },
-    {
-      type: "commit_result",
-      result: {
-        gameId: TRIVIA_GAME_ID,
-        standings,
-        summary,
-        highlights,
-      },
-    },
-  ];
-
-  return { state: nextState, effects };
+  return { podium, result };
 }
 
-function enterPodium(
-  ctx: GameContext,
+function computeSoloPodiumComputation(
   state: TriviaState,
-  extraEffects: GameEffect[] = [],
-): TransitionResult<TriviaState> {
-  if (state.config.mode === "teams") {
-    return enterTeamPodium(ctx, state, extraEffects);
-  }
-  const players = syncPlayers(state.players, state.roster);
+  players: Record<string, TriviaPlayerRecord>,
+): TriviaPodiumComputation {
   const entries = Object.values(players)
     .map((player) => ({
       id: player.participantId,
@@ -1027,11 +1189,15 @@ function enterPodium(
       champions.map((entry) => entry.participant?.nickname ?? "Player"),
     );
     const topScore = champions[0]?.score ?? 0;
-    highlights.push({
-      label: champions.length > 1 ? "Joint champions" : "Champion",
-      value: `${championNames} · ${topScore} pts`,
-    });
-    summary = `${championNames} ${champions.length > 1 ? "share" : "takes"} the crown with ${topScore} points!`;
+    if (topScore <= 0) {
+      summary = "No points were scored this trivia night.";
+    } else {
+      highlights.push({
+        label: champions.length > 1 ? "Joint champions" : "Champion",
+        value: `${championNames} · ${topScore} pts`,
+      });
+      summary = `${championNames} ${champions.length > 1 ? "share" : "takes"} the crown with ${topScore} points!`;
+    }
   }
 
   const mostCorrect = [...ranked].sort((a, b) => b.correctCount - a.correctCount)[0];
@@ -1056,6 +1222,58 @@ function enterPodium(
   });
 
   const podium: TriviaPodiumView = { highlights, summary };
+  const result: GameFinalResult = {
+    gameId: TRIVIA_GAME_ID,
+    standings,
+    summary,
+    highlights,
+  };
+  return { podium, result };
+}
+
+function recomputePodiumView(state: TriviaState): TriviaPodiumView {
+  if (state.config.mode === "teams") {
+    return computeTeamPodiumComputation(state).podium;
+  }
+  return computeSoloPodiumComputation(state, state.players).podium;
+}
+
+function enterTeamPodium(
+  ctx: GameContext,
+  state: TriviaState,
+  extraEffects: GameEffect[] = [],
+): TransitionResult<TriviaState> {
+  void ctx;
+  const { podium, result } = computeTeamPodiumComputation(state);
+  const nextState: TriviaState = {
+    ...state,
+    phase: "podium",
+    paused: false,
+    pausedAt: null,
+    submissions: {},
+    podium,
+  };
+
+  const effects: GameEffect[] = [
+    ...extraEffects,
+    { type: "clear_all_timers" },
+    { type: "cue_sound", cue: "fanfare", audience: "all" },
+    { type: "commit_result", result },
+  ];
+
+  return { state: nextState, effects };
+}
+
+function enterPodium(
+  ctx: GameContext,
+  state: TriviaState,
+  extraEffects: GameEffect[] = [],
+): TransitionResult<TriviaState> {
+  if (state.config.mode === "teams") {
+    return enterTeamPodium(ctx, state, extraEffects);
+  }
+  const players = syncPlayers(state.players, state.roster);
+  const { podium, result } = computeSoloPodiumComputation(state, players);
 
   const nextState: TriviaState = {
     ...state,
@@ -1071,15 +1289,7 @@ function enterPodium(
     ...extraEffects,
     { type: "clear_all_timers" },
     { type: "cue_sound", cue: "fanfare", audience: "all" },
-    {
-      type: "commit_result",
-      result: {
-        gameId: TRIVIA_GAME_ID,
-        standings,
-        summary,
-        highlights,
-      },
-    },
+    { type: "commit_result", result },
   ];
 
   return { state: nextState, effects };
@@ -1205,12 +1415,27 @@ function buildTeamResults(state: TriviaState): TriviaTeamResult[] {
 function buildReveal(state: TriviaState) {
   const question = state.questions[state.questionIndex];
   if (!question) return null;
-  const playerResults = state.config.mode === "teams" ? [] : buildPlayerResults(state);
-  const teamResults = state.config.mode === "teams" ? buildTeamResults(state) : undefined;
+  const isTeams = state.config.mode === "teams";
+  const playerResults = isTeams ? [] : buildPlayerResults(state);
+  const teamResults = isTeams ? buildTeamResults(state) : undefined;
+  const countedSubmissions = isTeams
+    ? (() => {
+        const eligibleTeamIds = new Set(
+          state.teamRoundResults
+            ? state.teamRoundResults.map((result) => result.teamId)
+            : teamsWithActiveEntries(state).map((team) => team.id),
+        );
+        return Object.entries(state.submissions)
+          .filter(([teamId]) => eligibleTeamIds.has(teamId))
+          .map(([, submission]) => submission);
+      })()
+    : Object.values(state.submissions).filter(
+        (submission) => state.roster[submission.participantId] !== undefined,
+      );
 
   if (question.type === "multiple_choice") {
     const optionCounts = new Array<number>(question.options?.length ?? 0).fill(0);
-    for (const submission of Object.values(state.submissions)) {
+    for (const submission of countedSubmissions) {
       if (submission.optionIndex === undefined) continue;
       if (submission.optionIndex >= 0 && submission.optionIndex < optionCounts.length) {
         optionCounts[submission.optionIndex] = (optionCounts[submission.optionIndex] ?? 0) + 1;
@@ -1227,7 +1452,7 @@ function buildReveal(state: TriviaState) {
   if (question.type === "true_false") {
     let trueCount = 0;
     let falseCount = 0;
-    for (const submission of Object.values(state.submissions)) {
+    for (const submission of countedSubmissions) {
       if (submission.boolValue === true) trueCount += 1;
       else if (submission.boolValue === false) falseCount += 1;
     }
@@ -1323,10 +1548,8 @@ export const triviaServerModule = defineServerGameModule<
         players[participant.id] = createEmptyPlayer(participant.id);
       }
     }
-    const teams = buildTeams(
-      config,
-      competingParticipants.map((participant) => participant.id),
-    );
+    const competingIds = competingParticipants.map((participant) => participant.id);
+    const teams = buildTeams(config, competingIds);
 
     const state: TriviaState = {
       phase: "intro",
@@ -1343,8 +1566,10 @@ export const triviaServerModule = defineServerGameModule<
       roundResults: null,
       teamRoundResults: null,
       teams,
+      teamMemberPoints: {},
       endedByTimeout: false,
       questionModeratedByIds: [],
+      playedParticipantIds: competingIds,
       players,
       previousRanks: {},
       lastRoundDeltas: {},
@@ -1358,6 +1583,12 @@ export const triviaServerModule = defineServerGameModule<
   handleAction(ctx, state, actor, action) {
     /* ------------------------------ submit_answer ------------------------- */
     if (action.type === "submit_answer") {
+      if (
+        action.expectedQuestionIndex !== undefined &&
+        action.expectedQuestionIndex !== state.questionIndex
+      ) {
+        return { state };
+      }
       if (state.phase !== "question") {
         return { state, error: "No question is open right now." };
       }
@@ -1522,6 +1753,12 @@ export const triviaServerModule = defineServerGameModule<
           questionEndsAt: (state.questionEndsAt ?? ctx.now) + shift,
           submissions: shiftedSubmissions,
         };
+        // Everyone may have already locked in while paused (e.g. the last
+        // answer arrived after the pause) — honour auto-advance on resume (R5-02).
+        const auto = maybeAutoAdvance(ctx, nextState);
+        if (auto) {
+          return auto;
+        }
         const effects: GameEffect[] = [{ type: "resume_timer", timerId: QUESTION_TIMER_ID }];
         return { state: nextState, effects };
       }
@@ -1552,6 +1789,12 @@ export const triviaServerModule = defineServerGameModule<
       }
 
       case "gm_override_answer": {
+        if (
+          action.expectedQuestionIndex !== undefined &&
+          action.expectedQuestionIndex !== state.questionIndex
+        ) {
+          return { state };
+        }
         if (state.phase !== "reveal") {
           return { state, error: "Answers can only be adjusted during the reveal." };
         }
@@ -1614,7 +1857,7 @@ export const triviaServerModule = defineServerGameModule<
                 0,
                 team.correctCount + (action.isCorrect ? 1 : 0) - (current.isCorrect ? 1 : 0),
               ),
-              bestStreak: Math.max(team.bestStreak, award.streak),
+              bestStreak: Math.max(current.bestStreakBefore, award.streak),
             };
           });
 
@@ -1629,9 +1872,36 @@ export const triviaServerModule = defineServerGameModule<
             overridden: true,
           };
 
+          const nextMemberPoints: Record<string, number> = {
+            ...(state.teamMemberPoints ?? {}),
+          };
+          // With no submission on record, credit a competing member so the
+          // scored squad keeps a retained scorer if they switch to moderating
+          // (R2-02).
+          const submitterId =
+            submission?.participantId ??
+            current.submitterParticipantId ??
+            state.teams
+              .find((team) => team.id === teamId)
+              ?.memberIds.find((id) => {
+                const participant = state.roster[id];
+                return (
+                  participant !== undefined && isCompetingParticipant(participant)
+                );
+              }) ??
+            null;
+          if (submitterId) {
+            nextMemberPoints[submitterId] = Math.max(
+              0,
+              (nextMemberPoints[submitterId] ?? 0) +
+                (award.pointsAwarded - current.pointsAwarded),
+            );
+          }
+
           const nextState: TriviaState = {
             ...state,
             teams: nextTeams,
+            teamMemberPoints: nextMemberPoints,
             teamRoundResults: results.map((r) =>
               r.teamId === teamId ? updatedResult : r,
             ),
@@ -1686,7 +1956,7 @@ export const triviaServerModule = defineServerGameModule<
               (action.isCorrect ? 1 : 0) -
               (current.isCorrect ? 1 : 0),
           ),
-          bestStreak: Math.max(player.bestStreak, award.streak),
+          bestStreak: Math.max(current.bestStreakBefore, award.streak),
         };
 
         const updatedResult: TriviaInternalResult = {
@@ -1738,7 +2008,19 @@ export const triviaServerModule = defineServerGameModule<
     let submissions = state.submissions;
     let lastRoundDeltas = state.lastRoundDeltas;
     let teams = state.teams;
+    let teamRoundResults = state.teamRoundResults;
+    let teamMemberPoints = state.teamMemberPoints ?? {};
     let questionModeratedByIds = state.questionModeratedByIds;
+    let playedParticipantIds = state.playedParticipantIds ?? [];
+    const markPlayed = (participantId: string): void => {
+      if (!playedParticipantIds.includes(participantId)) {
+        playedParticipantIds = [...playedParticipantIds, participantId];
+      }
+    };
+    const freshTeamIds: string[] = [];
+    const noteFreshTeam = (teamId: string): void => {
+      freshTeamIds.push(teamId);
+    };
 
     switch (event.type) {
       case "joined": {
@@ -1750,12 +2032,23 @@ export const triviaServerModule = defineServerGameModule<
         ) {
           questionModeratedByIds = [...questionModeratedByIds, event.participant.id];
         }
-        if (isTeams) {
+        if (state.phase !== "podium") {
           if (isCompetingParticipant(event.participant)) {
-            teams = addParticipantToTeams(teams, event.participant.id);
+            markPlayed(event.participant.id);
           }
-        } else if (isCompetingParticipant(event.participant) && !players[event.participant.id]) {
-          players = { ...players, [event.participant.id]: createEmptyPlayer(event.participant.id) };
+          if (isTeams) {
+            if (isCompetingParticipant(event.participant)) {
+              teams = ensureTeamsForCompeting(
+                teams,
+                roster,
+                state.config,
+                event.participant.id,
+                noteFreshTeam,
+              );
+            }
+          } else if (isCompetingParticipant(event.participant) && !players[event.participant.id]) {
+            players = { ...players, [event.participant.id]: createEmptyPlayer(event.participant.id) };
+          }
         }
         break;
       }
@@ -1782,6 +2075,36 @@ export const triviaServerModule = defineServerGameModule<
         );
         if (isTeams) {
           teams = removeParticipantFromTeams(teams, event.participantId);
+          if (teamMemberPoints[event.participantId] !== undefined) {
+            const { [event.participantId]: _removedMemberPoints, ...restPoints } =
+              teamMemberPoints;
+            void _removedMemberPoints;
+            teamMemberPoints = restPoints;
+          }
+          // Drop squad seats emptied by a leave so reveals never count a ghost
+          // squad and a late joiner balanced into a squad cannot inherit a
+          // departed player's points (R2-09). A playing member who switches to
+          // moderating keeps their seat in memberIds, so retained scored squads
+          // are never empty here.
+          const retiredTeamIds = teams
+            .filter((team) => team.memberIds.length === 0)
+            .map((team) => team.id);
+          if (retiredTeamIds.length > 0) {
+            const nextSubmissions = { ...submissions };
+            let removedAny = false;
+            for (const teamId of retiredTeamIds) {
+              if (nextSubmissions[teamId] !== undefined) {
+                delete nextSubmissions[teamId];
+                removedAny = true;
+              }
+            }
+            if (removedAny) submissions = nextSubmissions;
+            const retiredSet = new Set(retiredTeamIds);
+            teams = teams.filter((team) => !retiredSet.has(team.id));
+            if (teamRoundResults) {
+              teamRoundResults = teamRoundResults.filter((r) => !retiredSet.has(r.teamId));
+            }
+          }
           break;
         }
         if (players[event.participantId]) {
@@ -1817,15 +2140,31 @@ export const triviaServerModule = defineServerGameModule<
           ) {
             questionModeratedByIds = [...questionModeratedByIds, event.participantId];
           }
+          if (isCompetingParticipant(updated) && state.phase !== "podium") {
+            markPlayed(event.participantId);
+          }
           if (isTeams) {
             // Playing -> Moderating keeps the squad seat and earned points intact.
-            if (isCompetingParticipant(updated)) {
-              teams = addParticipantToTeams(teams, event.participantId);
+            if (isCompetingParticipant(updated) && state.phase !== "podium") {
+              teams = ensureTeamsForCompeting(
+                teams,
+                roster,
+                state.config,
+                event.participantId,
+                noteFreshTeam,
+              );
             }
             break;
           }
           if (isCompetingParticipant(updated)) {
-            if (!players[event.participantId]) {
+            // Restore a real match competitor's player record on the podium
+            // (R8-03) while still blocking brand-new post-podium joiners and
+            // never-competing moderators.
+            const canRestorePlayer =
+              state.phase !== "podium" ||
+              players[event.participantId] !== undefined ||
+              playedParticipantIds.includes(event.participantId);
+            if (!players[event.participantId] && canRestorePlayer) {
               players = { ...players, [event.participantId]: createEmptyPlayer(event.participantId) };
             }
           } else if (players[event.participantId]) {
@@ -1858,12 +2197,23 @@ export const triviaServerModule = defineServerGameModule<
         ) {
           questionModeratedByIds = [...questionModeratedByIds, event.participant.id];
         }
-        if (isTeams) {
+        if (state.phase !== "podium") {
           if (isCompetingParticipant(event.participant)) {
-            teams = addParticipantToTeams(teams, event.participant.id);
+            markPlayed(event.participant.id);
           }
-        } else if (isCompetingParticipant(event.participant) && !players[event.participant.id]) {
-          players = { ...players, [event.participant.id]: createEmptyPlayer(event.participant.id) };
+          if (isTeams) {
+            if (isCompetingParticipant(event.participant)) {
+              teams = ensureTeamsForCompeting(
+                teams,
+                roster,
+                state.config,
+                event.participant.id,
+                noteFreshTeam,
+              );
+            }
+          } else if (isCompetingParticipant(event.participant) && !players[event.participant.id]) {
+            players = { ...players, [event.participant.id]: createEmptyPlayer(event.participant.id) };
+          }
         }
         break;
       }
@@ -1871,15 +2221,39 @@ export const triviaServerModule = defineServerGameModule<
         break;
     }
 
+    if (freshTeamIds.length > 0) {
+      const freshSet = new Set(freshTeamIds);
+      if (teamRoundResults) {
+        teamRoundResults = teamRoundResults.filter((r) => !freshSet.has(r.teamId));
+      }
+      const nextSubmissions = { ...submissions };
+      let strippedSubmission = false;
+      for (const teamId of freshTeamIds) {
+        if (nextSubmissions[teamId] !== undefined) {
+          delete nextSubmissions[teamId];
+          strippedSubmission = true;
+        }
+      }
+      if (strippedSubmission) submissions = nextSubmissions;
+    }
+
     const nextState: TriviaState = {
       ...state,
       roster,
       players,
       submissions,
-      lastRoundDeltas,
+      teamRoundResults,
+      previousRanks: withoutTeamHistory(state.previousRanks, freshTeamIds),
+      lastRoundDeltas: withoutTeamHistory(lastRoundDeltas, freshTeamIds),
       teams,
+      teamMemberPoints,
       questionModeratedByIds,
+      playedParticipantIds,
     };
+
+    if (nextState.phase === "podium") {
+      nextState.podium = recomputePodiumView(nextState);
+    }
 
     const auto = maybeAutoAdvance(ctx, nextState);
     if (auto) {
@@ -1908,21 +2282,27 @@ export const triviaServerModule = defineServerGameModule<
 
     const isTeams = state.config.mode === "teams";
     const answeredParticipantIds = isTeams ? [] : Object.keys(state.submissions);
+    const activeTeamIdsForAnswers =
+      isTeams && (state.phase === "reveal" || state.phase === "leaderboard")
+        ? new Set(state.teamRoundResults?.map((result) => result.teamId) ?? [])
+        : new Set(teamsWithCompetingMembers(state).map((team) => team.id));
     const answeredTeamIds = isTeams
       ? state.teams
-          .filter((team) => state.submissions[team.id] !== undefined)
+          .filter(
+            (team) =>
+              state.submissions[team.id] !== undefined && activeTeamIdsForAnswers.has(team.id),
+          )
           .map((team) => team.id)
       : [];
-    const competingTeams = isTeams
-      ? state.teams.filter((team) =>
-          team.memberIds.some((id) => {
-            const participant = state.roster[id];
-            return participant !== undefined && isCompetingParticipant(participant);
-          }),
-        )
-      : [];
+    const competingTeams = isTeams ? teamsWithActiveEntries(state) : [];
+    // Lock-in counters only count squads that can actually lock in right now;
+    // retired scored squads stay in the standings (totalTeams) but must not
+    // inflate the live denominator (R2-08).
+    const isLivePhase = state.phase === "question" || state.phase === "reveal";
     const totalCompeting = isTeams
-      ? competingTeams.length
+      ? isLivePhase
+        ? teamsWithCompetingMembers(state).length
+        : competingTeams.length
       : Object.values(state.roster).filter(isCompetingParticipant).length;
 
     const myTeam = isTeams && viewerParticipantId
@@ -1932,7 +2312,7 @@ export const triviaServerModule = defineServerGameModule<
 
     const publicTeams: TriviaTeamView[] = isTeams
       ? rankScoreEntries(
-          teamsWithCompetingMembers(state).map((team) => ({
+          teamsWithActiveEntries(state).map((team) => ({
             id: team.id,
             name: team.name,
             colorId: team.colorId,
@@ -2008,7 +2388,7 @@ export const triviaServerModule = defineServerGameModule<
           : undefined;
         if (team && myResult) {
           const ranked = rankScoreEntries(
-            teamsWithCompetingMembers(state).map((entry) => ({
+            teamsWithActiveEntries(state).map((entry) => ({
               id: entry.id,
               score: entry.score,
             })),
@@ -2055,11 +2435,13 @@ export const triviaServerModule = defineServerGameModule<
     const alreadyLocked = isTeams
       ? myTeamId !== null && state.submissions[myTeamId] !== undefined
       : viewerParticipantId !== null && state.submissions[viewerParticipantId] !== undefined;
+    const hasTeamSeat = !isTeams || myTeamId !== null;
     const canAnswer =
       state.phase === "question" &&
       !state.paused &&
       viewerParticipantId !== null &&
       isCompeting &&
+      hasTeamSeat &&
       !moderatedThisQuestion &&
       !alreadyLocked;
 
@@ -2102,7 +2484,7 @@ export const triviaServerModule = defineServerGameModule<
         : `${Math.min(state.questionIndex + 1, Math.max(1, totalQuestions))} of ${totalQuestions} questions`;
 
     if (state.config.mode === "teams") {
-      const teamRows = teamsWithCompetingMembers(state).map((team) => ({
+      const teamRows = teamsWithActiveEntries(state).map((team) => ({
         id: team.id,
         label: team.name,
         avatarColor: team.colorId,
